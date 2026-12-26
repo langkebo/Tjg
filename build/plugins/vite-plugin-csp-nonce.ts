@@ -45,7 +45,6 @@ export function cspNoncePlugin(): Plugin {
             updated = updated.replace(/script-src\s+([^;]+)/, (_directive: string, values: string) => {
               let scriptSrc = values
                 .replace(/'unsafe-inline'/g, `'nonce-${nonce}'`)
-                .replace(/'unsafe-eval'/g, '')
                 .replace(/\s+/g, ' ')
                 .trim()
               if (!scriptSrc.includes(`'nonce-${nonce}'`)) {
