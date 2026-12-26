@@ -10,6 +10,10 @@
  *   - `crypto.randomUUID`：Safari 15.4+ / 安全上下文（`safeRandomUUID` 兜底为 v4）
  *   - `Object.hasOwn`：Safari 15.4+（`hasOwn` 回退 `hasOwnProperty`）
  *   - `Array.prototype.at`：Safari 15.4+（`arrayAt` 回退手工索引）
+ *   - `Promise.withResolvers`：Chrome 119 / Safari 17.4+（`installWebCompatPolyfills`
+ *     在应用入口处补齐，D-41）
+ *   - `Array.prototype.at` 等原型方法：旧 WebView 无法改造第三方依赖（web-vitals
+ *     直接调用 `this.o.at(-1)`），由 `installWebCompatPolyfills` 补原型方法（D-42）
  */
 
 import { bytesToHex } from '@/utils/StringUtils'
@@ -79,4 +83,68 @@ export function arrayAt<T>(items: readonly T[], index: number): T | undefined {
   const normalized = index < 0 ? length + index : index
   if (normalized < 0 || normalized >= length) return undefined
   return items[normalized]
+}
+
+/**
+ * `Array.prototype.at` 的 polyfill 实现（语义同原生，支持负索引与越界 undefined）。
+ *
+ * 仅用于 `installWebCompatPolyfills` 改写原型；源码内调用点仍优先 `arrayAt`。
+ */
+function arrayAtFallback<T>(this: readonly T[], index: number): T | undefined {
+  const { length } = this
+  const normalized = index < 0 ? length + index : index
+  if (normalized < 0 || normalized >= length) return undefined
+  return this[normalized]
+}
+
+/** `Promise.withResolvers` 的 polyfill 实现（Node 22+ / Chrome 119+ / Safari 17.4+ 原生）。 */
+function withResolversFallback<T>(): PromiseWithResolvers<T> {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/**
+ * 在应用入口最早时机补齐旧版 WebView 缺失的运行时 API（幂等，已有原生实现时不覆盖）。
+ *
+ * 背景（D-41 / D-42）：
+ *  - Android 10 的 WebView 91 没有 `Promise.withResolvers`（Chrome 119+），
+ *    matrix-js-sdk 的 `http-api/index.js` 等 11 处直接调用 → 发送消息/邀请策略/信标
+ *    全部抛 `Promise.withResolvers is not a function`。
+ *  - 同一 WebView 没有 `Array.prototype.at`（Chrome 92+），第三方 web-vitals 内部
+ *    调用 `this.o.at(-1)` → `this.o.at is not a function`。
+ * 这两类调用点无法逐个改成 `arrayAt`/兼容写法（第三方依赖在 node_modules），
+ * 因此在全局补齐原型/构造器方法是最小侵入的修法。
+ *
+ * @returns 本次实际安装了哪些 polyfill（便于启动日志与测试断言）
+ */
+export function installWebCompatPolyfills(): { withResolvers: boolean; arrayAt: boolean } {
+  const installed = { withResolvers: false, arrayAt: false }
+
+  if (typeof Promise.withResolvers !== 'function') {
+    // 通过对象字面量赋值，避免直接写 `Promise.withResolvers = ...` 时 TS 认为类型已存在而漏检
+    Object.defineProperty(Promise, 'withResolvers', {
+      value: withResolversFallback,
+      writable: true,
+      configurable: true,
+      enumerable: false
+    })
+    installed.withResolvers = true
+  }
+
+  if (typeof Array.prototype.at !== 'function') {
+    Object.defineProperty(Array.prototype, 'at', {
+      value: arrayAtFallback,
+      writable: true,
+      configurable: true,
+      enumerable: false
+    })
+    installed.arrayAt = true
+  }
+
+  return installed
 }

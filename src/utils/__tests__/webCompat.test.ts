@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { arrayAt, hasOwn, hasSubtleCrypto, requireSubtleCrypto, safeRandomUUID } from '../webCompat'
+import {
+  arrayAt,
+  hasOwn,
+  hasSubtleCrypto,
+  installWebCompatPolyfills,
+  requireSubtleCrypto,
+  safeRandomUUID
+} from '../webCompat'
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -91,6 +98,61 @@ describe('webCompat', () => {
       vi.stubGlobal('crypto', { getRandomValues })
       const id = safeRandomUUID()
       expect(id).toMatch(UUID_V4)
+    })
+  })
+
+  describe('installWebCompatPolyfills', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('Promise.withResolvers 缺失时补齐，可正常 resolve/reject', async () => {
+      const original = Promise.withResolvers
+      // 模拟 WebView 91（Chrome 119 之前）没有 Promise.withResolvers
+      Promise.withResolvers = undefined as unknown as typeof Promise.withResolvers
+      try {
+        const installed = installWebCompatPolyfills()
+        expect(installed.withResolvers).toBe(true)
+        expect(typeof Promise.withResolvers).toBe('function')
+        const { promise, resolve } = Promise.withResolvers<string>()
+        resolve('ok')
+        await expect(promise).resolves.toBe('ok')
+        const { promise: p2, reject } = Promise.withResolvers<number>()
+        reject(new Error('boom'))
+        await expect(p2).rejects.toThrow('boom')
+      } finally {
+        Promise.withResolvers = original
+      }
+    })
+
+    it('Array.prototype.at 缺失时补齐，支持负索引与越界 undefined', () => {
+      const original = Array.prototype.at
+      // 模拟 WebView 91（Chrome 92 之前）没有 Array.prototype.at
+      Array.prototype.at = undefined as unknown as typeof Array.prototype.at
+      try {
+        const installed = installWebCompatPolyfills()
+        expect(installed.arrayAt).toBe(true)
+        expect(['a', 'b', 'c'].at(-1)).toBe('c')
+        expect(['a', 'b', 'c'].at(0)).toBe('a')
+        expect(['a', 'b', 'c'].at(9)).toBeUndefined()
+        expect(['a', 'b', 'c'].at(-9)).toBeUndefined()
+        // 与 web-vitals `this.o.at(-1)` 的用法一致
+        expect([1, 2, 3].at(-1)).toBe(3)
+      } finally {
+        Array.prototype.at = original
+      }
+    })
+
+    it('原生实现存在时不覆盖（幂等）', () => {
+      const beforeWithResolvers = Promise.withResolvers
+      const beforeAt = Array.prototype.at
+      const installed = installWebCompatPolyfills()
+      expect(installed.withResolvers).toBe(false)
+      expect(installed.arrayAt).toBe(false)
+      expect(Promise.withResolvers).toBe(beforeWithResolvers)
+      expect(Array.prototype.at).toBe(beforeAt)
+      // 再次调用仍不变
+      expect(installWebCompatPolyfills()).toEqual({ withResolvers: false, arrayAt: false })
     })
   })
 })

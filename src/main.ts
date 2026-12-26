@@ -42,9 +42,14 @@ import { createWebVitalsObserver } from '@/utils/WebVitalsObserver'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import { markTjgAppReady } from '@/utils/AppReady'
 import { createLogger } from '@/utils/Logger'
+import { installWebCompatPolyfills } from '@/utils/webCompat'
 
 const logger = createLogger('Main')
 const { showFeedback } = useActionFeedback()
+
+// D-41 / D-42：旧版 WebView（Android 10 / WebView 91）缺 Promise.withResolvers 与
+// Array.prototype.at，矩阵 SDK 与 web-vitals 在模块求值后就会调用，必须早于其它副作用。
+installWebCompatPolyfills()
 
 // 性能分级必须在首次绘制前完成：液态玻璃等重特效依赖 <html>.low-perf / .medium-perf 决定模糊档位
 applyPerformanceTier()
