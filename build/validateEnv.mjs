@@ -15,6 +15,8 @@ import { validatePublicEnvKeys } from './publicEnvPolicy.mjs'
 
 const ALL_ENVS = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
 const SDK_MODES = ['legacy', 'hybrid', 'next']
+const CAPABILITY_TTL_MIN_MS = 1000
+const CAPABILITY_TTL_MAX_MS = 24 * 60 * 60 * 1000
 
 function isStrictHttps(url) {
   return /^https:\/\//i.test(url)
@@ -103,6 +105,18 @@ export function validateEnv(bag) {
   const budget = bag.VITE_PERF_BUDGET_PROFILE
   if (budget !== undefined && budget !== '' && budget !== 'desktop' && budget !== 'mobile') {
     push('error', 'VITE_PERF_BUDGET_PROFILE', `must be 'desktop' or 'mobile' (got '${budget}')`)
+  }
+
+  const capabilityTtl = bag.VITE_CAPABILITY_TTL_MS
+  if (capabilityTtl !== undefined && capabilityTtl !== '') {
+    const n = Number(capabilityTtl)
+    if (!Number.isInteger(n) || n < CAPABILITY_TTL_MIN_MS || n > CAPABILITY_TTL_MAX_MS) {
+      push(
+        'error',
+        'VITE_CAPABILITY_TTL_MS',
+        `must be an integer in [${CAPABILITY_TTL_MIN_MS}, ${CAPABILITY_TTL_MAX_MS}] (got '${capabilityTtl}')`,
+      )
+    }
   }
 
   const proofMode = bag.VITE_CLIENT_PROOF_MODE

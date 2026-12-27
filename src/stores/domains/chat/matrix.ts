@@ -137,12 +137,12 @@ export const useMatrixStore = defineStore(
           startupError = error instanceof Error ? error : new Error(String(error))
           logger.warn('登录后 Matrix 启动收尾失败:', error)
         } finally {
-          // 无论 startClient 成功与否，都必须刷新能力（refreshCapabilities 内部已做空对象兜底），
-          // 否则 FriendListView 的 isCapabilityLoading = !isLoaded 会永久为 true，导致 n-spin 无限转圈。
+          // 无论 startClient 成功与否都要刷新能力：失败时 store 落 status='error' 且 isLoaded=true，
+          // 避免 FriendListView 的 isCapabilityLoading = !isLoaded 永久为 true 导致 n-spin 无限转圈。
           try {
             await matrixCapabilityService.refreshCapabilities()
           } catch (capabilityErr) {
-            logger.warn('refreshCapabilities 失败，使用空兜底:', capabilityErr)
+            logger.warn('refreshCapabilities 失败，能力快照保持 error 态:', capabilityErr)
           }
         }
       })()
@@ -334,8 +334,8 @@ export const useMatrixStore = defineStore(
 
       clearSenderDeviceCache()
 
-      // 与 startClient 同样采用 fire-and-forget：refreshCapabilities 内部对 HTTP 失败已做
-      // null 兜底，这里只需兜住「capability store 尚未就绪」这类同步抛出，不能让它中断升级流程。
+      // 与 startClient 同样采用 fire-and-forget：探测失败由 capability store 落 error 态自行收敛，
+      // 这里只需兜住「capability store 尚未就绪」这类同步抛出，不能让它中断升级流程。
       void matrixCapabilityService.refreshCapabilities().catch((error) => {
         logger.warn('访客升级后刷新服务端能力失败（将沿用旧快照）:', error)
       })

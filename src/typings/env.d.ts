@@ -14,6 +14,8 @@ interface ImportMetaEnv {
   readonly VITE_HULA_ENV?: string
   /** 客户端访问门禁 Proof 模式：off（默认）/ audit / enforce */
   readonly VITE_CLIENT_PROOF_MODE?: string
+  /** 服务端能力快照 TTL（毫秒，默认 300000，范围 [1000, 86400000]） */
+  readonly VITE_CAPABILITY_TTL_MS?: string
   /** giteeToken */
   readonly VITE_GITEE_TOKEN: string
   /** Prometheus Pushgateway / ingest endpoint */

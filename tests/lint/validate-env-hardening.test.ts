@@ -96,6 +96,19 @@ describe('validateEnv env tiers hardening', () => {
     expect(errorsFor(result, 'VITE_HULA_ENV').length).toBeGreaterThan(0)
   })
 
+  it('validates VITE_CAPABILITY_TTL_MS as an integer within [1000, 86400000]', () => {
+    expect(validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: '300000' }).ok).toBe(true)
+    expect(validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: '1000' }).ok).toBe(true)
+    expect(validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: '86400000' }).ok).toBe(true)
+
+    for (const invalid of ['0', '999', '86400001', '1.5', 'abc']) {
+      const result = validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: invalid })
+
+      expect(result.ok).toBe(false)
+      expect(errorsFor(result, 'VITE_CAPABILITY_TTL_MS').length).toBeGreaterThan(0)
+    }
+  })
+
   it('documents the staging tier and prod enforce example in .env.example', () => {
     const content = readFileSync(resolve(repoRoot, '.env.example'), 'utf8')
 

@@ -2,8 +2,16 @@ import { computed } from 'vue'
 import type { MatrixCapabilities } from '@/types/message'
 import { SingleFlight } from '@/utils/ExecutionGuard'
 import { createLogger } from '@/utils/Logger'
+import {
+  DEFAULT_CAPABILITY_TTL_MS,
+  MAX_CAPABILITY_TTL_MS,
+  MIN_CAPABILITY_TTL_MS,
+  resolveCapabilityTtlMs
+} from './capabilityTtl'
 import { matrixEncryptionContextService } from './crypto/MatrixEncryptionContextService'
 import { SynapseRustFeature, THREAD_UNSTABLE_FEATURES } from './serverCapabilities'
+
+export { DEFAULT_CAPABILITY_TTL_MS, MAX_CAPABILITY_TTL_MS, MIN_CAPABILITY_TTL_MS, resolveCapabilityTtlMs }
 
 const logger = createLogger('MatrixCapabilityService')
 
@@ -194,7 +202,9 @@ class MatrixCapabilityService {
     if (capability === 'e2ee') return this.canUseE2EE() ? 'supported' : 'unsupported'
     if (capability === 'admin-api') return this.canUseAdminApi() ? 'supported' : 'unsupported'
     const store = tryGetStore()
-    if (!store?.isLoaded) return 'unknown'
+    // 未成功加载过快照（首次加载中 / 首次加载失败）一律 unknown；
+    // 失败态下若曾成功加载过快照，仍以最近一次服务端快照键为准。
+    if (!store?.isLoaded || store.lastLoadedAt === null) return 'unknown'
     const aliases = HULA_CAPABILITY_ALIASES[capability]
     const supported =
       aliases.unstable.some((feature) => store.hasUnstable(feature).value) ||
@@ -325,24 +335,13 @@ class MatrixCapabilityService {
   }
 
   /**
-   * @deprecated Use fetchCapabilities() + store.setCapabilities() instead.
-   * Kept for backward compatibility during migration.
-   *
-   * 错误兜底：即使 fetchCapabilities 返回 null（client 未就绪、网络异常等），
-   * 也必须 setCapabilities(空对象) 将 isLoaded 置 true。
-   * 否则 FriendListView 的 isCapabilityLoading = !isLoaded 会永久为 true，
-   * 导致 n-spin 无限转圈（即便好友数据已成功返回 0 条）。
+   * 经由能力 store 状态机刷新能力快照：
+   * - 默认遵循 TTL（快照新鲜时直接复用，不重复探测）
+   * - `force: true` 强制重新探测（诊断面板重试 / 登录后重建会话）
+   * - 失败落 `status='error'`，不再用空快照伪装 `ready`
    */
-  async refreshCapabilities(): Promise<void> {
-    const data = await this.fetchCapabilities()
-    // data 为 null 时用空对象兜底，确保 isLoaded=true，UI 不再无限转圈
-    getCapabilityStore().setCapabilities(
-      data ?? {
-        unstable_features: {},
-        capabilities: {},
-        client_config: {}
-      }
-    )
+  async refreshCapabilities(options: { force?: boolean } = {}): Promise<void> {
+    await getCapabilityStore().refresh(options.force ?? false)
   }
 }
 
@@ -380,8 +379,8 @@ export function useServerCapability() {
     isCapabilityAvailable,
     getCapabilityStatus,
     getCapabilityAliases: (capability: TjgCapability) => service.getCapabilityAliases(capability),
-    /** 全量重拉能力快照，供诊断面板的「重试」入口使用 */
-    refreshCapabilities: () => service.refreshCapabilities(),
+    /** 全量重拉能力快照（强制刷新），供诊断面板的「重试」入口使用 */
+    refreshCapabilities: () => service.refreshCapabilities({ force: true }),
     hasUnstable: (flag: string) => tryGetStore()?.hasUnstable(flag).value ?? false,
     hasFeature: (feature: string) => tryGetStore()?.hasFeature(feature).value ?? false,
 

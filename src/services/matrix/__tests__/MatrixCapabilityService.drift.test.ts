@@ -5,11 +5,8 @@ import {
   SynapseRustFeature as SdkSynapseRustFeature
 } from '@/services/matrix/sdk'
 import { HULA_CAPABILITY_ALIASES } from '../MatrixCapabilityService'
-import {
-  SYNAPSE_RUST_CAPABILITY_ALIASES,
-  SYNAPSE_RUST_FEATURE_FALLBACK,
-  SynapseRustFeature
-} from '../serverCapabilities'
+import * as serverCapabilitiesModule from '../serverCapabilities'
+import { SynapseRustFeature } from '../serverCapabilities'
 
 /**
  * 能力映射表的**真值漂移校验**（CAP-08 / S-01）。
@@ -40,7 +37,7 @@ const sdkFeatureValues = Object.values(SynapseRustFeature) as string[]
 /** SDK 对某 feature 认可的全部字符串（主键 + 别名表） */
 const sdkRecognizedFor = (feature: string): string[] => [
   feature,
-  ...(SYNAPSE_RUST_CAPABILITY_ALIASES[feature as keyof typeof SYNAPSE_RUST_CAPABILITY_ALIASES] ?? [])
+  ...(SDK_CAPABILITY_ALIASES[feature as keyof typeof SDK_CAPABILITY_ALIASES] ?? [])
 ]
 
 describe('能力映射表与 SDK 真值一致', () => {
@@ -83,14 +80,17 @@ describe('能力映射表与 SDK 真值一致', () => {
 
   it('前端轻量常量副本与 SDK 真值逐项一致（K-07 残余防漂移）', () => {
     expect(SynapseRustFeature).toEqual(SdkSynapseRustFeature)
-    expect(SYNAPSE_RUST_FEATURE_FALLBACK).toEqual(SDK_FEATURE_FALLBACK)
-    expect(SYNAPSE_RUST_CAPABILITY_ALIASES).toEqual(SDK_CAPABILITY_ALIASES)
+  })
+
+  it('能力判定以服务端快照键为准：本地不再携带客户端兜底真值表', () => {
+    expect('SYNAPSE_RUST_FEATURE_FALLBACK' in serverCapabilitiesModule).toBe(false)
+    expect('SYNAPSE_RUST_CAPABILITY_ALIASES' in serverCapabilitiesModule).toBe(false)
   })
 
   it('SDK 真值本身可用：feature 非空且 fallback 覆盖全部 feature', () => {
     expect(sdkFeatureValues.length).toBeGreaterThanOrEqual(8)
     for (const feature of sdkFeatureValues) {
-      expect(Object.hasOwn(SYNAPSE_RUST_FEATURE_FALLBACK, feature)).toBe(true)
+      expect(Object.hasOwn(SDK_FEATURE_FALLBACK, feature)).toBe(true)
     }
   })
 
