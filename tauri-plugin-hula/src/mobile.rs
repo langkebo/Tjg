@@ -45,6 +45,12 @@ impl<R: Runtime> Hula<R> {
     pub fn take_notification_tap(&self) -> crate::Result<NotificationTapResponse> {
         Ok(NotificationTapResponse::default())
     }
+
+    /// 取原生窗口安全区与 IME 高度（D-44）；iOS 继续使用 CSS env()，这里返回 0。
+    #[cfg(not(target_os = "android"))]
+    pub fn get_viewport_insets(&self) -> crate::Result<ViewportInsetsResponse> {
+        Ok(ViewportInsetsResponse::default())
+    }
 }
 
 /// Android Keystore 后端（D2）：keyring 没有 Android 实现，SecureStore 通过这里落到
@@ -106,6 +112,13 @@ impl<R: Runtime> Hula<R> {
     pub fn take_geolocation_snapshot(&self) -> crate::Result<MobileGeolocationSnapshot> {
         self.0
             .run_mobile_plugin("takeGeolocationSnapshot", ())
+            .map_err(Into::into)
+    }
+
+    /// 读取原生窗口安全区与 IME 高度（D-44）。
+    pub fn get_viewport_insets(&self) -> crate::Result<ViewportInsetsResponse> {
+        self.0
+            .run_mobile_plugin("getViewportInsets", ())
             .map_err(Into::into)
     }
 }

@@ -64,6 +64,9 @@ overrides:
   css-what@>=2.0.0 <8.1.0: ^8.1.0
   semver@>=6.0.0 <6.3.2: ^6.3.2
   semver@>=7.0.0 <7.8.6: ^7.8.6
+  # 2026-12-27 D-36/D-46：crypto wasm 关闭 reference-types 后重新编译（含胶水与 wasm），
+  # 由 vendor/matrix-sdk-crypto-wasm 提供，需同时覆盖 matrix-js-sdk 的传递依赖。
+  '@matrix-org/matrix-sdk-crypto-wasm': file:vendor/matrix-sdk-crypto-wasm
 
 # 依赖安装脚本的审批清单。pnpm 11 起 `onlyBuiltDependencies` /
 # `ignoredBuiltDependencies` 已被本设置取代，且不再读取 package.json 的 `pnpm` 字段，

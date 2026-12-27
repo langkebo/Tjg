@@ -14,6 +14,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 
 // ---- Sub-hook mocks ---------------------------------------------------------
 
+const focusOnMock = vi.hoisted(() => vi.fn())
 const inputShortcutsSpy = vi.fn()
 vi.mock('../chat/useInputShortcuts', () => ({
   useInputShortcuts: (opts: unknown) => {
@@ -80,7 +81,7 @@ vi.mock('../chat/useCursorManager', () => ({
   useCursorManager: () => ({
     getCursorSelectionRange: vi.fn(),
     updateSelectionRange: vi.fn(),
-    focusOn: vi.fn()
+    focusOn: focusOnMock
   })
 }))
 
@@ -140,13 +141,13 @@ vi.mock('@/stores/domains/settings/setting', () => ({
 
 const { useMsgInput } = await import('@/composables/chat/useMsgInput')
 
-const mountMsgInput = () => {
+const mountMsgInput = (options?: { refocusAfterSend?: boolean }) => {
   const domRef = ref(document.createElement('div'))
   let api: ReturnType<typeof useMsgInput> | undefined
 
   const Comp = defineComponent({
     setup() {
-      api = useMsgInput(domRef as any)
+      api = useMsgInput(domRef as any, options)
       return () => h('div')
     }
   })
@@ -239,10 +240,26 @@ describe('useMsgInput orchestration', () => {
 
   it('send() on mobile schedules a focusOn after sendCore', async () => {
     mobileFlag.current = true
-    const { api } = mountMsgInput()
+    const { api } = mountMsgInput({ refocusAfterSend: true })
+    focusOnMock.mockClear()
     await api.send()
     await nextTick()
     expect(sendCore).toHaveBeenCalledTimes(1)
+    expect(focusOnMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('send() 后输入框已被卸载（dom ref 为空）时跳过 focusOn，避免空引用异常', async () => {
+    mobileFlag.current = true
+    const { api, domRef } = mountMsgInput({ refocusAfterSend: true })
+    focusOnMock.mockClear()
+    // 发送过程中路由切换导致输入框卸载
+    sendCore.mockImplementationOnce(async () => {
+      domRef.value = null as unknown as HTMLDivElement
+    })
+    await api.send()
+    await nextTick()
+    expect(sendCore).toHaveBeenCalledTimes(1)
+    expect(focusOnMock).not.toHaveBeenCalled()
   })
 
   it('disabledSend is true for empty input and false with real text', async () => {

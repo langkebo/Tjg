@@ -29,6 +29,7 @@ function createFakeClient(initialPrivate: boolean) {
     getRooms: () => [
       {
         roomId: '!secret:test',
+        getDMInviter: () => '@peer:test',
         currentState: {
           getStateEvents: (type: string, stateKey: string) =>
             type === 'com.hula.privacy' && stateKey === ''
@@ -86,6 +87,27 @@ describe('privateRoomRegistry（K-49）', () => {
     await vi.waitFor(() => {
       expect(isPrivateRoom('!secret:test')).toBe(false)
     })
+  })
+
+  it('D-47：空间私密房（带 m.space.parent）不进入私密聊天投影，避免被门禁拦截隐藏', async () => {
+    mocks.getUserId.mockReturnValue('@carol:test')
+    const roomWithState = (roomId: string, isDm: boolean) => ({
+      roomId,
+      getDMInviter: () => (isDm ? '@peer:test' : undefined),
+      currentState: {
+        getStateEvents: (type: string, stateKey: string) =>
+          type === 'com.hula.privacy' && stateKey === '' ? { getContent: () => ({ is_private: true }) } : undefined
+      }
+    })
+    mocks.getClient.mockReturnValue({
+      getRooms: () => [roomWithState('!secret-dm:test', true), roomWithState('!space-child:test', false)],
+      on: vi.fn(),
+      off: vi.fn()
+    })
+
+    await expect(loadPrivateRoomRegistry()).resolves.toBe(true)
+    expect(isPrivateRoom('!secret-dm:test')).toBe(true)
+    expect(isPrivateRoom('!space-child:test')).toBe(false)
   })
 
   it('重复加载不重复注册状态监听', async () => {

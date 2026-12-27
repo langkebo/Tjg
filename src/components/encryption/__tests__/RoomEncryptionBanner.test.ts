@@ -6,7 +6,8 @@ import RoomEncryptionBanner from '../RoomEncryptionBanner.vue'
 const messages: Record<string, string> = {
   'chat.encryption_banner.backup_disabled': '密钥备份未开启',
   'chat.encryption_banner.keys_local_only': '安全密钥只存在本机',
-  'chat.encryption_banner.crypto_init_failed': '加密模块初始化失败'
+  'chat.encryption_banner.crypto_init_failed': '加密模块初始化失败',
+  'chat.encryption_banner.crypto_webview_unsupported': '当前系统 WebView 版本过低，请升级 Android System WebView'
 }
 
 const mountBanner = (warnings: EncryptionWarningKey[]) =>
@@ -35,5 +36,12 @@ describe('RoomEncryptionBanner', () => {
     const rows = warningRows(wrapper)
     expect(rows).toHaveLength(1)
     expect(rows[0]?.text()).toBe('加密模块初始化失败')
+  })
+
+  it('crypto_webview_unsupported 渲染可行动的 WebView 升级提示', () => {
+    const wrapper = mountBanner(['crypto_webview_unsupported'])
+    const rows = warningRows(wrapper)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.text()).toBe('当前系统 WebView 版本过低，请升级 Android System WebView')
   })
 })

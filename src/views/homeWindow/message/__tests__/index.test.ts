@@ -350,6 +350,40 @@ describe('MessageView', () => {
     expect(wrapper.get('[data-test="toolbar-search-value"]').text()).toBe('alice')
   })
 
+  it('D-53: 当前房间会话被删除后清理 /message/:roomId 路由，避免停留在死房', async () => {
+    route.params = { roomId: '!group:server' }
+    route.path = '/message/!group:server'
+
+    mount(MessageView)
+    await flushPromises()
+
+    const deleteHandler = useMittOnMock.mock.calls.find(([event]) => event === MittEnum.DELETE_SESSION)?.[1] as
+      | ((roomId: string) => Promise<void>)
+      | undefined
+    expect(typeof deleteHandler).toBe('function')
+
+    await deleteHandler?.('!group:server')
+
+    expect(handleMsgDeleteMock).toHaveBeenCalledWith('!group:server')
+    expect(routerReplaceMock).toHaveBeenCalledWith({ name: 'message' })
+  })
+
+  it('D-53: 删除非当前路由房间的会话时不改写当前路由', async () => {
+    route.params = { roomId: '!alice:server' }
+    route.path = '/message/!alice:server'
+
+    mount(MessageView)
+    await flushPromises()
+
+    const deleteHandler = useMittOnMock.mock.calls.find(([event]) => event === MittEnum.DELETE_SESSION)?.[1] as
+      | ((roomId: string) => Promise<void>)
+      | undefined
+    await deleteHandler?.('!other:server')
+
+    expect(handleMsgDeleteMock).toHaveBeenCalledWith('!other:server')
+    expect(routerReplaceMock).not.toHaveBeenCalled()
+  })
+
   it('opens the target session and broadcasts navigation when route carries eventId', async () => {
     route.params = { roomId: '!alice:server' }
     route.query = { eventId: '$msg1' }

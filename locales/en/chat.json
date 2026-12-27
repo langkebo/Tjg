@@ -126,7 +126,8 @@
   "encryption_banner": {
     "backup_disabled": "Key backup is off. You will not be able to decrypt history on a new device.",
     "keys_local_only": "Your security key exists only on this device. Clearing data or switching devices will lose decryption ability.",
-    "crypto_init_failed": "Encryption failed to initialize; encrypted messages are unavailable."
+    "crypto_init_failed": "Encryption failed to initialize; encrypted messages are unavailable.",
+    "crypto_webview_unsupported": "Your system WebView is too old for end-to-end encryption. Update Android System WebView in the app store, then restart the app."
   },
   "private_mode": {
     "burning": "Private Mode: Burn After Reading",

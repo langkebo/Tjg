@@ -29,6 +29,7 @@ defineProps<{ warnings: EncryptionWarningKey[] }>()
 /** 静态 key 映射：让 i18n 引用守卫能看到字面量 key，避免运行时拼接。 */
 const WARNING_MESSAGE_KEYS = {
   crypto_init_failed: 'chat.encryption_banner.crypto_init_failed',
+  crypto_webview_unsupported: 'chat.encryption_banner.crypto_webview_unsupported',
   backup_disabled: 'chat.encryption_banner.backup_disabled',
   keys_local_only: 'chat.encryption_banner.keys_local_only'
 } as const satisfies Record<EncryptionWarningKey, I18nKeyPaths>

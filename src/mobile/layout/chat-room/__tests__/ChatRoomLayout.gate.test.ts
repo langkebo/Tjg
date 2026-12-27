@@ -17,13 +17,19 @@ const route = reactive<{ name: string; params: { roomId?: string } }>({
 
 const mocks = vi.hoisted(() => ({
   assertAccess: vi.fn(),
-  loggerError: vi.fn()
+  loggerError: vi.fn(),
+  startKeepAlive: vi.fn(),
+  stopKeepAlive: vi.fn()
 }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/utils/Logger', () => ({
   createLogger: () => ({ error: mocks.loggerError, info: vi.fn(), warn: vi.fn(), debug: vi.fn() })
+}))
+vi.mock('#/platform/messageKeepAlive', () => ({
+  startMessageKeepAlive: mocks.startKeepAlive,
+  stopMessageKeepAlive: mocks.stopKeepAlive
 }))
 vi.mock('@/composables/secretChat/useMobilePrivateRoomGate', () => ({
   useMobilePrivateRoomGate: () => ({ assertAccess: mocks.assertAccess, resolveRoomIdByPeer: () => null })
@@ -130,5 +136,15 @@ describe('移动端聊天布局 · 私密房遮罩', () => {
 
     expect(mocks.loggerError).toHaveBeenCalled()
     expect(wrapper.find(MASK_SELECTOR).exists()).toBe(false)
+  })
+
+  it('D-40：聊天布局挂载时启动保活、卸载时停止，聊天页按 Home 仍有 FGS', async () => {
+    const wrapper = mountLayout()
+    await nextTick()
+    expect(mocks.startKeepAlive).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+    mounted = undefined
+    expect(mocks.stopKeepAlive).toHaveBeenCalledTimes(1)
   })
 })

@@ -36,6 +36,7 @@ export interface MessageMutationsDeps {
   setSortedMessageKeys: (roomId: string, keys: string[]) => void
   findMessageInsertIndex: (roomId: string, messageKey: string) => number
   getCurrentSortedMessageKeys: (roomId: string) => string[]
+  getLastMessageByRoomId: (roomId: string) => MessageType | undefined
 
   setMessageRoomIndex: (msgId: string, roomId: string) => void
   deleteMessageRoomIndex: (msgId: string) => void

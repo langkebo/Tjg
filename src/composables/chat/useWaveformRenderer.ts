@@ -246,8 +246,11 @@ export const useWaveformRenderer = (
 
     // 只在需要更新或缓存不存在时才重新生成静态波形
     if (needUpdateCache) {
-      // 创建离屏Canvas渲染静态波形
-      const offscreenCanvas = new OffscreenCanvas(width, height)
+      // 创建离屏Canvas渲染静态波形；旧版 WebKit（Safari < 16.4）无 OffscreenCanvas，回退普通 canvas
+      const offscreenCanvas =
+        typeof OffscreenCanvas === 'function'
+          ? new OffscreenCanvas(width, height)
+          : Object.assign(document.createElement('canvas'), { width, height })
       const offscreenCtx = offscreenCanvas.getContext('2d')
 
       if (offscreenCtx) {

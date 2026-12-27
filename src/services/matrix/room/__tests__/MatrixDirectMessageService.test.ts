@@ -66,6 +66,35 @@ describe('MatrixDirectMessageService', () => {
     await expect(matrixDirectMessageService.getDMRooms(false)).resolves.toEqual([])
   })
 
+  it('过滤「2 人房即 DM」启发式误判：两人普通群不当作 DM，真实 DM 保留', async () => {
+    const makeRoom = (isDirect: boolean) => ({
+      getDMInviter: () => undefined,
+      currentState: {
+        getStateEvents: vi.fn((type: string, stateKey?: string) => {
+          if (type !== 'm.room.create') return []
+          const event = { getContent: () => ({ ...(isDirect ? { is_direct: true } : {}) }) }
+          return stateKey === '' ? event : [event]
+        })
+      }
+    })
+    const groupRoom = makeRoom(false)
+    const dmRoom = makeRoom(true)
+    const client = {
+      getDirectMessageManager: vi.fn(() => mockDmManager as unknown as DirectMessageManager),
+      getRoom: vi.fn((roomId: string) => (roomId === '!two-member-group:example.com' ? groupRoom : dmRoom)),
+      getAccountData: vi.fn(() => undefined)
+    }
+    vi.mocked(matrixClientService.getClient).mockReturnValue(client as unknown as MatrixClient)
+    mockDmManager.list.getDMRooms.mockResolvedValueOnce([
+      { roomId: '!two-member-group:example.com', invitees: ['@alice:example.com'] },
+      { roomId: '!real-dm:example.com', invitees: ['@alice:example.com'] }
+    ] as unknown as Awaited<ReturnType<DirectMessageManager['list']['getDMRooms']>>)
+
+    const rooms = await matrixDirectMessageService.getDMRooms()
+
+    expect(rooms.map((room) => room.roomId)).toEqual(['!real-dm:example.com'])
+  })
+
   it('should throw when querying dm room by user without manager by default', async () => {
     vi.mocked(matrixClientService.getClient).mockReturnValue(null as unknown as MatrixClient)
 

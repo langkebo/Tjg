@@ -8,12 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Process
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -136,6 +139,52 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
         if (!locationReceiverRegistered) return
         runCatching { activity.applicationContext.unregisterReceiver(locationReceiver) }
         locationReceiverRegistered = false
+    }
+
+    /**
+     * 读取当前窗口安全区与 IME 高度（单位 CSS px，D-44）。
+     *
+     * Android 10 / WebView 91 上 `env(safe-area-inset-*)` 恒为 0、edge-to-edge 下
+     * `visualViewport.height` 不随键盘收缩，前端需要原生 WindowInsets 兜底。
+     * API < 30 上 `WindowInsetsCompat.Type.ime()` 可能返回 0，再用
+     * `getWindowVisibleDisplayFrame` 减去系统栏高度估算 IME 高度。
+     */
+    @Command
+    fun getViewportInsets(invoke: Invoke) {
+        activity.runOnUiThread {
+            val ret = JSObject()
+            val density = activity.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+            val rootView = activity.window.decorView
+            val windowInsets = ViewCompat.getRootWindowInsets(rootView)
+            if (windowInsets == null) {
+                ret.put("top", 0.0)
+                ret.put("bottom", 0.0)
+                ret.put("left", 0.0)
+                ret.put("right", 0.0)
+                ret.put("ime", 0.0)
+                invoke.resolve(ret)
+                return@runOnUiThread
+            }
+
+            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            var imePx = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            if (imePx <= 0) {
+                val visible = Rect()
+                rootView.getWindowVisibleDisplayFrame(visible)
+                val hiddenPx = rootView.height - visible.bottom
+                val fallbackPx = hiddenPx - systemBars.bottom
+                if (fallbackPx > 0) {
+                    imePx = fallbackPx
+                }
+            }
+
+            ret.put("top", systemBars.top / density.toDouble())
+            ret.put("bottom", systemBars.bottom / density.toDouble())
+            ret.put("left", systemBars.left / density.toDouble())
+            ret.put("right", systemBars.right / density.toDouble())
+            ret.put("ime", imePx / density.toDouble())
+            invoke.resolve(ret)
+        }
     }
 
     /** 启动前台定位服务；无定位权限时记录 permission_denied 由快照返回给前端。 */

@@ -12,6 +12,7 @@ import { matrixClientService } from '../MatrixClientService'
 import { loadDmPrivacyPreferences, resolveDmEncryption } from '../user/dmPrivacyPreferences'
 import { DmRoomsCache } from './dmRoomsCache'
 import { matrixRoomActionFacade } from './RoomFacade'
+import { isDirectMessageRoomFromRoom } from './roomTypeUtils'
 
 const logger = createLogger('MatrixDirectMessageService')
 
@@ -133,7 +134,16 @@ class MatrixDirectMessageService extends BaseMatrixService {
       throw new Error(this.t('matrix_error.room.direct_message_manager_not_initialized'))
     }
     try {
-      return await manager.list.getDMRooms()
+      const roomInfos = await manager.list.getDMRooms()
+      const client = matrixClientService.getClient()
+      if (!client) return roomInfos
+      // SDK 在 m.direct 为空时会退化为「2 人房即 DM」扫描，会把两人普通群也返回；
+      // 这里只保留有真实 DM 信号（m.direct / DM inviter / create.is_direct）的房间，
+      // 避免会话列表把两人群误判为私聊并按联系人去重合并成一条（会话消失）。
+      return roomInfos.filter((roomInfo) => {
+        const room = typeof client.getRoom === 'function' ? client.getRoom(roomInfo.roomId) : null
+        return !room || isDirectMessageRoomFromRoom(client, room)
+      })
     } catch (err) {
       logger.error(`[MatrixDM] 获取DM房间列表失败: ${err}`)
       if (throwOnError) throw err

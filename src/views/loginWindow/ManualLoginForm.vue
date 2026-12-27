@@ -80,7 +80,6 @@
 
       <label class="sr-only" for="login-password">{{ t('login.input.pass.placeholder') }}</label>
       <n-input
-        maxlength="16"
         minlength="6"
         size="large"
         show-password-on="click"

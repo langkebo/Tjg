@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixRoomActionFacade, matrixRoomReadFacade } from '@/services/matrix/room/RoomFacade'
+import { isDirectMessageRoomFromRoom } from '@/services/matrix/room/roomTypeUtils'
 import type { MatrixClient, MatrixEvent } from '@/services/matrix/sdk'
 import { RoomStateEvent } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
@@ -95,9 +96,14 @@ export function isPrivateRoom(roomId: string | undefined | null): boolean {
  */
 export function syncPrivateRoomProjection(roomId: string, isPrivate: boolean): void {
   ensureLoaded()
-  if (cachedRoomIds.has(roomId) === isPrivate) return
+  const client = matrixClientService.getClient()
+  const room = typeof client?.getRoom === 'function' ? client.getRoom(roomId) : null
+  // D-47：私密聊天仅支持单聊；空间私密子房（K-38 阅后即焚准入）也会写 com.hula.privacy，
+  // 但它不是私密聊天，不能纳入投影，否则会被门禁拦截并隐藏。读不到 Room 时保持旧行为。
+  const effectivePrivate = isPrivate && (!room || isDirectMessageRoomFromRoom(client, room))
+  if (cachedRoomIds.has(roomId) === effectivePrivate) return
   const next = new Set(cachedRoomIds)
-  if (isPrivate) next.add(roomId)
+  if (effectivePrivate) next.add(roomId)
   else next.delete(roomId)
   cachedRoomIds = next
   writeCache(cachedUserId, next)
@@ -157,7 +163,9 @@ export async function loadPrivateRoomRegistry(): Promise<boolean> {
     const event = room.currentState?.getStateEvents('com.hula.privacy', '')
     if (!event) continue
     const content = event.getContent?.() as { is_private?: unknown } | undefined
-    if (content?.is_private === true) next.add(room.roomId)
+    // D-47：空间私密子房也会写 com.hula.privacy（K-38 阅后即焚准入），但它不是私密聊天；
+    // 若纳入私密投影会被门禁拦截并移出普通会话列表，导致空间子房无法打开。
+    if (content?.is_private === true && isDirectMessageRoomFromRoom(client, room)) next.add(room.roomId)
     else next.delete(room.roomId)
   }
 

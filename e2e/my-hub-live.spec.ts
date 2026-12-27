@@ -211,6 +211,12 @@ test.describe('我的页信息架构（S1）', () => {
       `九宫格「私密聊天」落点异常（${secret.path}）`
     ).toBe(true)
     expect(secret.path, '「私密聊天」点击后没有任何跳转（入口是死的）').not.toBe('/mobile/my')
+    // 未配置私密密码时门禁会弹出引导弹窗（模态遮罩会拦住后续点击），按用户操作点「取消」关闭
+    const secretGuide = page.locator('[data-testid="mobile-secret-chat-not-configured"]')
+    if (await secretGuide.isVisible().catch(() => false)) {
+      await secretGuide.locator('button').first().click()
+      await expect(secretGuide).toBeHidden({ timeout: 5_000 })
+    }
 
     // ── 3) 设备管理：从「我的」1 跳直达（原路径要经设置 → 安全设置，共 3 跳）
     await gotoTab(page)

@@ -295,7 +295,8 @@ export const useMsgInput = (
     }
     if (refocusAfterSend) {
       nextTick(() => {
-        focusOn(messageInputDom.value)
+        // 发送后组件可能已卸载（如移动端返回会话列表），输入框引用为空时跳过聚焦
+        if (messageInputDom.value) focusOn(messageInputDom.value)
       })
     }
   }

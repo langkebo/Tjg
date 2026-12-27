@@ -331,6 +331,13 @@ useMitt.on(MittEnum.UPDATE_SESSION_LAST_MSG, (payload?: { roomId?: string }) => 
 })
 useMitt.on(MittEnum.DELETE_SESSION, async (roomId: string) => {
   await handleMsgDelete(roomId)
+  // D-53：当前房间被解散/退出/踢出后，路由参数仍指向已删除房间会刷新进死房
+  if (route.name === 'message' && typeof route.params.roomId === 'string' && route.params.roomId === roomId) {
+    if (globalStore.currentSessionRoomId === roomId) {
+      globalStore.updateCurrentSessionRoomId('')
+    }
+    await router.replace({ name: MESSAGE_ROUTE_NAME }).catch(() => {})
+  }
 })
 // I4：Mod+N 打开新建会话弹窗；Mod+W 关闭当前会话（回到消息首页空态）
 useMitt.on(MittEnum.OPEN_CREATE_DM, () => {

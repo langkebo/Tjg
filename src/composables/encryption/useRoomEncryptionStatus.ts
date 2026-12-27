@@ -1,13 +1,18 @@
 import { computed, getCurrentInstance, onMounted, onUnmounted, type Ref, ref, watch } from 'vue'
 import type { RoomEncryptionState } from '@/services/matrix/crypto/cryptoAdapterTypes'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
+import { isCryptoWasmUnsupportedError } from '@/services/matrix/crypto/wasmCapability'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { useEncryptionStore } from '@/stores/domains/settings/encryption'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('RoomEncryptionStatus')
 
-export type EncryptionWarningKey = 'crypto_init_failed' | 'backup_disabled' | 'keys_local_only'
+export type EncryptionWarningKey =
+  | 'crypto_init_failed'
+  | 'crypto_webview_unsupported'
+  | 'backup_disabled'
+  | 'keys_local_only'
 
 /**
  * 乐观冷启动时房间可能尚未进入 client store（三态中的 `unknown`），
@@ -120,7 +125,14 @@ export const useRoomEncryptionStatus = (roomId: Ref<string>) => {
     if (state.value !== 'encrypted') return []
     const result: EncryptionWarningKey[] = []
     // 由 loadCryptoInitStatus 单独维护，不依赖 encryption store 的 loaded 状态
-    if (encryptionStore.cryptoInitFailed) result.push('crypto_init_failed')
+    if (encryptionStore.cryptoInitFailed) {
+      // D-46：旧 WebView 能力不足时给出可行动的升级提示，而不是笼统的初始化失败
+      result.push(
+        isCryptoWasmUnsupportedError(encryptionStore.cryptoInitError)
+          ? 'crypto_webview_unsupported'
+          : 'crypto_init_failed'
+      )
+    }
     // 备份/4S 默认值为 false：未加载完成前不能据此报风险，否则每次进房都会闪现误报
     if (!encryptionStore.loaded) return result
     if (!encryptionStore.backupEnabled) result.push('backup_disabled')

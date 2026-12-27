@@ -89,6 +89,7 @@ export const useMsgInputEvents = ({
       // 回复预览交由 ReplyComposer.vue 渲染（绑定 reply ref），此处不再注入 DOM
       nextTick().then(() => {
         try {
+          if (!messageInputDom.value) return
           focusOn(messageInputDom.value)
           triggerInputEvent(messageInputDom.value)
         } catch (err) {

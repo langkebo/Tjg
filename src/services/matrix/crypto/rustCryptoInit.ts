@@ -25,6 +25,7 @@ import {
   writeLastCryptoUser
 } from './cryptoLocalState'
 import { clearStaleCryptoStores } from './cryptoStoreCleanup'
+import { supportsCryptoWasm, WASM_UNSUPPORTED_ERROR_MESSAGE } from './wasmCapability'
 
 const logger = createLogger('MatrixCrypto')
 
@@ -150,6 +151,8 @@ interface InitRustCryptoParams {
   useIndexedDB: boolean
   /** 调用方已确认非 null（无密钥在准备阶段就 fail-closed） */
   storageKey: Uint8Array | null
+  /** 测试注入：默认探测 crypto wasm 所需特性（D-46） */
+  supportsCryptoWasm?: () => boolean
 }
 
 type RustCryptoInitOutcome = { ok: true; retried: boolean } | { ok: false; error: string; retried: boolean }
@@ -185,8 +188,15 @@ function isDeviceKeyMismatchError(err: unknown): boolean {
  */
 export async function initRustCryptoWithCleanupRetry(
   client: RustCryptoInitClient,
-  { userId, useIndexedDB, storageKey }: InitRustCryptoParams
+  { userId, useIndexedDB, storageKey, supportsCryptoWasm: checkCryptoWasm = supportsCryptoWasm }: InitRustCryptoParams
 ): Promise<RustCryptoInitOutcome> {
+  // D-46：极旧 WebView 缺少 crypto wasm 所需特性，加载必然失败；
+  // 提前 fail-fast，既给出可行动的原因，也不清理旧 store / 不做无意义重试。
+  if (!checkCryptoWasm()) {
+    logger.error(WASM_UNSUPPORTED_ERROR_MESSAGE)
+    return { ok: false, error: WASM_UNSUPPORTED_ERROR_MESSAGE, retried: false }
+  }
+
   const args = { useIndexedDB, ...(storageKey ? { storageKey } : {}) }
 
   try {

@@ -765,6 +765,8 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
     use crate::command::ai_command::check_openclaw_installation;
     use crate::command::asset_command::allow_asset_path;
     use crate::command::external_url_command::open_external_url;
+    #[cfg(mobile)]
+    use crate::command::get_viewport_insets;
     use crate::command::markdown_command::get_readme_html;
     use crate::command::markdown_command::parse_markdown;
     #[cfg(mobile)]
@@ -872,6 +874,8 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         set_complete,
         #[cfg(mobile)]
         hide_splash_screen,
+        #[cfg(mobile)]
+        get_viewport_insets,
         #[cfg(mobile)]
         take_notification_tap,
         #[cfg(target_os = "android")]

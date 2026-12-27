@@ -100,6 +100,35 @@ describe('initRustCryptoWithCleanupRetry · DeviceKeyMismatchError fail-fast（K
   })
 })
 
+describe('initRustCryptoWithCleanupRetry · 旧 WebView wasm 能力检测（D-46）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    readKeySourceMock.mockReturnValue('local')
+    getOrCreateCryptoStorageKeyMock.mockResolvedValue(new Uint8Array(32))
+    clearStaleCryptoStoresMock.mockResolvedValue({ failed: 0, blocked: 0 })
+  })
+
+  it('不支持 crypto wasm 所需特性时快速失败：不调用 initRustCrypto、不清理旧 store、不重试', async () => {
+    localStorage.setItem('tjg.persistedDeviceId:@u:matrix.test', 'DEVICEOLD')
+    const initRustCrypto = vi.fn().mockResolvedValue(undefined)
+
+    const outcome = await initRustCryptoWithCleanupRetry(makeClient(initRustCrypto), {
+      userId: '@u:matrix.test',
+      useIndexedDB: true,
+      storageKey: new Uint8Array(32),
+      supportsCryptoWasm: () => false
+    })
+
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) throw new Error('expected failure outcome')
+    expect(outcome.retried).toBe(false)
+    expect(outcome.error).toContain('wasm-features-unsupported')
+    expect(initRustCrypto).not.toHaveBeenCalled()
+    expect(clearStaleCryptoStoresMock).not.toHaveBeenCalled()
+    expect(localStorage.getItem('tjg.persistedDeviceId:@u:matrix.test')).toBe('DEVICEOLD')
+  })
+})
+
 describe('crypto store 清理必须同步失效 persistedDeviceId', () => {
   beforeEach(() => {
     vi.clearAllMocks()

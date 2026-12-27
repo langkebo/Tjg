@@ -56,6 +56,22 @@ pub struct MessageKeepAliveStartResponse {
     pub reason: Option<String>,
 }
 
+/// 原生窗口安全区与 IME 高度（单位 CSS px，D-44）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewportInsetsResponse {
+    #[serde(default)]
+    pub top: f64,
+    #[serde(default)]
+    pub bottom: f64,
+    #[serde(default)]
+    pub left: f64,
+    #[serde(default)]
+    pub right: f64,
+    #[serde(default)]
+    pub ime: f64,
+}
+
 /// Android 前台定位服务缓存的原始位置数据。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

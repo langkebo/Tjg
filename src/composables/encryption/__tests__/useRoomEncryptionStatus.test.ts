@@ -43,6 +43,7 @@ describe('useRoomEncryptionStatus', () => {
     matrixStoreMock.connectionState = 'CONNECTED'
     Object.assign(mocks.store, {
       cryptoInitFailed: false,
+      cryptoInitError: null,
       backupEnabled: true,
       crossSigningKeysLocalOnly: false,
       loaded: true
@@ -108,6 +109,24 @@ describe('useRoomEncryptionStatus', () => {
     mocks.store.loaded = false
     mocks.store.cryptoInitFailed = true
     mocks.store.backupEnabled = false
+    const { warnings, reload } = useRoomEncryptionStatus(ref('!a:test'))
+    await reload()
+    expect(warnings.value).toEqual(['crypto_init_failed'])
+  })
+
+  it('D-46：WebView 不支持 wasm 导致 crypto 初始化失败时给出 webview 升级告警', async () => {
+    mocks.store.cryptoInitFailed = true
+    Object.assign(mocks.store, {
+      cryptoInitError: 'wasm-features-unsupported: WebView 缺少 crypto wasm 所需特性'
+    })
+    const { warnings, reload } = useRoomEncryptionStatus(ref('!a:test'))
+    await reload()
+    expect(warnings.value).toEqual(['crypto_webview_unsupported'])
+  })
+
+  it('D-46：普通 crypto 初始化失败仍使用 crypto_init_failed', async () => {
+    mocks.store.cryptoInitFailed = true
+    Object.assign(mocks.store, { cryptoInitError: 'indexeddb deleted' })
     const { warnings, reload } = useRoomEncryptionStatus(ref('!a:test'))
     await reload()
     expect(warnings.value).toEqual(['crypto_init_failed'])

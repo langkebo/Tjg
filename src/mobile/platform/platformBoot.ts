@@ -4,6 +4,7 @@ import { hasTauriRuntime } from '@/utils/AppHarness'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
 import { startMobileBadgeSync } from './mobileBadgeSync'
 import { startMobileNotificationAction } from './notificationAction'
+import { startMobileViewportInsetSync } from './viewportInsets'
 
 const initDebugConsole = (): void => {
   if (process.env.NODE_ENV !== 'development') return
@@ -25,6 +26,8 @@ export const mobilePlatformBoot: PlatformBoot = {
   afterPlatformInitialize: () => {
     initDebugConsole()
     startMobileNotificationAction()
+    // D-44：Android 10 / WebView 91 的 env(safe-area-inset-*) 恒为 0，用原生 WindowInsets 兜底
+    startMobileViewportInsetSync()
     if (document.readyState === 'loading') {
       window.addEventListener('DOMContentLoaded', () => void notifyFrontendReady(), { once: true })
     } else {

@@ -39,10 +39,10 @@ vi.mock('naive-ui', () => ({
   NAvatar: { name: 'NAvatar', props: ['src', 'color'], template: '<div class="n-avatar-stub" />' },
   NInput: {
     name: 'NInput',
-    props: ['value', 'placeholder', 'type', 'inputProps', 'showPasswordOn', 'clearable', 'size'],
+    props: ['value', 'placeholder', 'type', 'inputProps', 'showPasswordOn', 'clearable', 'size', 'maxlength'],
     emits: ['update:value', 'focus', 'blur'],
     template:
-      '<div class="n-input-stub"><input class="n-input-el" :value="value" :placeholder="placeholder" @input="$emit(\'update:value\', $event.target.value)" @focus="$emit(\'focus\')" @blur="$emit(\'blur\')" /><slot name="suffix" /></div>'
+      '<div class="n-input-stub"><input class="n-input-el" :id="inputProps && inputProps.id" :value="value" :placeholder="placeholder" :maxlength="maxlength" @input="$emit(\'update:value\', maxlength ? $event.target.value.slice(0, maxlength) : $event.target.value)" @focus="$emit(\'focus\')" @blur="$emit(\'blur\')" /><slot name="suffix" /></div>'
   },
   NScrollbar: { name: 'NScrollbar', template: '<div><slot /></div>' },
   NCheckbox: {
@@ -225,5 +225,15 @@ describe('ManualLoginForm', () => {
     document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     expect(wrapper.find('.login-history-row').exists()).toBe(false)
+  })
+
+  it('密码输入不截断超过 16 位的密码，保证可登录服务端允许的长密码账号', async () => {
+    const { wrapper, loginInfo } = mountForm()
+    const passwordInput = wrapper.find('#login-password')
+    const longPassword = 'T15!abcdefghijklA1'
+
+    await passwordInput.setValue(longPassword)
+
+    expect(loginInfo.password).toBe(longPassword)
   })
 })

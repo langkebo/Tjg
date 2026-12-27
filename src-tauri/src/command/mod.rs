@@ -103,6 +103,25 @@ pub async fn stop_message_keep_alive(app: AppHandle) -> Result<(), String> {
     }
 }
 
+/// 读取原生窗口安全区与 IME 高度（D-44）。
+///
+/// Android 10 / WebView 91 上 `env(safe-area-inset-*)` 与 `visualViewport` 均不可靠，
+/// 前端通过该命令取原生 `WindowInsets` 兜底；iOS 返回全 0（继续走 CSS env()）。
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn get_viewport_insets(
+    app: AppHandle,
+) -> Result<tauri_plugin_hula::ViewportInsetsResponse, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || app.hula().get_viewport_insets())
+        .await
+        .map_err(|err| format!("get_viewport_insets join error: {err}"))?;
+
+    result.map_err(|err| {
+        tracing::warn!("get_viewport_insets failed: {err}");
+        err.to_string()
+    })
+}
+
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn take_notification_tap(

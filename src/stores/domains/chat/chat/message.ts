@@ -244,6 +244,7 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     setSortedMessageKeys,
     findMessageInsertIndex,
     getCurrentSortedMessageKeys,
+    getLastMessageByRoomId,
     setMessageRoomIndex,
     deleteMessageRoomIndex,
     rebuildMessageRoomIndex,

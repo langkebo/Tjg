@@ -27,9 +27,21 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { startMessageKeepAlive, stopMessageKeepAlive } from '#/platform/messageKeepAlive'
 import { useMobilePrivateRoomGate } from '@/composables/secretChat/useMobilePrivateRoomGate'
 import { createLogger } from '@/utils/Logger'
+
+// D-40：聊天页是 MobileLayout 的兄弟路由，切到 /mobile/chatRoom/** 时 MobileLayout 会卸载并
+// 调用 stopMessageKeepAlive，导致用户在聊天页按 Home 后没有 FGS 保活。布局层同样挂载保活，
+// 使任意「已登录移动端主界面」常驻；真正的离开（登出）由登出路径停服务。
+onMounted(() => {
+  void startMessageKeepAlive()
+})
+onUnmounted(() => {
+  void stopMessageKeepAlive()
+})
 
 const { t } = useI18n()
 const route = useRoute()

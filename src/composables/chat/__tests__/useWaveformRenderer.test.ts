@@ -39,4 +39,37 @@ describe('useWaveformRenderer', () => {
     expect(first.waveformData.value.length).toBeGreaterThan(0)
     expect(second.waveformData.value.length).toBeGreaterThan(0)
   })
+
+  it('WebKit 缺少 OffscreenCanvas 时回退普通 canvas 绘制波形', () => {
+    vi.stubGlobal('OffscreenCanvas', undefined)
+    const offscreenCtx = {
+      fillStyle: '',
+      fillRect: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4) }))
+    }
+    const mainCtx = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      putImageData: vi.fn(),
+      fillStyle: ''
+    }
+    const fakeCanvas = { width: 0, height: 0, getContext: () => offscreenCtx }
+    const createElementSpy = vi.spyOn(document, 'createElement').mockReturnValue(fakeCanvas as unknown as HTMLElement)
+
+    try {
+      const renderer = createRenderer()
+      renderer.waveformCanvas.value = {
+        width: 40,
+        height: 20,
+        getContext: () => mainCtx
+      } as unknown as HTMLCanvasElement
+
+      expect(() => renderer.loadPrecomputedWaveform([0.2, 0.6, 0.9])).not.toThrow()
+      expect(offscreenCtx.fillRect).toHaveBeenCalled()
+      expect(mainCtx.putImageData).toHaveBeenCalled()
+    } finally {
+      createElementSpy.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
 })

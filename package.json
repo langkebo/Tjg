@@ -150,7 +150,7 @@
     "@breezystack/lamejs": "^1.2.7",
     "@fingerprintjs/fingerprintjs": "^5.2.0",
     "@iconify/vue": "^5.0.1",
-    "@matrix-org/matrix-sdk-crypto-wasm": "^17.1.0",
+    "@matrix-org/matrix-sdk-crypto-wasm": "file:vendor/matrix-sdk-crypto-wasm",
     "@shikijs/core": "^4.4.3",
     "@tauri-apps/api": "2.11.1",
     "@tauri-apps/plugin-autostart": "2.5.1",
