@@ -1,5 +1,6 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toAppError } from '@/common/errors'
 import {
   __resetRuntimeFetchWarningForTests,
   classifyFetchEndpoint,
@@ -629,6 +630,52 @@ describe('runtimeFetch 观测指标与 fallback 语义（O-3）', () => {
     const lastError = getRuntimeFetchMetrics().hosts['matrix.test'].lastNativeError ?? ''
     expect(lastError).not.toContain('SECRET')
     expect(lastError).toContain('access_token=***')
+  })
+
+  it('浏览器 fetch 抛出 TypeError("Failed to fetch") 时打 network_error 标记，toAppError 保持可重试网络语义', async () => {
+    const browserFetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', browserFetch)
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const thrown = await runtimeFetch('https://matrix.test/_matrix/client/v3/sync').catch((err: unknown) => err)
+
+    expect(thrown).toBeInstanceOf(TypeError)
+    expect((thrown as { details?: { category?: string } }).details?.category).toBe('network_error')
+    const appError = toAppError(thrown)
+    expect(appError.kind).toBe('retryable')
+    expect(appError.i18nKey).toBe('error.matrix.network')
+    expect(appError.category).toBe('network')
+    expect(appError.retryable).toBe(true)
+  })
+
+  it('Tauri 原生 fetch 失败且浏览器 fallback 不可用时仍保留 network_error 标记', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} } as Window & { __TAURI_INTERNALS__: unknown })
+    vi.stubGlobal('fetch', undefined)
+    ;(nativeFetch as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const thrown = await runtimeFetch('https://matrix.test/_matrix/client/v3/sync').catch((err: unknown) => err)
+
+    expect((thrown as { details?: { category?: string } }).details?.category).toBe('network_error')
+    const appError = toAppError(thrown)
+    expect(appError.kind).toBe('retryable')
+    expect(appError.i18nKey).toBe('error.matrix.network')
+    expect(appError.retryable).toBe(true)
+  })
+
+  it('Tauri 浏览器 fallback 失败时同样打 network_error 标记', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} } as Window & { __TAURI_INTERNALS__: unknown })
+    const browserFetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', browserFetch)
+    ;(nativeFetch as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('scope denied'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const thrown = await runtimeFetch('https://matrix.test/_matrix/client/v3/sync').catch((err: unknown) => err)
+
+    expect((thrown as { details?: { category?: string } }).details?.category).toBe('network_error')
+    const appError = toAppError(thrown)
+    expect(appError.kind).toBe('retryable')
+    expect(appError.i18nKey).toBe('error.matrix.network')
   })
 })
 

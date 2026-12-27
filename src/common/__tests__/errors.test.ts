@@ -216,6 +216,18 @@ describe('errors', () => {
       expect((result as AppErrorAuth).i18nKey).toBe('error.matrix.burn_requires_private_room')
     })
 
+    it('ignores prototype-chain keys for errcode and burn reason lookups', () => {
+      const fromErrcode = toAppError(Object.assign(new Error('opaque'), { errcode: 'constructor' }))
+      expect(fromErrcode.kind).toBe('fatal')
+      expect(fromErrcode.errcode).toBe('constructor')
+      expect(fromErrcode.i18nKey).toBe('error.matrix.unknown')
+
+      const fromReason = toAppError(
+        Object.assign(new Error('forbidden'), { errcode: 'M_FORBIDDEN', error: 'constructor' })
+      )
+      expect(fromReason.i18nKey).toBe('error.matrix.forbidden')
+    })
+
     it('converts M_NOT_FOUND to not_found', () => {
       const err = Object.assign(new Error('not found'), { errcode: 'M_NOT_FOUND' })
       const result = toAppError(err, { resource: 'room' })

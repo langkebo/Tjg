@@ -98,14 +98,23 @@ const REASON_PHRASES = [
   'expired position',
   'invalid or expired position',
   'forbidden',
-  'already'
+  'already',
+  'not initialized',
+  'unavailable',
+  'unsupported',
+  '不可用'
 ]
 
 /** message/err 风格的错误文本接收者（如 `errMsg`、`err?.message`、`err.error`、`String(err)`）。 */
 const MESSAGE_RECEIVER_RE =
   /(?:^|[^\w$])(?:message|msg|errmsg|errmessage|errormessage|errcode|errorcode|string\(\s*(?:err|error)\s*\))(?:[^\w$]|$)|(?:err|error)\s*(?:\?\.|\.)\s*(?:message|error)\b/i
 
-/** `.includes('...')` 等字符串子串匹配调用：捕获接收者与字符串字面量。 */
+/**
+ * `.includes('...')` 等字符串子串匹配调用：捕获接收者与字符串字面量。
+ *
+ * 已知盲区（按行扫描）：只拦单行内的字面量匹配，不覆盖跨行调用、变量/模板拼接、
+ * 正则动态构造（如 `message.includes(prefix + code)`）；这类形态仍需代码评审把关。
+ */
 const TEXT_MATCH_CALL_RE =
   /([^;=\n]+?)\s*(?:\?\.)?\.(?:includes|startsWith|endsWith|indexOf|lastIndexOf|match|search)\s*\(\s*(['"`])((?:\\.|(?!\2).)*)\2/g
 

@@ -7,11 +7,24 @@ import { synapseFriendExtensionService } from '../extensions/SynapseFriendExtens
 import { isConnectionClassError } from '../MatrixRequestHelper'
 import { matrixRoomActionFacade } from '../room/RoomFacade'
 import { bumpFriendsGeneration } from './friendEvents'
-import { buildFriendRequestIdempotencyKey, type FriendManagerCompat, type FriendStatus } from './friendUtils'
+import {
+  buildFriendRequestIdempotencyKey,
+  type FriendManagerCompat,
+  FriendManagerUnavailableError,
+  type FriendStatus
+} from './friendUtils'
 import { type MatrixFriendSync, matrixFriendSync } from './MatrixFriendSync'
 import { matrixSpecialFriendService } from './MatrixSpecialFriendService'
 
 const logger = createLogger('MatrixFriendOperations')
+
+/** FriendManager 不支持好友备注更新；由 setFriendNote 捕获并降级 REST。 */
+class FriendRemarkUnsupportedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'FriendRemarkUnsupportedError'
+  }
+}
 
 /** 「好友请求已存在」这类业务冲突的 errcode 白名单：属于幂等成功，不应重发。 */
 const FRIEND_CONFLICT_ERRCODES: ReadonlySet<string> = new Set([
@@ -93,10 +106,9 @@ export class MatrixFriendOperations {
         }
       }
 
-      // 好友端点不可用时，回退到创建 DM 房间作为添加好友的替代方案
-      const errMsg = err instanceof Error ? err.message : String(err)
+      // 好友端点不可用时，回退到创建 DM 房间作为添加好友的替代方案（仅结构化判定）
       const endpointMissing = isHttpStatusError(err, 404) || isMatrixErrcode(err, ['M_NOT_FOUND', 'M_UNRECOGNIZED'])
-      if (endpointMissing || errMsg.includes('不可用') || errMsg.includes('unavailable')) {
+      if (endpointMissing) {
         logger.info(`[MatrixFriend] 好友端点不可用，回退到创建 DM 房间: ${userId}`)
         try {
           await matrixRoomActionFacade.createDirectRoom(userId)
@@ -124,9 +136,8 @@ export class MatrixFriendOperations {
       await manager.acceptFriendRequest(userId)
       logger.info(`[MatrixFriend] 接受好友请求成功: ${userId}`)
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      // 只有 manager 未初始化时才走 REST 降级
-      if (errMsg.includes('not initialized') || errMsg.includes('不可用')) {
+      // 只有 manager 不可用（未初始化）时才走 REST 降级
+      if (err instanceof FriendManagerUnavailableError) {
         sdkFailed = true
       } else {
         logger.error(`[MatrixFriend] 接受好友请求失败: ${err}`)
@@ -180,8 +191,7 @@ export class MatrixFriendOperations {
       await manager.rejectFriendRequest(userId)
       logger.info(`[MatrixFriend] 拒绝好友请求成功: ${userId}`)
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (errMsg.includes('not initialized') || errMsg.includes('不可用')) {
+      if (err instanceof FriendManagerUnavailableError) {
         sdkFailed = true
       } else {
         logger.error(`[MatrixFriend] 拒绝好友请求失败: ${err}`)
@@ -207,8 +217,7 @@ export class MatrixFriendOperations {
       await manager.removeFriend(userId)
       logger.info(`[MatrixFriend] 删除好友成功: ${userId}`)
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (errMsg.includes('not initialized') || errMsg.includes('不可用')) {
+      if (err instanceof FriendManagerUnavailableError) {
         sdkFailed = true
       } else {
         logger.error(`[MatrixFriend] 删除好友失败: ${err}`)
@@ -247,15 +256,14 @@ export class MatrixFriendOperations {
       } else if (typeof manager.setFriendNote === 'function') {
         await manager.setFriendNote(userId, note)
       } else {
-        throw new Error(useI18nGlobal().t('matrix_error.friends.remark_update_unsupported'))
+        throw new FriendRemarkUnsupportedError(useI18nGlobal().t('matrix_error.friends.remark_update_unsupported'))
       }
 
       logger.info(`[MatrixFriend] 设置好友笔记成功: ${userId}`)
       this.notifyFriendStateChanged()
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      // manager 未初始化或不支持备注功能时 fallback REST
-      if (errMsg.includes('not initialized') || errMsg.includes('不可用') || errMsg.includes('unsupported')) {
+      // manager 不可用或不支持备注功能时 fallback REST
+      if (err instanceof FriendManagerUnavailableError || err instanceof FriendRemarkUnsupportedError) {
         await synapseFriendExtensionService.setFriendNote(userId, note)
         logger.info(`[MatrixFriend] 设置好友笔记成功(REST降级): ${userId}`)
         this.notifyFriendStateChanged()

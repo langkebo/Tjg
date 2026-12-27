@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -21,14 +21,16 @@ describe('check-matrix-error-codes: scanSourceText', () => {
       "const a = msg.includes('M_ROOM_IN_USE')",
       "if (errMsg.includes('409')) {}",
       "if (err?.error?.includes('already')) {}",
-      "if (message.includes('must be a member')) {}"
+      "if (message.includes('must be a member')) {}",
+      "if (errMsg.includes('not initialized')) {}",
+      "if (errMsg.includes('不可用')) {}"
     ].join('\n')
 
     const found = scanSourceText(text)
 
     expect(found['errcode-substring']).toEqual([1])
     expect(found['http-status-substring']).toEqual([2])
-    expect(found['message-reason-substring']).toEqual([3, 4])
+    expect(found['message-reason-substring']).toEqual([3, 4, 5, 6])
   })
 
   it('非错误码字符串检查不误报（传输错误 / 普通列表错误 / 路径判断）', () => {
@@ -105,6 +107,22 @@ describe('check-matrix-error-codes: evaluateErrorCodeMatches（合成源码）',
 
 describe('check-matrix-error-codes: 真实仓库自洽', () => {
   const repoRoot = join(__dirname, '..', '..')
+  const srcRoot = join(repoRoot, 'src')
+  const skipDirs = new Set(['node_modules', 'dist', 'coverage', '__tests__'])
+  const sourceExt = /\.(ts|tsx|vue)$/
+
+  function collectSources(dir: string, out: string[] = []): string[] {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry)
+      const stat = statSync(full)
+      if (stat.isDirectory()) {
+        if (!skipDirs.has(entry)) collectSources(full, out)
+      } else if (sourceExt.test(entry)) {
+        out.push(full)
+      }
+    }
+    return out
+  }
 
   it('白名单账实相符（无未登记违规，也无 stale 条目）', () => {
     const sources = [...RULES['message-reason-substring'].allowlist.keys()].map((rel) => ({
@@ -115,6 +133,24 @@ describe('check-matrix-error-codes: 真实仓库自洽', () => {
     const result = evaluateErrorCodeMatches(sources)
 
     expect(sources.length).toBeGreaterThanOrEqual(1)
+    expect(result.violations).toEqual([])
+    expect(result.staleAllowlist).toEqual([])
+  })
+
+  it('src/ 全量扫描无白名单外违规（避免测试绿灯掩盖守卫未真正扫描仓库）', () => {
+    const sources = collectSources(srcRoot)
+      .map((full) => ({
+        path: full
+          .slice(repoRoot.length + 1)
+          .split('\\')
+          .join('/'),
+        content: readFileSync(full, 'utf8')
+      }))
+      .filter((source) => !isExcludedSource(source.path))
+
+    const result = evaluateErrorCodeMatches(sources)
+
+    expect(result.scannedFiles).toBeGreaterThanOrEqual(100)
     expect(result.violations).toEqual([])
     expect(result.staleAllowlist).toEqual([])
   })

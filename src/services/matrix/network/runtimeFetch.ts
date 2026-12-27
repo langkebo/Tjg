@@ -358,6 +358,33 @@ function createCryptoRequestTimeoutError(url: string): Error {
 }
 
 /**
+ * 给传输层抛出的网络错误打结构化标记（`details.category = 'network_error'`），
+ * 让 `toAppError` 只读结构化字段即可识别为可重试网络错误，不依赖 message 文本匹配。
+ * 已归一化的取消/TLS/超时错误与已带 category 的错误保持原样。
+ */
+function markNetworkError(error: unknown): unknown {
+  if (!error || typeof error !== 'object') return error
+  const target = error as { name?: unknown; details?: unknown }
+  if (
+    target.name === 'AbortError' ||
+    target.name === 'TlsError' ||
+    target.name === 'TimeoutError' ||
+    target.name === 'CryptoRequestTimeoutError'
+  ) {
+    return error
+  }
+  const details =
+    target.details && typeof target.details === 'object' ? (target.details as Record<string, unknown>) : {}
+  if (typeof details.category === 'string' && details.category.length > 0) return error
+  try {
+    target.details = { ...details, category: 'network_error' }
+  } catch {
+    // 冻结/不可扩展的错误对象保持原样，由 toAppError 兜底分类
+  }
+  return error
+}
+
+/**
  * 判断错误是否为可重试的网络错误（连接拒绝、超时、网络中断等）
  * HTTP 状态码错误（4xx/5xx）不属于此类，不应重试
  */
@@ -578,7 +605,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
 
       warnNativeFetchFailure(url, error)
       if (!shouldUseBrowserFallback(url)) {
-        throw error
+        throw markNetworkError(error)
       }
       const host = nativeFetchHostKey(url)
       const now = Date.now()
@@ -586,7 +613,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
       if (cooldownUntil > now) {
         metrics.browserFallbackSkipped += 1
         logger.debug(`浏览器 fallback 处于冷却期（剩余 ${cooldownUntil - now}ms），跳过并返回原生错误: ${url}`)
-        throw error
+        throw markNetworkError(error)
       }
       metrics.browserFallbacks += 1
       logFallbackStart(url, error)
@@ -620,7 +647,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
         metrics.lastFallbackError = describeFetchError(fallbackError)
         fallbackCooldownUntilByHost.set(host, Date.now() + FALLBACK_FAILURE_COOLDOWN_MS)
         logFallbackFailure(url, fallbackError)
-        throw fallbackError
+        throw markNetworkError(fallbackError)
       }
     }
   }) as typeof globalThis.fetch
@@ -703,9 +730,16 @@ export function getRuntimeAwareFetch(): typeof globalThis.fetch {
     baseFetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
       const url = resolveRequestUrl(input)
       const prepared = await applyClientProofHeaders(url, init, input)
-      const response = await globalThis.fetch(input, withOmittedCredentials(prepared))
-      notifySessionInvalid(url, response, extractAccessToken(url, input, init))
-      return response
+      try {
+        const response = await globalThis.fetch(input, withOmittedCredentials(prepared))
+        notifySessionInvalid(url, response, extractAccessToken(url, input, init))
+        return response
+      } catch (error) {
+        if (isSignalAborted(prepared) || (error as { name?: unknown })?.name === 'AbortError') {
+          throw error
+        }
+        throw markNetworkError(error)
+      }
     }) as typeof globalThis.fetch
   }
 

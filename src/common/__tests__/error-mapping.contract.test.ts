@@ -103,6 +103,14 @@ describe('backend Matrix errcode contract', () => {
     expect(result.httpStatus).toBe(418)
   })
 
+  it('falls back to error.matrix.unknown for prototype-chain errcode values', () => {
+    const result = toAppError(Object.assign(new Error('opaque'), { errcode: 'constructor' }))
+    expect(result.category).toBe('unknown')
+    expect(result.retryable).toBe(false)
+    expect(result.i18nKey).toBe('error.matrix.unknown')
+    expect(result.errcode).toBe('constructor')
+  })
+
   it('M_UNKNOWN without HTTP status falls back to unknown with errcode preserved', () => {
     const result = toAppError(Object.assign(new Error('opaque failure'), { errcode: 'M_UNKNOWN' }))
     expect(result.category).toBe('unknown')

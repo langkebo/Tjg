@@ -180,7 +180,7 @@ function extractBurnAfterReadReason(err: AnyErrorLike): string | undefined {
   const reason = extractErrorReason(err)
   if (reason) return reason
   // K-38：部分调用方/旧服务端把原因码直接放进 errcode 字段
-  if (err.errcode && BURN_AFTER_READ_REASON_I18N_KEYS[err.errcode]) return err.errcode
+  if (err.errcode && BURN_AFTER_READ_REASON_I18N_KEYS.has(err.errcode)) return err.errcode
   return undefined
 }
 
@@ -213,7 +213,7 @@ export function isErrorReason(err: unknown, candidates: string | readonly string
 export function resolveBurnAfterReadErrorI18nKey(err: unknown): string | undefined {
   if (err == null || typeof err !== 'object') return undefined
   const reason = extractBurnAfterReadReason(err as AnyErrorLike)
-  return reason ? BURN_AFTER_READ_REASON_I18N_KEYS[reason] : undefined
+  return reason ? BURN_AFTER_READ_REASON_I18N_KEYS.get(reason) : undefined
 }
 
 function extractRetryAfterMs(err: AnyErrorLike): number | undefined {
@@ -368,7 +368,7 @@ export function toAppError(err: unknown, options: ToAppErrorOptions = {}): AppEr
       code: 'M_LIMIT_EXCEEDED',
       retryAfterMs,
       message: e.message || 'Rate limited',
-      i18nKey: I18N_KEY_MAP['M_LIMIT_EXCEEDED'],
+      i18nKey: I18N_KEY_MAP.get('M_LIMIT_EXCEEDED'),
       errcode,
       httpStatus,
       category: 'rate_limit',
@@ -392,56 +392,66 @@ export function toAppError(err: unknown, options: ToAppErrorOptions = {}): AppEr
         retryable: false
       }
     }
-    if (rule.kind === 'auth') {
-      return {
-        kind: 'auth',
-        code: rule.errcode,
-        recoverable: rule.recoverable ?? false,
-        message: e.message || rule.errcode,
-        i18nKey: rule.i18nKey,
-        errcode,
-        httpStatus,
-        category: rule.category,
-        retryable: rule.retryable
-      }
-    }
-    if (rule.kind === 'validation') {
-      return {
-        kind: 'validation',
-        field: options.field ?? e.field,
-        code: rule.errcode,
-        message: e.message || rule.errcode,
-        i18nKey: rule.i18nKey,
-        errcode,
-        httpStatus,
-        category: rule.category,
-        retryable: rule.retryable
-      }
-    }
-    if (rule.kind === 'not_found') {
-      return {
-        kind: 'not_found',
-        resource: options.resource ?? e.resource ?? 'resource',
-        message: e.message || 'Not found',
-        i18nKey: rule.i18nKey,
-        errcode,
-        httpStatus,
-        category: rule.category,
-        retryable: rule.retryable
-      }
-    }
-    if (rule.kind === 'retryable') {
-      return {
-        kind: 'retryable',
-        code: rule.errcode,
-        retryAfterMs,
-        message: e.message || rule.errcode,
-        i18nKey: rule.i18nKey,
-        errcode,
-        httpStatus,
-        category: rule.category,
-        retryable: rule.retryable
-      }
+    switch (rule.kind) {
+      case 'auth':
+        return {
+          kind: 'auth',
+          code: rule.errcode,
+          recoverable: rule.recoverable ?? false,
+          message: e.message || rule.errcode,
+          i18nKey: rule.i18nKey,
+          errcode,
+          httpStatus,
+          category: rule.category,
+          retryable: rule.retryable
+        }
+      case 'validation':
+        return {
+          kind: 'validation',
+          field: options.field ?? e.field,
+          code: rule.errcode,
+          message: e.message || rule.errcode,
+          i18nKey: rule.i18nKey,
+          errcode,
+          httpStatus,
+          category: rule.category,
+          retryable: rule.retryable
+        }
+      case 'not_found':
+        return {
+          kind: 'not_found',
+          resource: options.resource ?? e.resource ?? 'resource',
+          message: e.message || 'Not found',
+          i18nKey: rule.i18nKey,
+          errcode,
+          httpStatus,
+          category: rule.category,
+          retryable: rule.retryable
+        }
+      case 'retryable':
+        return {
+          kind: 'retryable',
+          code: rule.errcode,
+          retryAfterMs,
+          message: e.message || rule.errcode,
+          i18nKey: rule.i18nKey,
+          errcode,
+          httpStatus,
+          category: rule.category,
+          retryable: rule.retryable
+        }
+      case 'fatal':
+        return {
+          kind: 'fatal',
+          code: rule.errcode,
+          message: e.message || rule.errcode,
+          correlationId: newCorrelationId(),
+          i18nKey: rule.i18nKey,
+          errcode,
+          httpStatus,
+          category: rule.category,
+          retryable: rule.retryable
+        }
     }
   }
 
@@ -453,7 +463,7 @@ export function toAppError(err: unknown, options: ToAppErrorOptions = {}): AppEr
       message: e.message || 'Not found',
       // SDK `.10` 的 NotFoundError 合成码为 `NOT_FOUND`，不在映射表中，
       // 需回落到 `M_NOT_FOUND` 的文案 key，避免展示原始英文。
-      i18nKey: I18N_KEY_MAP[errcode ?? ''] ?? I18N_KEY_MAP['M_NOT_FOUND'],
+      i18nKey: I18N_KEY_MAP.get(errcode ?? '') ?? I18N_KEY_MAP.get('M_NOT_FOUND'),
       errcode,
       httpStatus,
       category: 'not_found',
@@ -481,7 +491,7 @@ export function toAppError(err: unknown, options: ToAppErrorOptions = {}): AppEr
       code: 'UNAUTHORIZED',
       recoverable: true,
       message: e.message || 'Unauthorized',
-      i18nKey: I18N_KEY_MAP['M_UNKNOWN_TOKEN'],
+      i18nKey: I18N_KEY_MAP.get('M_UNKNOWN_TOKEN'),
       errcode,
       httpStatus,
       category: 'auth',
@@ -495,7 +505,7 @@ export function toAppError(err: unknown, options: ToAppErrorOptions = {}): AppEr
       code: 'FORBIDDEN',
       recoverable: false,
       message: e.message || 'Forbidden',
-      i18nKey: isLogin ? 'error.matrix.invalid_credentials' : I18N_KEY_MAP['M_FORBIDDEN'],
+      i18nKey: isLogin ? 'error.matrix.invalid_credentials' : I18N_KEY_MAP.get('M_FORBIDDEN'),
       errcode,
       httpStatus,
       category: 'auth',

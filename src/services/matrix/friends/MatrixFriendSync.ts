@@ -9,6 +9,7 @@ import { FriendEvent } from '../sdkRuntimeConstants'
 import { bumpFriendsGeneration, friendEventBus, getFriendsGeneration } from './friendEvents'
 import {
   type FriendManagerCompat,
+  FriendManagerUnavailableError,
   type FriendSyncState,
   getFriendUserId,
   getRequestUserId,
@@ -196,7 +197,7 @@ export class MatrixFriendSync {
     const resolution = this.syncFriendManager()
     if (resolution.status !== 'ready') {
       if (throwOnMissing) {
-        throw new Error(useI18nGlobal().t('matrix_error.friends.manager_not_initialized'))
+        throw new FriendManagerUnavailableError(useI18nGlobal().t('matrix_error.friends.manager_not_initialized'))
       }
       return null
     }
@@ -219,7 +220,7 @@ export class MatrixFriendSync {
   async requireFriendManager(): Promise<FriendManagerCompat> {
     const manager = await this.ensureFriendManager(false)
     if (!manager) {
-      throw new Error(useI18nGlobal().t('matrix_error.friends.manager_not_initialized'))
+      throw new FriendManagerUnavailableError(useI18nGlobal().t('matrix_error.friends.manager_not_initialized'))
     }
     return manager
   }

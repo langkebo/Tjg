@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FriendStatus } from '../friendUtils'
+import { FriendManagerUnavailableError, type FriendStatus } from '../friendUtils'
 import { MatrixFriendOperations } from '../MatrixFriendOperations'
 import type { MatrixFriendSync } from '../MatrixFriendSync'
 
@@ -159,15 +159,25 @@ describe('sendFriendRequest', () => {
     expect(calls[1][2]?.idempotencyKey).toBe(calls[0][2]?.idempotencyKey)
   })
 
-  it('好友端点不可用时回退到创建 DM 房间', async () => {
+  it('好友端点不可用（结构化 404/M_UNRECOGNIZED）时回退到创建 DM 房间', async () => {
     mockSync.ensureFriendManager.mockResolvedValue(mockManager)
-    mockManager.sendFriendRequest.mockRejectedValue(new Error('friend endpoint unavailable'))
+    mockManager.sendFriendRequest.mockRejectedValue(
+      Object.assign(new Error('friend endpoint missing'), { errcode: 'M_UNRECOGNIZED', httpStatus: 404 })
+    )
     vi.mocked(matrixRoomActionFacade.createDirectRoom).mockResolvedValue('!dm:example.org')
 
     await operations.sendFriendRequest('@alice:example.org')
 
     expect(matrixRoomActionFacade.createDirectRoom).toHaveBeenCalledWith('@alice:example.org')
     expect(synapseFriendExtensionService.sendFriendRequest).not.toHaveBeenCalled()
+  })
+
+  it('不再凭 message 文本判定好友端点不可用', async () => {
+    mockSync.ensureFriendManager.mockResolvedValue(mockManager)
+    mockManager.sendFriendRequest.mockRejectedValue(new Error('friend endpoint unavailable'))
+
+    await expect(operations.sendFriendRequest('@alice:example.org')).rejects.toThrow('friend endpoint unavailable')
+    expect(matrixRoomActionFacade.createDirectRoom).not.toHaveBeenCalled()
   })
 
   it('连接类错误降级 REST 仍失败且不适用 DM 兜底时抛出原始错误', async () => {
@@ -192,12 +202,21 @@ describe('acceptFriendRequest', () => {
   })
 
   it('manager 未初始化时降级到 REST API', async () => {
-    mockSync.requireFriendManager.mockRejectedValue(new Error('朋友管理器未初始化 (not initialized)'))
+    mockSync.requireFriendManager.mockRejectedValue(
+      new FriendManagerUnavailableError('translated:matrix_error.friends.manager_not_initialized')
+    )
     vi.mocked(synapseFriendExtensionService.acceptFriendRequest).mockResolvedValue({ status: 'ok', room_id: '!r' })
 
     await operations.acceptFriendRequest('@alice:example.org')
 
     expect(synapseFriendExtensionService.acceptFriendRequest).toHaveBeenCalledWith('@alice:example.org')
+  })
+
+  it('仅按 FriendManagerUnavailableError 判定，普通文本含 not initialized 的错误不降级', async () => {
+    mockSync.requireFriendManager.mockRejectedValue(new Error('朋友管理器未初始化 (not initialized)'))
+
+    await expect(operations.acceptFriendRequest('@alice:example.org')).rejects.toThrow('not initialized')
+    expect(synapseFriendExtensionService.acceptFriendRequest).not.toHaveBeenCalled()
   })
 
   it('manager 抛服务端错误时不降级，直接抛出', async () => {
@@ -259,7 +278,9 @@ describe('rejectFriendRequest', () => {
   })
 
   it('manager 未初始化时降级到 REST API declineFriendRequest', async () => {
-    mockSync.requireFriendManager.mockRejectedValue(new Error('朋友管理器未初始化 (not initialized)'))
+    mockSync.requireFriendManager.mockRejectedValue(
+      new FriendManagerUnavailableError('translated:matrix_error.friends.manager_not_initialized')
+    )
     vi.mocked(synapseFriendExtensionService.declineFriendRequest).mockResolvedValue(undefined)
 
     await operations.rejectFriendRequest('@alice:example.org')
@@ -288,7 +309,9 @@ describe('removeFriend', () => {
   })
 
   it('manager 未初始化时降级到 REST API removeFriend', async () => {
-    mockSync.requireFriendManager.mockRejectedValue(new Error('朋友管理器未初始化 (not initialized)'))
+    mockSync.requireFriendManager.mockRejectedValue(
+      new FriendManagerUnavailableError('translated:matrix_error.friends.manager_not_initialized')
+    )
     vi.mocked(synapseFriendExtensionService.removeFriend).mockResolvedValue(undefined)
 
     await operations.removeFriend('@alice:example.org')
@@ -352,6 +375,14 @@ describe('setFriendNote', () => {
     await operations.setFriendNote('@alice:example.org', 'note')
 
     expect(synapseFriendExtensionService.setFriendNote).toHaveBeenCalledWith('@alice:example.org', 'note')
+  })
+
+  it('普通错误文本含 unsupported 不再触发 REST 降级', async () => {
+    mockSync.requireFriendManager.mockResolvedValue(mockManager)
+    mockManager.updateFriendNote.mockRejectedValue(new Error('remark unsupported'))
+
+    await expect(operations.setFriendNote('@alice:example.org', 'note')).rejects.toThrow('remark unsupported')
+    expect(synapseFriendExtensionService.setFriendNote).not.toHaveBeenCalled()
   })
 })
 

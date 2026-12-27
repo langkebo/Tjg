@@ -39,6 +39,17 @@ export type FriendManagerCompat = FriendManager & {
   updateFriendStatus?: (userId: string, status: FriendStatus | string) => Promise<void>
 }
 
+/**
+ * FriendManager 不可用/未初始化时抛出；
+ * 调用方据此决定是否降级 REST，禁止按 message 文本判定。
+ */
+export class FriendManagerUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'FriendManagerUnavailableError'
+  }
+}
+
 /** 获取好友的用户 ID
  */
 export function getFriendUserId(friend: Friend): string {

@@ -195,8 +195,12 @@ export function lookupMatrixErrorRule(errcode: string | undefined): MatrixErrorR
   return errcode ? RULES_BY_ERRCODE.get(errcode) : undefined
 }
 
-/** 兼容既有调用方：由单一映射表派生的 errcode → i18n key 视图。 */
-export const I18N_KEY_MAP: Readonly<Record<string, string>> = Object.fromEntries(
+/**
+ * 兼容既有调用方：由单一映射表派生的 errcode → i18n key 视图。
+ * 使用 `Map` 而非普通对象：服务端可控 errcode 索引普通对象会命中原型链
+ * （如 `constructor` / `toString`），产出非字符串的 i18nKey。
+ */
+export const I18N_KEY_MAP: ReadonlyMap<string, string> = new Map(
   MATRIX_ERROR_RULES.map((rule) => [rule.errcode, rule.i18nKey])
 )
 
@@ -214,12 +218,13 @@ export const VALIDATION_ERRCODES: ReadonlySet<string> = new Set(
  * 服务端按「成员数 → 唯一 peer → 私密标记 → 互为好友 → 已加密」顺序返回 403
  * 与具体原因码；保留旧的 `burn_after_read_requires_direct_room` 兼容旧服务端。
  * 仅按结构化 `error` / `errcode` 字段精确匹配，不再做 message 子串匹配。
+ * 使用 `Map` 避免服务端可控原因码命中原型链（`constructor` / `toString` 等）。
  */
-export const BURN_AFTER_READ_REASON_I18N_KEYS: Readonly<Record<string, string>> = {
-  burn_after_read_requires_two_members: 'error.matrix.burn_requires_two_members',
-  burn_after_read_requires_unique_peer: 'error.matrix.burn_requires_unique_peer',
-  burn_after_read_requires_private_room: 'error.matrix.burn_requires_private_room',
-  burn_after_read_requires_mutual_friend: 'error.matrix.burn_requires_mutual_friend',
-  burn_after_read_requires_encryption: 'error.matrix.burn_requires_encryption',
-  burn_after_read_requires_direct_room: 'error.matrix.burn_requires_direct_room'
-}
+export const BURN_AFTER_READ_REASON_I18N_KEYS: ReadonlyMap<string, string> = new Map([
+  ['burn_after_read_requires_two_members', 'error.matrix.burn_requires_two_members'],
+  ['burn_after_read_requires_unique_peer', 'error.matrix.burn_requires_unique_peer'],
+  ['burn_after_read_requires_private_room', 'error.matrix.burn_requires_private_room'],
+  ['burn_after_read_requires_mutual_friend', 'error.matrix.burn_requires_mutual_friend'],
+  ['burn_after_read_requires_encryption', 'error.matrix.burn_requires_encryption'],
+  ['burn_after_read_requires_direct_room', 'error.matrix.burn_requires_direct_room']
+])
