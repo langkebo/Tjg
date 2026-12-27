@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { performanceReporter } from '@/utils/PerformanceReporter'
+import { performanceReporter, sanitizeReportPayload } from '@/utils/PerformanceReporter'
 
 vi.mock('@/utils/Logger', () => ({
   createLogger: () => ({
@@ -220,6 +220,69 @@ describe('PerformanceReporter', () => {
       expect(payload).toContain('kind="successful"} 10 ')
       expect(payload).toContain('kind="failed"} 1 ')
       expect(payload).toContain('kind="retried"} 2 ')
+    })
+  })
+
+  describe('上报载荷脱敏', () => {
+    it('sanitizeReportPayload 仅保留白名单字段并剥离 URL query/hash 与 Authorization', () => {
+      const result = sanitizeReportPayload({
+        app: 'tjg',
+        version: '1.0.0',
+        route: '/chat/room/!abc:example.org?access_token=syt_abcdefghijklmnop#frag',
+        source: 'tab-bar',
+        Authorization: 'Bearer secret-bearer-token',
+        authorization: 'Bearer secret-lower-bearer',
+        token: 'syt_secret_meta_token',
+        proof: 'proof-secret-meta',
+        userId: 'user-123'
+      })
+
+      expect(result).toEqual({
+        app: 'tjg',
+        version: '1.0.0',
+        route: '/chat/room/!abc:example.org',
+        source: 'tab-bar'
+      })
+    })
+
+    it('上报载荷移除 URL query/hash 与 Authorization', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({ ok: true })
+      global.fetch = mockFetch
+
+      performanceReporter.initialize({
+        endpoint: 'http://localhost:9090/metrics',
+        batchSize: 100,
+        flushInterval: 60000,
+        enabled: true,
+        debug: false
+      })
+
+      performanceReporter.reportPageRender(
+        'chat',
+        320,
+        800,
+        '/chat/room/!abc:example.org?access_token=syt_abcdefghijklmnop#frag',
+        {
+          source: 'tab-bar',
+          Authorization: 'Bearer secret-bearer-token',
+          token: 'syt_secret_meta_token',
+          proof: 'proof-secret-meta'
+        }
+      )
+
+      await performanceReporter.forceFlush()
+
+      const rawBody = mockFetch.mock.calls[0]?.[1]?.body
+      const payload = rawBody instanceof Blob ? await rawBody.text() : rawBody
+
+      expect(payload).toContain('route="/chat/room/!abc:example.org"')
+      expect(payload).toContain('source="tab-bar"')
+      expect(payload).not.toContain('syt_abcdefghijklmnop')
+      expect(payload).not.toContain('#frag')
+      expect(payload).not.toContain('Authorization')
+      expect(payload).not.toContain('secret-bearer-token')
+      expect(payload).not.toContain('syt_secret_meta_token')
+      expect(payload).not.toContain('proof-secret-meta')
     })
   })
 

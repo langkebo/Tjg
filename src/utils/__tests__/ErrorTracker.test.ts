@@ -17,9 +17,13 @@ const { loggerSpy } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('@/utils/Logger', () => ({
-  createLogger: () => loggerSpy
-}))
+vi.mock('@/utils/Logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/Logger')>()
+  return {
+    ...actual,
+    createLogger: () => loggerSpy
+  }
+})
 
 import { type ErrorContext, errorTracker, normalizePromiseRejection } from '@/utils/ErrorTracker'
 
@@ -371,6 +375,58 @@ describe('ErrorTracker', () => {
       expect(typeof tracked.count).toBe('number')
       expect(typeof tracked.firstSeen).toBe('number')
       expect(typeof tracked.lastSeen).toBe('number')
+    })
+  })
+
+  describe('错误脱敏（入内存与 logger.error 前）', () => {
+    beforeEach(() => {
+      errorTracker.initialize({ enableGlobalHandlers: false })
+      loggerSpy.error.mockClear()
+    })
+
+    it('入内存前脱敏 message / stack / context', () => {
+      const err = new Error('request failed token=syt_abcdefghijklmnop proof=proof-secret-value otp=654321')
+      err.stack = 'Error: request failed\n    at https://example.test/sync?access_token=syt_abcdefghijklmnop'
+
+      errorTracker.trackError('manual', err, {
+        token: 'syt_context_secret_token',
+        proof: 'proof-secret-context',
+        action: 'sync'
+      })
+
+      const [stored] = errorTracker.getErrors()
+      expect(stored.message).toContain('[REDACTED]')
+      expect(stored.message).not.toContain('syt_abcdefghijklmnop')
+      expect(stored.message).not.toContain('proof-secret-value')
+      expect(stored.message).not.toContain('654321')
+      expect(stored.stack).not.toContain('syt_abcdefghijklmnop')
+      expect(stored.stack).toContain('[REDACTED]')
+      expect(stored.context.token).toBe('[REDACTED]')
+      expect(stored.context.proof).toBe('[REDACTED]')
+      expect(stored.context.action).toBe('sync')
+    })
+
+    it('logger.error 参数同样脱敏', () => {
+      loggerSpy.error.mockClear()
+      errorTracker.terminate()
+      errorTracker.initialize({ enableGlobalHandlers: true })
+
+      const event = {
+        reason: {
+          message: 'request failed token=syt_abcdefghijklmnop',
+          stack: 'Error: request failed proof=proof-secret-value',
+          errcode: 'M_UNKNOWN',
+          httpStatus: 400,
+          url: '/sync?access_token=syt_abcdefghijklmnop'
+        }
+      } as PromiseRejectionEvent
+
+      window.onunhandledrejection?.(event)
+
+      const serialized = JSON.stringify(loggerSpy.error.mock.calls)
+      expect(serialized).not.toContain('syt_abcdefghijklmnop')
+      expect(serialized).not.toContain('proof-secret-value')
+      expect(serialized).toContain('[REDACTED]')
     })
   })
 

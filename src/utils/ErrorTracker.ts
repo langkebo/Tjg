@@ -1,5 +1,5 @@
 import { IdempotencyGuard } from '@/utils/ExecutionGuard'
-import { createLogger } from '@/utils/Logger'
+import { createLogger, Logger } from '@/utils/Logger'
 
 const logger = createLogger('ErrorTracker')
 
@@ -169,7 +169,10 @@ class ErrorTracker {
       return
     }
 
-    const fingerprint = this.computeFingerprint(error, context)
+    const safeMessage = Logger.sanitizeText(error.message)
+    const safeStack = error.stack ? Logger.sanitizeText(error.stack) : error.stack
+    const safeContext = Logger.redactObject(context) as ErrorContext
+    const fingerprint = this.computeFingerprint(safeMessage, safeStack, safeContext)
     const now = Date.now()
     const existing = this.errors.get(fingerprint)
 
@@ -181,9 +184,9 @@ class ErrorTracker {
 
     const tracked: TrackedError = {
       type,
-      message: error.message,
-      stack: error.stack,
-      context,
+      message: safeMessage,
+      stack: safeStack,
+      context: safeContext,
       timestamp: now,
       fingerprint,
       count: existing ? existing.count + 1 : 1,
@@ -196,10 +199,10 @@ class ErrorTracker {
 
     if (type === 'unhandled' || type === 'promise') {
       logger.error(`[ErrorTracker] 未捕获${type === 'promise' ? ' Promise' : ''}错误:`, {
-        message: error.message,
-        stack: error.stack,
+        message: safeMessage,
+        stack: safeStack,
         fingerprint,
-        context
+        context: safeContext
       })
     }
   }
@@ -267,11 +270,11 @@ class ErrorTracker {
     this.initGuard.reset()
   }
 
-  private computeFingerprint(error: Error, context: ErrorContext): string {
-    const parts: string[] = [error.message]
+  private computeFingerprint(message: string, stack: string | undefined, context: ErrorContext): string {
+    const parts: string[] = [message]
 
-    if (error.stack) {
-      const stackLines = error.stack.split('\n').slice(0, 3)
+    if (stack) {
+      const stackLines = stack.split('\n').slice(0, 3)
       parts.push(...stackLines)
     }
 

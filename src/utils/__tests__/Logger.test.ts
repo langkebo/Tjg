@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/plugin-log', () => ({
   info: vi.fn(),
@@ -9,7 +9,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({
 }))
 
 import type { LogLevel } from '../Logger'
-import { configureLogger, createLogger, LogLevelPriority } from '../Logger'
+import { configureLogger, createLogger, Logger, LogLevelPriority } from '../Logger'
 
 describe('Logger', () => {
   describe('createLogger', () => {
@@ -45,50 +45,158 @@ describe('Logger', () => {
   })
 
   describe('sanitize', () => {
-    function getSanitize(instance: ReturnType<typeof createLogger>) {
-      const ctor = Object.getPrototypeOf(instance).constructor
-      return ctor.sanitize as ((text: string) => string) | undefined
-    }
-
     it('redacts access_token values in formatted output', () => {
-      const sanitize = getSanitize(createLogger('Test'))
-      if (sanitize) {
-        const result = sanitize('access_token=abcdefghijklmnop')
-        expect(result).toContain('[REDACTED]')
-        expect(result).not.toContain('abcdefghijklmnop')
-      }
+      const result = Logger.sanitizeText('access_token=abcdefghijklmnop')
+      expect(result).toContain('[REDACTED]')
+      expect(result).not.toContain('abcdefghijklmnop')
     })
 
     it('redacts syt_ tokens', () => {
-      const sanitize = getSanitize(createLogger('Test'))
-      if (sanitize) {
-        const result = sanitize('token: syt_abcdefghijklmnop')
-        expect(result).toContain('[REDACTED]')
-        expect(result).not.toContain('abcdefghijklmnop')
-      }
+      const result = Logger.sanitizeText('token: syt_abcdefghijklmnop')
+      expect(result).toContain('[REDACTED]')
+      expect(result).not.toContain('abcdefghijklmnop')
     })
 
     it('redacts Bearer tokens', () => {
-      const sanitize = getSanitize(createLogger('Test'))
-      if (sanitize) {
-        const result = sanitize('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.test')
-        expect(result).toContain('[REDACTED]')
-      }
+      const result = Logger.sanitizeText('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.test')
+      expect(result).toContain('[REDACTED]')
     })
 
     it('leaves short tokens alone', () => {
-      const sanitize = getSanitize(createLogger('Test'))
-      if (sanitize) {
-        const result = sanitize('short value abc')
-        expect(result).toBe('short value abc')
-      }
+      const result = Logger.sanitizeText('short value abc')
+      expect(result).toBe('short value abc')
     })
 
     it('does not alter messages without tokens', () => {
-      const sanitize = getSanitize(createLogger('Test'))
-      if (sanitize) {
-        const msg = 'Normal log message without any sensitive data'
-        expect(sanitize(msg)).toBe(msg)
+      const msg = 'Normal log message without any sensitive data'
+      expect(Logger.sanitizeText(msg)).toBe(msg)
+    })
+
+    it('redacts proof / signature / verification / mfa / otp / captcha values', () => {
+      const text = [
+        'X-Tjg-Proof: proof-secret-payload',
+        'proof=proof-secret-value',
+        'signature=signature-secret-value',
+        'verification_code=verification-secret-value',
+        'mfa_code=mfa-secret-value',
+        'otp=654321',
+        'captcha=captcha-secret-value',
+        'nonce=nonce-secret-value',
+        'credential=credential-secret-value'
+      ].join(' ')
+
+      const result = Logger.sanitizeText(text)
+
+      expect(result).toContain('[REDACTED]')
+      for (const secret of [
+        'proof-secret-payload',
+        'proof-secret-value',
+        'signature-secret-value',
+        'verification-secret-value',
+        'mfa-secret-value',
+        '654321',
+        'captcha-secret-value',
+        'nonce-secret-value',
+        'credential-secret-value'
+      ]) {
+        expect(result).not.toContain(secret)
+      }
+    })
+
+    it('redacts sensitive keys (including proof/signature/nonce/otp/mfa/captcha/credential)', () => {
+      const redacted = Logger.redactObject({
+        token: 'syt_secret_token_value',
+        password: 'secret_password_value',
+        proof: 'proof-secret-value',
+        signature: 'signature-secret-value',
+        nonce: 'nonce-secret-value',
+        otp: '654321',
+        mfa_code: 'mfa-secret-value',
+        captcha: 'captcha-secret-value',
+        credential: 'credential-secret-value',
+        action: 'login'
+      }) as Record<string, unknown>
+
+      expect(redacted.token).toBe('[REDACTED]')
+      expect(redacted.password).toBe('[REDACTED]')
+      expect(redacted.proof).toBe('[REDACTED]')
+      expect(redacted.signature).toBe('[REDACTED]')
+      expect(redacted.nonce).toBe('[REDACTED]')
+      expect(redacted.otp).toBe('[REDACTED]')
+      expect(redacted.mfa_code).toBe('[REDACTED]')
+      expect(redacted.captcha).toBe('[REDACTED]')
+      expect(redacted.credential).toBe('[REDACTED]')
+      expect(redacted.action).toBe('login')
+    })
+  })
+
+  describe('console 路径脱敏（writeConsole 与 formatMessage 共用规则）', () => {
+    const SECRETS = [
+      'syt_console_secret_token',
+      'console-secret-password',
+      'console-secret-proof',
+      'console-secret-signature',
+      'console-secret-otp',
+      'console-secret-mfa',
+      'console-secret-captcha'
+    ]
+
+    beforeEach(() => {
+      Logger.setGlobalLevel('info')
+      Logger.setDedupEnabled(false)
+      Logger.setThrottleEnabled(false)
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      Logger.setDedupEnabled(true)
+      Logger.setThrottleEnabled(true)
+    })
+
+    it('对象参数输出不含敏感值', () => {
+      const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+      const logger = createLogger('ConsoleRedactionObject')
+      logger.setLevel('info')
+
+      logger.info('auth payload', {
+        token: SECRETS[0],
+        password: SECRETS[1],
+        proof: SECRETS[2],
+        signature: SECRETS[3],
+        otp: SECRETS[4],
+        mfa_code: SECRETS[5],
+        captcha: SECRETS[6]
+      })
+
+      const output = infoSpy.mock.calls
+        .flat()
+        .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+        .join(' ')
+
+      expect(output).toContain('[REDACTED]')
+      for (const secret of SECRETS) {
+        expect(output).not.toContain(secret)
+      }
+    })
+
+    it('字符串消息与字符串参数输出不含敏感值', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const logger = createLogger('ConsoleRedactionString')
+      logger.setLevel('info')
+
+      logger.warn(
+        `login failed token=${SECRETS[0]} password=${SECRETS[1]} proof=${SECRETS[2]} signature=${SECRETS[3]}`,
+        `otp=${SECRETS[4]} mfa_code=${SECRETS[5]} captcha=${SECRETS[6]} X-Tjg-Proof: ${SECRETS[2]}`
+      )
+
+      const output = warnSpy.mock.calls
+        .flat()
+        .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+        .join(' ')
+
+      expect(output).toContain('[REDACTED]')
+      for (const secret of SECRETS) {
+        expect(output).not.toContain(secret)
       }
     })
   })

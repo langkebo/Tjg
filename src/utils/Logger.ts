@@ -76,7 +76,7 @@ function resolveDefaultLevel(): LogLevel {
   return 'info'
 }
 
-class Logger {
+export class Logger {
   private context: string
   private level: LogLevel
   private static globalLevel: LogLevel | null = null
@@ -196,7 +196,15 @@ class Logger {
     /(?:email|mail)["']?\s*[:=]\s*["']?([a-zA-Z0-9._%+-])([a-zA-Z0-9._%+-]*)@/gi,
     /(?:recovery_key|recoveryKey|secret_storage_key|secretStorageKey)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-.~+/=]{8,})/gi,
     /(?:device_id|deviceId)["']?\s*[:=]\s*["']?([A-Z0-9]{8,})/gi,
-    /(?:session_id|sid|session_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-.~+/=]{8,})/gi
+    /(?:session_id|sid|session_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-.~+/=]{8,})/gi,
+    /(?:x-tjg-proof[\w-]*|proof)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:signature)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:verification_code|verificationCode|verify_code|verifyCode|verification)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:mfa_code|mfaCode|mfa)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:otp_code|otpCode|otp)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:captcha_code|captchaCode|captcha_token|captchaToken|captcha)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:nonce)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi,
+    /(?:credentials|credential)["']?\s*[:=]\s*["']?([^\s"'`,;]{3,})/gi
   ]
 
   private static SENSITIVE_KEYS = [
@@ -212,12 +220,22 @@ class Logger {
     'sid',
     'phone',
     'mobile',
-    'email'
+    'email',
+    'proof',
+    'signature',
+    'nonce',
+    'otp',
+    'mfa',
+    'captcha',
+    'credential',
+    'verification'
   ]
 
-  private static redactObject(obj: unknown, depth = 0): unknown {
+  static redactObject(obj: unknown, depth = 0): unknown {
     if (depth > 5) return '[DEPTH_EXCEEDED]'
-    if (!obj || typeof obj !== 'object') return obj
+    if (obj === null || obj === undefined) return obj
+    if (typeof obj === 'string') return Logger.sanitizeText(obj)
+    if (typeof obj !== 'object') return obj
     // Error 的 message/stack 非可枚举 ⇒ 直接走 Object.entries 会退化成 {}（见 logArgSerialize）
     if (obj instanceof Error) return Logger.redactObject(toErrorDescriptor(obj), depth + 1)
     if (Array.isArray(obj)) return obj.map((item) => Logger.redactObject(item, depth + 1))
@@ -240,6 +258,8 @@ class Logger {
         }
       } else if (typeof value === 'object' && value !== null) {
         result[key] = Logger.redactObject(value, depth + 1)
+      } else if (typeof value === 'string') {
+        result[key] = Logger.sanitizeText(value)
       } else {
         result[key] = value
       }
@@ -247,21 +267,22 @@ class Logger {
     return result
   }
 
-  private static sanitize(text: string): string {
+  static sanitizeText(text: string): string {
+    if (typeof text !== 'string') return text
     let result = text
     for (const pattern of Logger.sanitizePatterns) {
-      result = result.replace(pattern, (_match, ...groups) => {
+      result = result.replace(pattern, (_match) => {
         const patternStr = pattern.source.toLowerCase()
         if (patternStr.includes('phone') || patternStr.includes('mobile')) {
-          return _match.replace(groups[0] + groups[1], `${groups[0]}****${groups[1]}`)
+          return _match.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2')
         }
         if (patternStr.includes('email') || patternStr.includes('mail')) {
-          return _match.replace(groups[0] + groups[1], `${groups[0]}***`)
+          return _match.replace(/([a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]*@/, '$1***@')
         }
-        if (_match.length <= 12) return _match
-        const replacement =
-          _match.includes(':') || _match.includes('=') ? _match.split(/[:=]/)[0] + ': [REDACTED]' : '[REDACTED]'
-        return replacement
+        if (_match.includes(':') || _match.includes('=')) {
+          return `${_match.split(/[:=]/)[0]}: [REDACTED]`
+        }
+        return '[REDACTED]'
       })
     }
     return result
@@ -280,7 +301,7 @@ class Logger {
         ? `${message.slice(0, Logger.MAX_MESSAGE_CHARS)}...[truncated ${message.length} chars]`
         : message
     const raw = `[${timestamp}] [${level.toUpperCase()}] [${this.context}] ${safeMessage}${formattedArgs}`
-    const sanitized = Logger.sanitize(raw)
+    const sanitized = Logger.sanitizeText(raw)
     return sanitized.length > Logger.MAX_FORMATTED_CHARS
       ? `${sanitized.slice(0, Logger.MAX_FORMATTED_CHARS)}...[truncated]`
       : sanitized
@@ -295,8 +316,8 @@ class Logger {
 
     // iOS WebKit/JSC 在 console 输出超长 rope 字符串时会触发 SIGBUS 崩溃，
     // 统一转换为有界字符串后再交给控制台，避免把大对象/长字符串原样传入。
-    const safeMessage = Logger.toConsoleSafeValue(message)
-    const safeArgs = args.map((arg) => Logger.toConsoleSafeValue(arg))
+    const safeMessage = Logger.toConsoleSafeValue(Logger.sanitizeText(message))
+    const safeArgs = args.map((arg) => Logger.toConsoleSafeValue(Logger.redactObject(arg)))
     const consoleArgs: unknown[] = [`%c${prefix}`, style, safeMessage, ...safeArgs]
 
     switch (level) {
@@ -333,10 +354,10 @@ class Logger {
     const valueType = typeof value
     if (valueType === 'number' || valueType === 'boolean' || valueType === 'bigint') return value
     if (valueType === 'string') {
-      const text = value as string
+      const text = Logger.sanitizeText(value as string)
       return text.length > Logger.CONSOLE_MAX_CHARS ? `[omitted long string: ${text.length} chars]` : text
     }
-    const serialized = serializeLogArg(Logger.redactObject(value))
+    const serialized = Logger.sanitizeText(serializeLogArg(Logger.redactObject(value)))
     return serialized.length > Logger.CONSOLE_MAX_CHARS
       ? `[omitted long value: ${serialized.length} chars]`
       : serialized
