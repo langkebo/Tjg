@@ -84,6 +84,8 @@ jobs:
           pnpm check:sdk-boundary
           pnpm check:bare-matrix-paths:report
           pnpm quality:no-raw-fetch
+          # Task 7（2026-12-27）：仓库防泄露门禁——git 跟踪文件中不得出现私钥 / 证书 / 非 example 的 .env*。
+          pnpm audit:repo-secrets
           pnpm check:icon-colors
           pnpm check:guard-patterns
           pnpm check:settings-wiring

@@ -9,8 +9,9 @@
  * - a `VITE_*SECRET* / VITE_*PASSWORD* / VITE_*PEPPER* / VITE_*PRIVATE_KEY*`
  *   (or SMTP / HMAC / CREDENTIAL / ADMIN_KEY) variable is present in the
  *   environment or dotenv files, or
- * - the build output contains private-key headers, backend secret field names
- *   or high-confidence hard-coded password literals.
+ * - the build output contains PEM / EC private key headers, JWK private key
+ *   fields, backend secret field names or high-confidence hard-coded password
+ *   literals.
  */
 
 import fs from 'node:fs'

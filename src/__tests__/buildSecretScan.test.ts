@@ -54,6 +54,31 @@ describe('buildSecretScan', () => {
     expect(formatScanResult(result, dir)).toContain('5 finding(s)')
   })
 
+  it('flags EC private key headers and JWK private key fields separately', () => {
+    const ecHeader = ['-----BEGIN ', 'EC PRIVATE KEY-----'].join('')
+    const privateJwk = JSON.stringify({
+      kty: 'EC',
+      crv: 'P-256',
+      x: 'x'.repeat(43),
+      y: 'y'.repeat(43),
+      d: 'd'.repeat(43)
+    })
+    const publicJwk = JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'x'.repeat(43), y: 'y'.repeat(43) })
+    const dir = createDist({
+      'assets/app.js': [
+        `const ec = '${ecHeader}'`,
+        `const privateJwk = ${privateJwk}`,
+        `const publicJwk = ${publicJwk}`
+      ].join('\n')
+    })
+
+    const result = scanBuildOutput(dir)
+
+    expect(result.missing).toBe(false)
+    expect(result.findings.map((f) => f.rule)).toEqual(['ec-private-key', 'jwk-private-key'])
+    expect(result.findings.map((f) => f.line)).toEqual([1, 2])
+  })
+
   it('ignores benign password labels, route paths and identifiers', () => {
     const dir = createDist({
       'assets/app.js': [

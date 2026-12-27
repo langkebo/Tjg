@@ -20,6 +20,14 @@ export { validatePublicEnvKeys }
 const PASSWORD_LITERAL =
   /\b(?:password|passwd|new_password|admin_password|smtp_password)\b\s*[:=]\s*["'`]([^"'`]{8,128})["'`]/gi
 
+const JWK_PRIVATE_FIELD = /"d"\s*:\s*"[A-Za-z0-9_-]{20,}"/g
+const JWK_METADATA = /"kty"\s*:/
+const JWK_COORDINATE = /"(?:crv|x|y)"\s*:/
+
+// Constructed from pieces so this scanner's own source never contains a literal
+// PEM header that the repository secret guard would flag.
+const EC_PRIVATE_KEY_PATTERN = new RegExp(['-----BEGIN ', 'EC PRIVATE KEY-----'].join(''))
+
 /**
  * Heuristic for a hard-coded credential literal: printable ASCII without
  * spaces, containing both letters and digits, and not a path/key identifier.
@@ -70,8 +78,29 @@ function findPasswordLiteralLine(text) {
   return 0
 }
 
+/**
+ * @param {string} text
+ * @returns {number} 1-based line number of the first JWK private key field
+ */
+export function findJwkPrivateKeyLine(text) {
+  JWK_PRIVATE_FIELD.lastIndex = 0
+  let match
+  while ((match = JWK_PRIVATE_FIELD.exec(text)) !== null) {
+    const start = Math.max(0, match.index - 500)
+    const end = Math.min(text.length, match.index + match[0].length + 500)
+    const context = text.slice(start, end)
+    if (JWK_METADATA.test(context) && JWK_COORDINATE.test(context)) return lineAt(text, match.index)
+  }
+  return 0
+}
+
 export const SECRET_RULES = [
-  { id: 'private-key-header', pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+  {
+    id: 'private-key-header',
+    pattern: /-----BEGIN (?!EC PRIVATE KEY-----)[A-Z0-9 ]*PRIVATE KEY-----/
+  },
+  { id: 'ec-private-key', pattern: EC_PRIVATE_KEY_PATTERN },
+  { id: 'jwk-private-key', find: findJwkPrivateKeyLine },
   { id: 'token-hash-secret', pattern: /\bTOKEN_HASH_SECRET\b/ },
   { id: 'shared-secret', pattern: /\bshared_secret\b/ },
   { id: 'auth-secrets', pattern: /\bauth_secrets\b/ },
