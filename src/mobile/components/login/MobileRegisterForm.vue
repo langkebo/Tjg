@@ -353,7 +353,7 @@ watch(
 )
 
 onMounted(() => {
-  void reloadAuthFlows()
+  void reloadAuthFlows('registration')
 })
 </script>
 

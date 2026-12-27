@@ -13,13 +13,6 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('vue-i18n', () => createI18nMock())
 
-vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
-  MatrixAuthService: {
-    getLoginFlowTypes: vi.fn().mockResolvedValue(['m.login.password']),
-    getRegistrationFlows: vi.fn().mockResolvedValue([])
-  }
-}))
-
 vi.mock('@/utils/AvatarUtils', () => ({
   AvatarUtils: { getAvatarUrl: (value: string) => `avatar://${value}` }
 }))

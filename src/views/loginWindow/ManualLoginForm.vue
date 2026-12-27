@@ -15,91 +15,88 @@
       <!-- 服务器地址（家服务）输入框 + 高级设置折叠提示 -->
       <LoginHomeserverField v-model:homeserver-url="homeserverUrl" />
 
-      <!-- 登录方式按服务端 /login flows 渲染：仅渲染客户端已知的 flow（未知 flow 隐藏），无已知 flow 时密码登录兜底 -->
-      <template v-if="passwordLoginEnabled">
-        <label class="sr-only" for="login-account">{{ t('login.input.account.placeholder') }}</label>
-        <n-input
-          :class="{ 'pl-16px': loginHistories.length > 0 }"
-          size="large"
-          v-model:value="loginInfo.account"
-          type="text"
-          :placeholder="accountPH"
-          :input-props="{
-            id: 'login-account',
-            name: 'username',
-            autocomplete: 'username',
-            spellcheck: 'false',
-            autocorrect: 'off',
-            autocapitalize: 'off'
-          }"
-          @focus="accountPH = ''"
-          @blur="accountPH = t('login.input.account.placeholder')"
-          clearable>
-          <template #suffix>
-            <button
-              v-if="loginHistories.length > 0"
-              type="button"
-              class="login-history-toggle"
-              :aria-label="t('login.input.account.placeholder')"
-              :aria-expanded="arrowStatus"
-              @click="arrowStatus = !arrowStatus">
-              <svg v-if="!arrowStatus" class="down w-18px h-18px color-[--tjg-text-secondary]" aria-hidden="true">
-                <use href="#down"></use>
-              </svg>
-              <svg v-else class="down w-18px h-18px color-[--tjg-text-secondary]" aria-hidden="true">
-                <use href="#up"></use>
-              </svg>
-            </button>
-          </template>
-        </n-input>
+      <label class="sr-only" for="login-account">{{ t('login.input.account.placeholder') }}</label>
+      <n-input
+        :class="{ 'pl-16px': loginHistories.length > 0 }"
+        size="large"
+        v-model:value="loginInfo.account"
+        type="text"
+        :placeholder="accountPH"
+        :input-props="{
+          id: 'login-account',
+          name: 'username',
+          autocomplete: 'username',
+          spellcheck: 'false',
+          autocorrect: 'off',
+          autocapitalize: 'off'
+        }"
+        @focus="accountPH = ''"
+        @blur="accountPH = t('login.input.account.placeholder')"
+        clearable>
+        <template #suffix>
+          <button
+            v-if="loginHistories.length > 0"
+            type="button"
+            class="login-history-toggle"
+            :aria-label="t('login.input.account.placeholder')"
+            :aria-expanded="arrowStatus"
+            @click="arrowStatus = !arrowStatus">
+            <svg v-if="!arrowStatus" class="down w-18px h-18px color-[--tjg-text-secondary]" aria-hidden="true">
+              <use href="#down"></use>
+            </svg>
+            <svg v-else class="down w-18px h-18px color-[--tjg-text-secondary]" aria-hidden="true">
+              <use href="#up"></use>
+            </svg>
+          </button>
+        </template>
+      </n-input>
 
-        <div
-          v-if="loginHistories.length > 0 && arrowStatus"
-          class="account-box absolute max-h-140px bg-[--login-dropdown-bg] backdrop-blur-sm mt-45px z-99 rounded-8px p-8px box-border w-full max-w-340px border-1 border-solid border-[--login-dropdown-border]">
-          <n-scrollbar class="max-h-120px" trigger="none">
-            <ul class="login-history-list">
-              <li v-for="item in loginHistories" :key="item.account" class="login-history-row">
-                <button type="button" class="login-history-item" @click="giveAccount(item)">
-                  <n-avatar
-                    :src="AvatarUtils.getAvatarUrl(item.avatar)"
-                    :color="'var(--login-avatar-bg)'"
-                    class="size-28px rounded-50%" />
-                  <p class="text-14px color-[--tjg-text-secondary]">{{ item.account }}</p>
-                </button>
-                <button
-                  type="button"
-                  class="login-history-delete"
-                  :aria-label="t('common.delete')"
-                  @click.stop="delAccount(item)">
-                  <svg class="w-12px h-12px color-[--tjg-text-secondary]" aria-hidden="true">
-                    <use href="#close"></use>
-                  </svg>
-                </button>
-              </li>
-            </ul>
-          </n-scrollbar>
-        </div>
+      <div
+        v-if="loginHistories.length > 0 && arrowStatus"
+        class="account-box absolute max-h-140px bg-[--login-dropdown-bg] backdrop-blur-sm mt-45px z-99 rounded-8px p-8px box-border w-full max-w-340px border-1 border-solid border-[--login-dropdown-border]">
+        <n-scrollbar class="max-h-120px" trigger="none">
+          <ul class="login-history-list">
+            <li v-for="item in loginHistories" :key="item.account" class="login-history-row">
+              <button type="button" class="login-history-item" @click="giveAccount(item)">
+                <n-avatar
+                  :src="AvatarUtils.getAvatarUrl(item.avatar)"
+                  :color="'var(--login-avatar-bg)'"
+                  class="size-28px rounded-50%" />
+                <p class="text-14px color-[--tjg-text-secondary]">{{ item.account }}</p>
+              </button>
+              <button
+                type="button"
+                class="login-history-delete"
+                :aria-label="t('common.delete')"
+                @click.stop="delAccount(item)">
+                <svg class="w-12px h-12px color-[--tjg-text-secondary]" aria-hidden="true">
+                  <use href="#close"></use>
+                </svg>
+              </button>
+            </li>
+          </ul>
+        </n-scrollbar>
+      </div>
 
-        <label class="sr-only" for="login-password">{{ t('login.input.pass.placeholder') }}</label>
-        <n-input
-          minlength="6"
-          size="large"
-          show-password-on="click"
-          v-model:value="loginInfo.password"
-          type="password"
-          :input-props="{
-            id: 'login-password',
-            name: 'password',
-            autocomplete: 'current-password',
-            spellcheck: 'false',
-            autocorrect: 'off',
-            autocapitalize: 'off'
-          }"
-          :placeholder="passwordPH"
-          @focus="passwordPH = ''"
-          @blur="passwordPH = t('login.input.pass.placeholder')"
-          clearable />
-      </template>
+      <label class="sr-only" for="login-password">{{ t('login.input.pass.placeholder') }}</label>
+      <n-input
+        minlength="6"
+        size="large"
+        show-password-on="click"
+        v-model:value="loginInfo.password"
+        type="password"
+        :input-props="{
+          id: 'login-password',
+          name: 'password',
+          autocomplete: 'current-password',
+          spellcheck: 'false',
+          autocorrect: 'off',
+          autocapitalize: 'off'
+        }"
+        :placeholder="passwordPH"
+        @focus="passwordPH = ''"
+        @blur="passwordPH = t('login.input.pass.placeholder')"
+        clearable />
 
       <div class="protocol-row">
         <n-checkbox v-model:checked="protocol" :aria-label="t('login.term.checkout.text1')" />
@@ -144,7 +141,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { PASSWORD_LOGIN_FLOW, resolveRenderableLoginFlowTypes, useAuthFlows } from '@/composables/user/useAuthFlows'
 import type { UserInfoType } from '@/services/types.ts'
 import { useLoginHistoriesStore } from '@/stores/domains/user/loginHistory'
 import { AvatarUtils } from '@/utils/AvatarUtils'
@@ -183,12 +179,6 @@ const homeserverUrl = defineModel<string>('homeserverUrl', { required: true })
 const arrowStatus = ref(false)
 const accountPH = ref(t('login.input.account.placeholder'))
 const passwordPH = ref(t('login.input.pass.placeholder'))
-
-// 按服务端 /login 声明的 flows 渲染登录方式（未知 flow 隐藏，密码登录兜底）
-const { loginFlowTypes, reload: reloadAuthFlows } = useAuthFlows()
-const passwordLoginEnabled = computed(() =>
-  resolveRenderableLoginFlowTypes(loginFlowTypes.value).includes(PASSWORD_LOGIN_FLOW)
-)
 
 const delAccount = (item: UserInfoType) => {
   const lengthBeforeDelete = loginHistories.value.length
@@ -239,7 +229,6 @@ const closeMenu = (event: MouseEvent) => {
 
 onMounted(() => {
   window.addEventListener('click', closeMenu, true)
-  void reloadAuthFlows()
 })
 
 onUnmounted(() => {

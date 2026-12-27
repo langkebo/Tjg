@@ -16,6 +16,7 @@ import { persistWebAccessToken } from '@/services/matrix/matrixClientPlatform'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
 import { invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
+import { useCapabilityStore } from './capability'
 
 const logger = createLogger('MatrixStore')
 const POST_LOGIN_STARTUP_TIMEOUT_MS = 15_000
@@ -139,8 +140,10 @@ export const useMatrixStore = defineStore(
         } finally {
           // 无论 startClient 成功与否都要刷新能力：失败时 store 落 status='error' 且 isLoaded=true，
           // 避免 FriendListView 的 isCapabilityLoading = !isLoaded 永久为 true 导致 n-spin 无限转圈。
+          // 新登录会话必须强制重新探测（旧快照属于上一个账号 / 上一个 homeserver，不能按 TTL 复用）；
+          // 与 startClient 中的 fire-and-forget 刷新并发时由服务层 SingleFlight 合并为一次探测。
           try {
-            await matrixCapabilityService.refreshCapabilities()
+            await matrixCapabilityService.refreshCapabilities({ force: true })
           } catch (capabilityErr) {
             logger.warn('refreshCapabilities 失败，能力快照保持 error 态:', capabilityErr)
           }
@@ -336,7 +339,8 @@ export const useMatrixStore = defineStore(
 
       // 与 startClient 同样采用 fire-and-forget：探测失败由 capability store 落 error 态自行收敛，
       // 这里只需兜住「capability store 尚未就绪」这类同步抛出，不能让它中断升级流程。
-      void matrixCapabilityService.refreshCapabilities().catch((error) => {
+      // 必须 force：快照是以访客凭证取的且可能仍在 TTL 内，不强制重取会沿用访客判定最长 5 分钟。
+      void matrixCapabilityService.refreshCapabilities({ force: true }).catch((error) => {
         logger.warn('访客升级后刷新服务端能力失败（将沿用旧快照）:', error)
       })
     }
@@ -356,6 +360,9 @@ export const useMatrixStore = defineStore(
         isInitialized.value = false
         isGuest.value = false
 
+        // 能力快照属于已登出的账号与 homeserver：不重置会在 TTL 内被下一个会话复用
+        useCapabilityStore().reset()
+
         const { resetAdminState } = await import('@/stores/domains/admin/bridge')
         await resetAdminState()
       }
@@ -366,7 +373,10 @@ export const useMatrixStore = defineStore(
         throw new Error('客户端未初始化')
       }
       await matrixClientService.startClient()
-      matrixCapabilityService.refreshCapabilities()
+      // 启动即新会话探测起点：强制刷新，避免复用 TTL 内的旧快照
+      void matrixCapabilityService.refreshCapabilities({ force: true }).catch((error) => {
+        logger.warn('startClient 后刷新服务端能力失败（能力快照保持 error 态）:', error)
+      })
     }
 
     async function stopClient(): Promise<void> {

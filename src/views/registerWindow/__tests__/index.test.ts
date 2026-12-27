@@ -8,6 +8,7 @@ const {
   restoreWithAccessTokenMock,
   completeDesktopLoginTransitionMock,
   matrixRegisterMock,
+  registrationFlowsMock,
   createModalWindowMock,
   showFeedbackMock
 } = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const {
   restoreWithAccessTokenMock: vi.fn(),
   completeDesktopLoginTransitionMock: vi.fn(),
   matrixRegisterMock: vi.fn(),
+  registrationFlowsMock: vi.fn(),
   createModalWindowMock: vi.fn(),
   showFeedbackMock: vi.fn()
 }))
@@ -188,7 +190,9 @@ vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
   MatrixAuthService: {
     requestEmailToken: vi.fn(),
     submitEmailToken: vi.fn(),
-    register: matrixRegisterMock
+    register: matrixRegisterMock,
+    getLoginFlowTypes: vi.fn().mockResolvedValue(['m.login.password']),
+    getRegistrationFlows: registrationFlowsMock
   }
 }))
 
@@ -258,6 +262,7 @@ describe('registerWindow', () => {
     currentWindowShowMock.mockResolvedValue(undefined)
     completeDesktopLoginTransitionMock.mockResolvedValue(undefined)
     restoreWithAccessTokenMock.mockResolvedValue(undefined)
+    registrationFlowsMock.mockResolvedValue([])
     matrixRegisterMock.mockResolvedValue({
       user_id: '@alice:example.com',
       access_token: 'registered-token',
@@ -352,6 +357,58 @@ describe('registerWindow', () => {
     await inputs[0].setValue('alice')
     await inputs[1].setValue('abc') // < 8 chars, no uppercase/digit/special char
     await inputs[2].setValue('abc')
+    await inputs[4].setValue(true)
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(matrixRegisterMock).not.toHaveBeenCalled()
+  })
+
+  it('hides the email field and registers directly when server only declares the dummy stage', async () => {
+    registrationFlowsMock.mockResolvedValue([{ stages: ['m.login.dummy'] }])
+    const wrapper = mount(RegisterView, {
+      global: {
+        stubs: {
+          'action-bar': true
+        }
+      }
+    })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input')
+    // 邮箱输入框（原索引 3）被隐藏：仅剩昵称 / 密码 / 确认密码 / 协议勾选 4 个输入
+    expect(inputs).toHaveLength(4)
+
+    await inputs[0].setValue('alice')
+    await inputs[1].setValue('Secret1!')
+    await inputs[2].setValue('Secret1!')
+    await inputs[3].setValue(true)
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(matrixRegisterMock).toHaveBeenCalledWith('alice', 'Secret1!', undefined, undefined, undefined, undefined)
+  })
+
+  it('keeps the email field and blocks direct registration when server only declares email identity', async () => {
+    registrationFlowsMock.mockResolvedValue([{ stages: ['m.login.email.identity'] }])
+    const wrapper = mount(RegisterView, {
+      global: {
+        stubs: {
+          'action-bar': true
+        }
+      }
+    })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input')
+    expect(inputs).toHaveLength(5)
+
+    // 未填邮箱时直接注册被禁用（dummy 阶段未声明）
+    await inputs[0].setValue('alice')
+    await inputs[1].setValue('Secret1!')
+    await inputs[2].setValue('Secret1!')
     await inputs[4].setValue(true)
 
     await wrapper.get('button').trigger('click')

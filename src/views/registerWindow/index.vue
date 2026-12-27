@@ -589,7 +589,7 @@ onMounted(async () => {
   if (hasTauriRuntime()) {
     await getCurrentWebviewWindow().show()
   }
-  void reloadAuthFlows()
+  void reloadAuthFlows('registration')
 })
 </script>
 

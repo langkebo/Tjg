@@ -1,10 +1,20 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { fetchCapabilitiesMock } = vi.hoisted(() => ({
+  fetchCapabilitiesMock: vi.fn()
+}))
+
+vi.mock('@/services/matrix/MatrixCapabilityService', () => ({
+  matrixCapabilityService: { fetchCapabilities: fetchCapabilitiesMock }
+}))
+
 import { useCapabilityStore } from '../capability'
 
 describe('useCapabilityStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    fetchCapabilitiesMock.mockReset()
   })
 
   it('初始状态为空且未加载', () => {
@@ -155,6 +165,79 @@ describe('useCapabilityStore', () => {
       const store = useCapabilityStore()
       store.setCapabilities({ capabilities: { 'm.num': 1 } })
       expect(store.hasFeature('m.num').value).toBe(false)
+    })
+  })
+
+  describe('refresh', () => {
+    it('探测抛异常时落 error 且不滞留 loading', async () => {
+      fetchCapabilitiesMock.mockRejectedValue(new Error('boom'))
+      const store = useCapabilityStore()
+
+      await store.refresh()
+
+      expect(store.status).toBe('error')
+      expect(store.isLoaded).toBe(true)
+      expect(store.lastLoadedAt).toBeNull()
+    })
+
+    it('fetchCapabilities 返回 null 时落 error', async () => {
+      fetchCapabilitiesMock.mockResolvedValue(null)
+      const store = useCapabilityStore()
+
+      await store.refresh()
+
+      expect(store.status).toBe('error')
+      expect(fetchCapabilitiesMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('成功后写入快照并记录 lastLoadedAt', async () => {
+      fetchCapabilitiesMock.mockResolvedValue({ unstable_features: { 'io.hula.friends': true } })
+      const store = useCapabilityStore()
+
+      await store.refresh()
+
+      expect(store.status).toBe('ready')
+      expect(typeof store.lastLoadedAt).toBe('number')
+      expect(store.unstableFeatures).toEqual({ 'io.hula.friends': true })
+    })
+
+    it('TTL 内非 force 复用快照，force 才重新探测', async () => {
+      fetchCapabilitiesMock.mockResolvedValue({})
+      const store = useCapabilityStore()
+
+      await store.refresh()
+      await store.refresh()
+      expect(fetchCapabilitiesMock).toHaveBeenCalledTimes(1)
+
+      await store.refresh(true)
+      expect(fetchCapabilitiesMock).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('reset', () => {
+    it('重置全部能力状态并清理旧 TTL 定时器', async () => {
+      vi.useFakeTimers()
+      try {
+        fetchCapabilitiesMock.mockResolvedValue({ unstable_features: { 'io.hula.friends': true } })
+        const store = useCapabilityStore()
+        await store.refresh()
+        expect(store.status).toBe('ready')
+
+        store.reset()
+
+        expect(store.status).toBe('idle')
+        expect(store.lastLoadedAt).toBeNull()
+        expect(store.isLoaded).toBe(false)
+        expect(store.unstableFeatures).toEqual({})
+        expect(store.capabilities).toEqual({})
+        expect(store.clientConfig).toEqual({})
+
+        // 旧定时器已清理：时间跳过 TTL 后状态不会从 idle 翻回 stale
+        vi.advanceTimersByTime(10 * 60 * 1000)
+        expect(store.status).toBe('idle')
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

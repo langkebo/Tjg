@@ -35,7 +35,7 @@ export interface RegistrationFlow {
   [key: string]: unknown
 }
 
-type RawRegistrationFlow = { type: string; stages?: string[]; [key: string]: unknown }
+type RawRegistrationFlow = { type?: string; stages?: string[]; [key: string]: unknown }
 
 /**
  * 从 SDK 错误链中提取 `/register` 401 响应声明的 flows：

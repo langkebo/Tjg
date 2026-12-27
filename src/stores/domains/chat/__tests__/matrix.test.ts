@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { senderDeviceCache } from '@/services/matrix/crypto/messageTrustCache'
+import { useCapabilityStore } from '@/stores/domains/chat/capability'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 
 const {
@@ -267,6 +268,8 @@ describe('MatrixStore', () => {
       expect(store.getAccessToken()).toBe('alice-token')
       expect(store.connectionState).toBe('CONNECTED')
       expect(store.lastError).toBeNull()
+      // 新登录会话必须强制重探能力：TTL 内的旧快照属于上一个账号 / 上一个 homeserver
+      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledWith({ force: true })
     })
 
     it('should set lastError and return false on failed login', async () => {
@@ -314,6 +317,7 @@ describe('MatrixStore', () => {
       expect(store.deviceId).toBe('RESTOREDEVICE')
       expect(store.getAccessToken()).toBe('restore-token')
       expect(store.connectionState).toBe('CONNECTED')
+      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledWith({ force: true })
     })
 
     it('should set lastError and return false on failed token login', async () => {
@@ -351,6 +355,22 @@ describe('MatrixStore', () => {
       expect(store.lastError).toBeNull()
       expect(store.isInitialized).toBe(false)
     })
+
+    it('resets the capability snapshot so the next session cannot reuse it within TTL', async () => {
+      const store = useMatrixStore()
+      const capabilityStore = useCapabilityStore()
+      capabilityStore.setCapabilities({ unstable_features: { 'io.hula.friends': true } })
+      expect(capabilityStore.status).toBe('ready')
+
+      matrixClientServiceMock.logout.mockResolvedValue(undefined)
+
+      await store.logout()
+
+      expect(capabilityStore.status).toBe('idle')
+      expect(capabilityStore.lastLoadedAt).toBeNull()
+      expect(capabilityStore.isLoaded).toBe(false)
+      expect(capabilityStore.unstableFeatures).toEqual({})
+    })
   })
 
   describe('applyGuestUpgrade', () => {
@@ -373,8 +393,10 @@ describe('MatrixStore', () => {
       expect(store.getAccessToken()).toBe('upgraded-token')
       // 旧访客 MXID 下的信任判定必须释放，否则绿锁会残留到新账号的同一 sender 上
       expect(senderDeviceCache.size).toBe(0)
-      // 能力快照是以访客凭证取的，换身份后必须重取（canUseFriendList / canUseE2EE 依赖它）
+      // 能力快照是以访客凭证取的，换身份后必须强制重取（canUseFriendList / canUseE2EE 依赖它）；
+      // 不 force 会被 TTL 门控跳过，沿用访客判定最长 5 分钟
       expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledTimes(1)
+      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledWith({ force: true })
     })
 
     it('does not roll back the upgrade when capability refresh fails', async () => {
@@ -400,7 +422,7 @@ describe('MatrixStore', () => {
       await store.startClient()
 
       expect(matrixClientServiceMock.startClient).toHaveBeenCalled()
-      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalled()
+      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledWith({ force: true })
     })
 
     it('should throw if client is not initialized', async () => {

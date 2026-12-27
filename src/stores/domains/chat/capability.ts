@@ -4,6 +4,9 @@ import { StoresEnum } from '@/enums'
 import { resolveCapabilityTtlMs } from '@/services/matrix/capabilityTtl'
 import type { ExtensionHealthStatus } from '@/services/matrix/extensionHealthSink'
 import type { MatrixCapabilities } from '@/types/message'
+import { createLogger } from '@/utils/Logger'
+
+const logger = createLogger('CapabilityStore')
 
 // 扩展健康状态的类型定义放在 service 层（extensionHealthSink），
 // 服务负责上报、store 负责保存，避免两处各写一份联合类型。
@@ -68,15 +71,20 @@ export const useCapabilityStore = defineStore(StoresEnum.CAPABILITY, () => {
   /**
    * 刷新能力快照：`force=false` 时 TTL 内直接复用快照；
    * 请求合并由 MatrixCapabilityService 的 SingleFlight 保证。
+   * 任何异常（动态 import 失败 / fetchCapabilities 抛出）都落 error 态，不滞留 loading。
    */
   async function refresh(force = false): Promise<void> {
     if (!force && isSnapshotFresh()) return
     status.value = 'loading'
-    const { matrixCapabilityService } = await import('@/services/matrix/MatrixCapabilityService')
-    const data = await matrixCapabilityService.fetchCapabilities()
-    if (data) {
-      setCapabilities(data)
-      return
+    try {
+      const { matrixCapabilityService } = await import('@/services/matrix/MatrixCapabilityService')
+      const data = await matrixCapabilityService.fetchCapabilities()
+      if (data) {
+        setCapabilities(data)
+        return
+      }
+    } catch (err) {
+      logger.warn('能力快照刷新异常:', err)
     }
     markError()
   }
@@ -93,6 +101,21 @@ export const useCapabilityStore = defineStore(StoresEnum.CAPABILITY, () => {
 
   /** 重置扩展健康状态（logout / client 重建时调用） */
   function resetExtensionHealth() {
+    extensionHealth.value = {}
+  }
+
+  /**
+   * 重置全部能力状态（登出 / 切换 homeserver 时调用）。
+   * 旧快照属于上一个账号与上一个服务端，保留会被 TTL 内的 refresh 复用为新会话判定。
+   */
+  function reset() {
+    clearStaleTimer()
+    unstableFeatures.value = {}
+    capabilities.value = {}
+    clientConfig.value = {}
+    isLoaded.value = false
+    status.value = 'idle'
+    lastLoadedAt.value = null
     extensionHealth.value = {}
   }
 
@@ -133,6 +156,7 @@ export const useCapabilityStore = defineStore(StoresEnum.CAPABILITY, () => {
     setExtensionHealth,
     setExtensionHealthBatch,
     resetExtensionHealth,
+    reset,
     hasUnstable,
     hasFeature,
     isExtensionHealthy
