@@ -54,6 +54,7 @@ describe('clientProofGate', () => {
   it('does not block when proof mode is not enforce', () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     expect(enforceClientProofStartupGate()).toBe(false)
     expect(document.querySelector('[data-tjg-client-proof-gate]')).toBeNull()
   })
@@ -67,6 +68,7 @@ describe('clientProofGate', () => {
   it('does not block production enforce builds running in Tauri', () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} } as unknown as Window & { __TAURI_INTERNALS__: unknown })
     expect(enforceClientProofStartupGate()).toBe(false)
   })
@@ -74,6 +76,7 @@ describe('clientProofGate', () => {
   it('blocks production enforce builds outside Tauri and renders an unsupported page', () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     vi.stubGlobal('window', {} as unknown as Window & { __TAURI_INTERNALS__: unknown })
 
     expect(enforceClientProofStartupGate()).toBe(true)
@@ -85,6 +88,7 @@ describe('clientProofGate', () => {
   it('does not verify device identity outside production enforce mode', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     getClientDeviceIdentityMock.mockRejectedValueOnce(new Error('keyring unavailable'))
 
     await expect(enforceClientProofIdentityGate()).resolves.toBe(false)
@@ -103,6 +107,7 @@ describe('clientProofGate', () => {
   it('allows startup when device identity is available in production enforce mode', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     getClientDeviceIdentityMock.mockResolvedValueOnce(identityView)
 
     await expect(enforceClientProofIdentityGate()).resolves.toBe(false)
@@ -113,6 +118,7 @@ describe('clientProofGate', () => {
   it('blocks startup with explicit error when device identity is unavailable in production enforce mode', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     getClientDeviceIdentityMock.mockRejectedValueOnce(new Error('keyring unavailable'))
 
     await expect(enforceClientProofIdentityGate()).resolves.toBe(true)
@@ -125,6 +131,7 @@ describe('clientProofGate', () => {
   it('counts blocked startup gate hits for diagnostics', () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     vi.stubGlobal('window', {} as unknown as Window & { __TAURI_INTERNALS__: unknown })
 
     expect(enforceClientProofStartupGate()).toBe(true)
@@ -134,6 +141,7 @@ describe('clientProofGate', () => {
   it('logs only the failure reason enum when identity verification blocks startup', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     getClientDeviceIdentityMock.mockRejectedValueOnce(
       new ClientProofError('client device identity unavailable: RAW-KEYRING-DETAIL', 'identity_unavailable')
     )

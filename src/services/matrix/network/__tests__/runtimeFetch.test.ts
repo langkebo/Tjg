@@ -37,6 +37,9 @@ vi.mock('@/utils/Logger', () => ({
   })
 }))
 
+/** 原生/浏览器 fetch 成功响应夹具（重试恢复场景复用，避免 mock 内联对象字面量） */
+const okResponseFixture = { ok: true, status: 200 } as Response
+
 describe('runtimeFetch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -91,7 +94,7 @@ describe('runtimeFetch', () => {
     vi.stubGlobal('fetch', browserFetch)
     ;(nativeFetch as unknown as ReturnType<typeof vi.fn>)
       .mockRejectedValueOnce(new Error('error sending request for url (http://10.0.2.2:8008/_matrix/client/versions)'))
-      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce(okResponseFixture)
 
     const runtimeFetch = getRuntimeAwareFetch()
     const response = await runtimeFetch('http://10.0.2.2:8008/_matrix/client/versions')
@@ -110,7 +113,7 @@ describe('runtimeFetch', () => {
       ;(nativeFetch as unknown as ReturnType<typeof vi.fn>)
         .mockRejectedValueOnce(new Error('error sending request for url (https://matrix.test/_matrix/client/versions)'))
         .mockRejectedValueOnce(new Error('error sending request for url (https://matrix.test/_matrix/client/versions)'))
-        .mockResolvedValueOnce({ ok: true, status: 200 })
+        .mockResolvedValueOnce(okResponseFixture)
 
       const runtimeFetch = getRuntimeAwareFetch()
       const promise = runtimeFetch('https://matrix.test/_matrix/client/versions')
@@ -519,7 +522,7 @@ describe('runtimeFetch 观测指标与 fallback 语义（O-3）', () => {
       vi.stubGlobal('fetch', browserFetch)
       ;(nativeFetch as unknown as ReturnType<typeof vi.fn>)
         .mockRejectedValueOnce(new Error('error sending request for url (https://matrix.test/_matrix/client/versions)'))
-        .mockResolvedValueOnce({ ok: true, status: 200 })
+        .mockResolvedValueOnce(okResponseFixture)
 
       const runtimeFetch = getRuntimeAwareFetch()
       const promise = runtimeFetch('https://matrix.test/_matrix/client/versions')

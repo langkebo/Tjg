@@ -1,5 +1,6 @@
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
+import { isProductionBuild } from '@/utils/productionBuild'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY, WEB_SESSION_FALLBACK_STORAGE_KEY } from '@/utils/storageKeys'
 
 const logger = createLogger('MatrixClient')
@@ -16,19 +17,6 @@ const logger = createLogger('MatrixClient')
  *   导出边界（`exportRoomKeys` 等密钥材料只在 crypto 层流转）；本模块只负责 access/refresh
  *   token 的存储介质选择，不读写任何私钥或密钥导出产物。
  */
-
-/**
- * 是否处于生产构建（TokenStorageBackend 的 fail-closed 判定）。
- *
- * 不能依赖 `import.meta.env.MODE !== 'test'`：`MODE` 由 `vite build --mode <name>` 决定，
- * `vite build --mode test` 会出现 `PROD=true` + `MODE=test`，从而把 fail-closed 关掉。
- * 这里改用测试运行器专有信号 `process.env.VITEST`：只有生产构建且不在测试运行器中才判定
- * 为生产；浏览器/WebView 中 `process` 不存在，生产构建恒按生产处理，构建 mode 无法关闭边界。
- */
-function isProductionBuild(): boolean {
-  if (!import.meta.env.PROD) return false
-  return !(typeof process !== 'undefined' && Boolean(process.env.VITEST))
-}
 
 /** 生产构建拒绝浏览器回退存储凭证时携带的 i18n key（zh-CN / en 的 error.json 均有定义）。 */
 export const TOKEN_STORAGE_UNAVAILABLE_I18N_KEY = 'error.storage.token_storage_unavailable'

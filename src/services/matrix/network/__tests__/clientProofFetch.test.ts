@@ -172,6 +172,7 @@ describe('runtimeFetch client proof integration', () => {
   it('forbids browser fetch fallback in production enforce mode', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
+    vi.stubEnv('VITEST', '')
     mockSignedHeaders()
     const browserFetch = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal('fetch', browserFetch)
