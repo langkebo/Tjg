@@ -43,6 +43,23 @@ vi.mock('@/services/i18n', () => ({
   useI18nGlobal: () => ({ t: (key: string) => key })
 }))
 
+// 临时客户端（flows 探测）走运行时 endpoint 配置，指向本契约的 homeserver
+vi.mock('@/services/backend/config', () => ({
+  resolveMatrixRuntimeEndpointConfig: () => ({
+    homeserverUrl: HOMESERVER,
+    identityServerUrl: ''
+  })
+}))
+
+/** 固定 fixture：服务端 /login 与 /register 声明的 flows（含未知 flow，供「透传不硬编码」断言） */
+const LOGIN_FLOWS_FIXTURE = [
+  { type: 'm.login.password' },
+  { type: 'm.login.token' },
+  { type: 'm.login.sso', identity_providers: [] },
+  { type: 'm.login.password' }
+]
+const REGISTER_FLOWS_FIXTURE = [{ stages: ['m.login.email.identity', 'm.login.dummy'] }, { stages: ['m.login.dummy'] }]
+
 setupMswServer(
   http.get(`${HOMESERVER}/_matrix/client/v3/account/whoami`, ({ request }) => {
     seenUrls.push(request.url)
@@ -55,6 +72,14 @@ setupMswServer(
   http.post(`${HOMESERVER}/_matrix/client/v3/logout`, ({ request }) => {
     seenUrls.push(request.url)
     return HttpResponse.json({})
+  }),
+  http.get(`${HOMESERVER}/_matrix/client/v3/login`, ({ request }) => {
+    seenUrls.push(request.url)
+    return HttpResponse.json({ flows: LOGIN_FLOWS_FIXTURE })
+  }),
+  http.post(`${HOMESERVER}/_matrix/client/v3/register`, ({ request }) => {
+    seenUrls.push(request.url)
+    return HttpResponse.json({ session: 'register-session', flows: REGISTER_FLOWS_FIXTURE }, { status: 401 })
   })
 )
 
@@ -87,5 +112,35 @@ describe('MatrixAuthService URL construction contract (real SDK + msw)', () => {
     const logoutCalls = seenUrls.filter((u) => u.includes('/logout'))
     expect(logoutCalls).toHaveLength(1)
     expect(logoutCalls[0]).toBe(`${HOMESERVER}/_matrix/client/v3/logout`)
+  })
+})
+
+describe('MatrixAuthService auth flows contract (real SDK + msw)', () => {
+  beforeEach(() => {
+    seenUrls.length = 0
+    realClient = createClient({
+      baseUrl: HOMESERVER,
+      accessToken: 'contract-at',
+      userId: '@test:hs.auth-contract.test',
+      deviceId: 'DEV1'
+    }) as any
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('getLoginFlowTypes hits /login and passes through server-declared types (deduped, order kept)', async () => {
+    const types = await MatrixAuthService.getLoginFlowTypes()
+
+    expect(types).toEqual(['m.login.password', 'm.login.token', 'm.login.sso'])
+    expect(seenUrls.filter((u) => u.endsWith('/_matrix/client/v3/login'))).toHaveLength(1)
+  })
+
+  it('getRegistrationFlows hits /register and passes through server-declared stages without hardcoding', async () => {
+    const flows = await MatrixAuthService.getRegistrationFlows()
+
+    expect(flows).toEqual(REGISTER_FLOWS_FIXTURE)
+    expect(seenUrls.filter((u) => u.endsWith('/_matrix/client/v3/register'))).toHaveLength(1)
   })
 })

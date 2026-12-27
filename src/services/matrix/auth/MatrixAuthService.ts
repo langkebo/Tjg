@@ -27,6 +27,32 @@ export interface SubmitEmailTokenResponse {
   success: boolean
 }
 
+/** 服务端 `/register` 声明的注册流程（`stages` 归一化为字符串数组，其余字段原样透传） */
+export interface RegistrationFlow {
+  /** 部分服务端会附带流程类型（Matrix 规范中注册流程仅约定 `stages`） */
+  type?: string
+  stages: string[]
+  [key: string]: unknown
+}
+
+type RawRegistrationFlow = { type: string; stages?: string[]; [key: string]: unknown }
+
+/**
+ * 从 SDK 错误链中提取 `/register` 401 响应声明的 flows：
+ * SDK 会把原始响应（MatrixError.data / UIAError.data）逐层包装进 `cause`，需沿链查找。
+ */
+function extractRegistrationFlows(err: unknown): RawRegistrationFlow[] | null {
+  let current = err as { flows?: unknown; data?: { flows?: unknown }; cause?: unknown } | null | undefined
+  const seen = new Set<unknown>()
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current)
+    const flows = current.flows ?? current.data?.flows
+    if (Array.isArray(flows)) return flows as RawRegistrationFlow[]
+    current = current.cause as typeof current
+  }
+  return null
+}
+
 /**
  * Matrix 认证服务（facade）。
  *
@@ -213,6 +239,15 @@ export class MatrixAuthService {
     }
   }
 
+  /** 服务端 `/login` 声明的登录 flow 类型（去重保序，原样透传不做客户端硬编码） */
+  static async getLoginFlowTypes(): Promise<string[]> {
+    const flows = await MatrixAuthService.getLoginFlows()
+    const types = flows
+      .map((flow) => flow.type)
+      .filter((type): type is string => typeof type === 'string' && type.length > 0)
+    return [...new Set(types)]
+  }
+
   /**
    * 探测服务端是否支持访客（guest）注册。
    *
@@ -284,20 +319,34 @@ export class MatrixAuthService {
     }
   }
 
-  static async getRegisterFlows(): Promise<Array<{ type: string; stages?: string[]; [key: string]: unknown }>> {
+  static async getRegisterFlows(): Promise<RawRegistrationFlow[]> {
     try {
       const result = await createTemporaryMatrixClient().registerRequest({})
-      return (result as { flows?: Array<{ type: string; stages?: string[]; [key: string]: unknown }> }).flows ?? []
+      return (result as { flows?: RawRegistrationFlow[] }).flows ?? []
     } catch (err) {
-      const matrixErr = err as {
-        errcode?: string
-        flows?: Array<{ type: string; stages?: string[]; [key: string]: unknown }>
-      }
-      if (matrixErr.flows) {
-        return matrixErr.flows
+      // /register 401（user-interactive auth）响应体携带 flows，SDK 包装后沿 cause 链读取
+      const flows = extractRegistrationFlows(err)
+      if (flows) {
+        return flows
       }
       throw normalizeSdkMatrixError(err, '获取注册流程失败')
     }
+  }
+
+  /** 服务端 `/register` 声明的注册流程（类型化透传，stages 归一化为字符串数组） */
+  static async getRegistrationFlows(): Promise<RegistrationFlow[]> {
+    const flows = await MatrixAuthService.getRegisterFlows()
+    return flows.map((flow) => {
+      const { type, stages: rawStages, ...rest } = flow
+      const stages = Array.isArray(rawStages)
+        ? rawStages.filter((stage): stage is string => typeof stage === 'string')
+        : []
+      return {
+        ...rest,
+        ...(typeof type === 'string' ? { type } : {}),
+        stages
+      }
+    })
   }
 
   /**

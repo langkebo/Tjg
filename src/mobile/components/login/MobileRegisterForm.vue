@@ -123,6 +123,7 @@
 import { useI18n } from 'vue-i18n'
 import Validation from '@/components/common/Validation.vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { EMAIL_IDENTITY_STAGE, isRegistrationStageSupported, useAuthFlows } from '@/composables/user/useAuthFlows'
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import type { RegisterUserReq } from '@/services/types'
 import { createLogger } from '@/utils/Logger'
@@ -245,8 +246,39 @@ const resetRegisterForm = () => {
   stopSendCodeCountdown()
 }
 
-const handleRegisterStep = () => {
-  currentStep.value = 2
+// 按服务端 /register 声明的 flows 渲染注册方式：未声明邮箱身份阶段时跳过第二步直接注册
+const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
+const emailVerificationEnabled = computed(() =>
+  isRegistrationStageSupported(registrationFlows.value, EMAIL_IDENTITY_STAGE)
+)
+
+const handleRegisterStep = async () => {
+  if (emailVerificationEnabled.value) {
+    currentStep.value = 2
+    return
+  }
+  await handleDirectRegister()
+}
+
+/** 服务端未声明邮箱身份阶段时的免验证直注册 */
+const handleDirectRegister = async () => {
+  if (registerLoading.value) return
+  try {
+    registerLoading.value = true
+    registerInfo.value.systemType = GENERAL_USER_SYSTEM_TYPE
+    const avatarNum = Math.floor(Math.random() * 21) + 1
+    registerInfo.value.avatar = padZero(avatarNum, 3)
+
+    await registerAccount(registerInfo.value.nickName, registerInfo.value.password)
+
+    showFeedback(t('login.mobile.register_success'), 'success')
+    emit('registered', registerInfo.value.nickName || registerInfo.value.email)
+  } catch (error) {
+    showFeedback(error instanceof Error && error.message ? error.message : t('login.mobile.register_fail'), 'error')
+    logger.error('Registration failed:', error)
+  } finally {
+    registerLoading.value = false
+  }
 }
 
 const handleSendEmailCode = async () => {
@@ -319,6 +351,10 @@ watch(
     }
   }
 )
+
+onMounted(() => {
+  void reloadAuthFlows()
+})
 </script>
 
 <style scoped lang="scss">

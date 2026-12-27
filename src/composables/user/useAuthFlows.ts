@@ -1,0 +1,75 @@
+import { ref } from 'vue'
+import { MatrixAuthService, type RegistrationFlow } from '@/services/matrix/auth/MatrixAuthService'
+
+/** 客户端唯一实现的登录 flow（密码登录） */
+export const PASSWORD_LOGIN_FLOW = 'm.login.password'
+/** 注册流程中邮箱身份验证阶段 */
+export const EMAIL_IDENTITY_STAGE = 'm.login.email.identity'
+/** 注册流程中免验证直注册阶段 */
+export const DUMMY_STAGE = 'm.login.dummy'
+
+const KNOWN_REGISTRATION_STAGES = new Set<string>([EMAIL_IDENTITY_STAGE, DUMMY_STAGE])
+
+/**
+ * 渲染用登录 flow：仅保留客户端已知且支持的 flow，未知 flow 隐藏；
+ * 服务端未声明或只声明了未知 flow 时回退密码登录兜底。
+ */
+export function resolveRenderableLoginFlowTypes(flowTypes: readonly string[]): string[] {
+  const supported = flowTypes.filter((type) => type === PASSWORD_LOGIN_FLOW)
+  return supported.length > 0 ? supported : [PASSWORD_LOGIN_FLOW]
+}
+
+/** 客户端可完成的注册流程：仅保留全部 stage 均已知的流程（含未知 stage 的流程整体隐藏） */
+function getSupportedRegistrationFlows(flows: readonly RegistrationFlow[]): RegistrationFlow[] {
+  return flows.filter(
+    (flow) => flow.stages.length > 0 && flow.stages.every((stage) => KNOWN_REGISTRATION_STAGES.has(stage))
+  )
+}
+
+/**
+ * 注册阶段是否按服务端声明可用：
+ * - flows 未声明（加载中 / 失败 / 空数组）时保持既有行为（回退 true）
+ * - 服务端只声明了未知流程时全部隐藏，同样回退既有行为
+ * - 「免验证直注册」要求存在无需邮箱的完整 dummy 流程；邮箱阶段要求被某个可完成流程声明
+ */
+export function isRegistrationStageSupported(flows: readonly RegistrationFlow[], stage: string): boolean {
+  if (flows.length === 0) return true
+  const supported = getSupportedRegistrationFlows(flows)
+  if (supported.length === 0) return true
+  if (stage === DUMMY_STAGE) {
+    return supported.some((flow) => flow.stages.includes(DUMMY_STAGE) && !flow.stages.includes(EMAIL_IDENTITY_STAGE))
+  }
+  return supported.some((flow) => flow.stages.includes(stage))
+}
+
+/**
+ * 动态读取服务端声明的登录 / 注册流程。
+ * 失败时记录 error 并保留空 flows，由页面按「密码兜底 / 既有注册流程」回退。
+ */
+export function useAuthFlows() {
+  const loginFlowTypes = ref<string[]>([])
+  const registrationFlows = ref<RegistrationFlow[]>([])
+  const loading = ref(false)
+  const error = ref<Error | null>(null)
+
+  async function reload(): Promise<void> {
+    loading.value = true
+    error.value = null
+    try {
+      const [types, flows] = await Promise.all([
+        MatrixAuthService.getLoginFlowTypes(),
+        MatrixAuthService.getRegistrationFlows()
+      ])
+      loginFlowTypes.value = types
+      registrationFlows.value = flows
+    } catch (err) {
+      loginFlowTypes.value = []
+      registrationFlows.value = []
+      error.value = err instanceof Error ? err : new Error(String(err))
+    } finally {
+      loading.value = false
+    }
+  }
+
+  return { loginFlowTypes, registrationFlows, loading, error, reload }
+}

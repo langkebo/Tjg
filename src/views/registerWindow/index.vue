@@ -103,7 +103,7 @@
                   </div>
                 </n-form-item>
 
-                <n-form-item path="email">
+                <n-form-item v-if="emailVerificationEnabled" path="email">
                   <div class="relative w-full">
                     <n-auto-complete
                       class="w-full"
@@ -189,6 +189,12 @@ import { darkTheme, type FormInst, lightTheme } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { resolveDisplayMessage, toAppError } from '@/common/errors'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import {
+  DUMMY_STAGE,
+  EMAIL_IDENTITY_STAGE,
+  isRegistrationStageSupported,
+  useAuthFlows
+} from '@/composables/user/useAuthFlows'
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend'
 import { useCountdown } from '@/shared/composables/useCountdown'
@@ -379,6 +385,13 @@ const canSendCode = computed(() => {
   )
 })
 
+// 按服务端 /register 声明的 flows 渲染注册方式：未声明的阶段隐藏，flows 缺失/失败时保持既有行为
+const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
+const emailVerificationEnabled = computed(() =>
+  isRegistrationStageSupported(registrationFlows.value, EMAIL_IDENTITY_STAGE)
+)
+const directRegistrationEnabled = computed(() => isRegistrationStageSupported(registrationFlows.value, DUMMY_STAGE))
+
 /** 检查是否可以跳过邮箱直接注册 */
 const canSkipEmail = computed(() => {
   return (
@@ -386,7 +399,8 @@ const canSkipEmail = computed(() => {
     isPasswordValid.value &&
     confirmPassword.value === info.password &&
     protocol.value &&
-    !hasEmail.value
+    !hasEmail.value &&
+    directRegistrationEnabled.value
   )
 })
 
@@ -575,6 +589,7 @@ onMounted(async () => {
   if (hasTauriRuntime()) {
     await getCurrentWebviewWindow().show()
   }
+  void reloadAuthFlows()
 })
 </script>
 
