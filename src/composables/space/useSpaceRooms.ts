@@ -1,4 +1,5 @@
 import { type Ref, ref } from 'vue'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixSpaceService } from '@/services/matrix/room/MatrixSpaceService'
 import { Visibility } from '@/services/matrix/sdk'
@@ -44,6 +45,8 @@ interface CreateRoomInSpaceOutcome {
    * 变更只完成一半，不能按创建失败处理（否则用户重试会重复建房）。
    */
   attached: boolean
+  /** 房间未创建成功且原因为同名冲突（409 / M_ROOM_IN_USE） */
+  duplicateName?: boolean
 }
 
 interface UseSpaceRoomsResult {
@@ -250,7 +253,8 @@ export function useSpaceRooms(spaceId: () => string): UseSpaceRoomsResult {
     } catch (err) {
       logger.error('createRoomInSpace failed', err)
       error.value = err instanceof Error ? err.message : String(err)
-      return { roomId: null, attached: false }
+      const duplicateName = isHttpStatusError(err, 409) || isMatrixErrcode(err, 'M_ROOM_IN_USE')
+      return duplicateName ? { roomId: null, attached: false, duplicateName: true } : { roomId: null, attached: false }
     } finally {
       mutating.value = false
     }

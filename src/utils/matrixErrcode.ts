@@ -1,24 +1,17 @@
+import { extractErrorErrcode } from '@/common/errors'
+
 /**
  * 从 SDK 抛出的错误中提取 Matrix errcode。
  *
- * 部分错误（HTTP 封装层）把 errcode 塞在 `message` 的 JSON 串里，
- * 因此按 errcode → code → message 内嵌 JSON 的顺序读取。
+ * 统一委托给 `extractErrorErrcode`（errcode / errorCode / data.errcode 及 message 内嵌 JSON），
+ * 并保留历史 `code` 字段兜底。
  */
 export function readErrcode(err: unknown): string | null {
-  if (typeof err !== 'object' || err === null) return null
-  const record = err as { errcode?: unknown; code?: unknown; message?: unknown }
-  if (typeof record.errcode === 'string') return record.errcode
-  if (typeof record.code === 'string') return record.code
-  if (typeof record.message === 'string') {
-    const jsonMatch = record.message.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[0]) as { errcode?: unknown }
-        if (typeof parsed.errcode === 'string') return parsed.errcode
-      } catch {
-        return null
-      }
-    }
+  const errcode = extractErrorErrcode(err)
+  if (errcode) return errcode
+  if (typeof err === 'object' && err !== null) {
+    const { code } = err as { code?: unknown }
+    if (typeof code === 'string') return code
   }
   return null
 }

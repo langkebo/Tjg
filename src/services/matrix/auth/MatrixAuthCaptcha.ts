@@ -1,3 +1,4 @@
+import { extractErrorHttpStatus, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
 import { matrixClientService } from '../MatrixClientService'
 import type { CaptchaStatusResponse } from '../sdk'
@@ -27,14 +28,7 @@ export interface CaptchaStatusResult {
 }
 
 function isVerificationServiceUnavailable(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false
-  }
-  const matrixErr = err as Error & { errcode?: unknown; httpStatus?: unknown }
-  if (matrixErr.httpStatus === 422 || matrixErr.errcode === 'M_UNKNOWN') {
-    return true
-  }
-  return err.message.includes('422') || err.message.includes('M_UNKNOWN')
+  return extractErrorHttpStatus(err) === 422 || isMatrixErrcode(err, 'M_UNKNOWN')
 }
 
 /** 发送验证码

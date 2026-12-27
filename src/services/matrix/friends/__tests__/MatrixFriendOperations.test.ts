@@ -123,11 +123,11 @@ describe('sendFriendRequest', () => {
     expect(matrixRoomActionFacade.createDirectRoom).not.toHaveBeenCalled()
   })
 
-  it('旧式字符串错误（无结构化字段）中的 already exists 仍视为业务成功', async () => {
+  it('不再凭 message 文本判定业务冲突（仅结构化 errcode / 409 生效）', async () => {
     mockSync.ensureFriendManager.mockResolvedValue(mockManager)
     mockManager.sendFriendRequest.mockRejectedValue(new Error('friend request already exists'))
 
-    await expect(operations.sendFriendRequest('@alice:example.org')).resolves.toBeUndefined()
+    await expect(operations.sendFriendRequest('@alice:example.org')).rejects.toThrow('friend request already exists')
     expect(synapseFriendExtensionService.sendFriendRequest).not.toHaveBeenCalled()
   })
 

@@ -1,4 +1,5 @@
 import { type Ref, ref } from 'vue'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import type { SpaceHierarchyPage, SpaceInfo, SpaceOptions } from '@/services/matrix/room/MatrixSpaceService'
 import { matrixSpaceService } from '@/services/matrix/room/MatrixSpaceService'
 import { createLogger } from '@/utils/Logger'
@@ -51,7 +52,7 @@ export function useSpaces(): UseSpacesResult {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       // 409 M_ROOM_IN_USE：同名 Space 已存在，给用户友好提示
-      if (msg.includes('409') || msg.includes('M_ROOM_IN_USE')) {
+      if (isHttpStatusError(err, 409) || isMatrixErrcode(err, 'M_ROOM_IN_USE')) {
         error.value = '该名称已被使用，请更换名称'
       } else {
         error.value = msg

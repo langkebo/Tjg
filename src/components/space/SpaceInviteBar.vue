@@ -70,6 +70,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSpaceMembers } from '@/composables/space/useSpaceMembers'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
@@ -134,12 +135,8 @@ const doSearch = async () => {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err)
     logger.warn('user directory search failed', errMsg)
-    // 目录不可用（404/网络/服务端未实现）时禁用搜索框
-    if (
-      errMsg.includes('404') ||
-      errMsg.toLowerCase().includes('not found') ||
-      errMsg.toLowerCase().includes('directory')
-    ) {
+    // 目录不可用（404/服务端未实现）时禁用搜索框
+    if (isHttpStatusError(err, 404) || isMatrixErrcode(err, ['M_NOT_FOUND', 'M_UNRECOGNIZED'])) {
       directoryUnavailable.value = true
     }
     results.value = []

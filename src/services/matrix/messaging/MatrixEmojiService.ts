@@ -4,6 +4,14 @@ import { matrixMediaService } from '../media/MatrixMediaService'
 
 const logger = createLogger('MatrixEmojiService')
 
+/** 请求查看其他用户表情包时抛出；由 emojiList 捕获并降级为空列表。 */
+class UnsupportedEmojiUserError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnsupportedEmojiUserError'
+  }
+}
+
 /**
  * 表情包/贴纸包项
  */
@@ -104,7 +112,7 @@ class MatrixEmojiService extends BaseMatrixService {
     } catch (err) {
       // P1 fix: 非当前用户的表情数据不支持时，降级返回空列表而非抛异常，
       // 避免控制台 ERROR 日志和用户可见的错误提示。
-      if (err instanceof Error && err.message.includes('other_user_emoji_unsupported')) {
+      if (err instanceof UnsupportedEmojiUserError) {
         logger.debug(`[MatrixEmoji] 暂不支持获取其他用户表情数据，返回空列表`)
         return []
       }
@@ -399,7 +407,7 @@ class MatrixEmojiService extends BaseMatrixService {
     }
 
     if (userId && userId !== currentUserId) {
-      throw new Error(this.t('matrix_error.messaging.other_user_emoji_unsupported'))
+      throw new UnsupportedEmojiUserError(this.t('matrix_error.messaging.other_user_emoji_unsupported'))
     }
 
     return currentUserId

@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
 import { createLogger } from '@/utils/Logger'
 import { unknownToObject } from '@/utils/typeGuard'
@@ -22,24 +23,15 @@ const FRIEND_CONFLICT_ERRCODES: ReadonlySet<string> = new Set([
 /**
  * 判定「好友请求已存在」这类业务冲突：属于幂等成功，既不应重发也不应报错。
  *
- * 优先读结构化字段（`errcode` / `httpStatus === 409`），仅在结构化字段缺失时回落到
- * message 匹配，以兼容未携带结构化字段的历史错误（审计 §8 B-4 用例 1）。
+ * 只读结构化字段（`errcode` / `httpStatus === 409`），不做 message 文本匹配（审计 §8 B-4 用例 1）。
  */
 function isFriendRequestConflict(err: unknown): boolean {
-  if (!(err instanceof Error)) return false
-  const record = err as Error & { errcode?: unknown; httpStatus?: unknown; data?: unknown }
-  const data = unknownToObject(record.data) ?? {}
+  const record = err as Error & { errcode?: unknown; data?: unknown }
+  const data = unknownToObject(record?.data) ?? {}
   const errcode =
-    typeof record.errcode === 'string' ? record.errcode : typeof data.errcode === 'string' ? data.errcode : ''
+    typeof record?.errcode === 'string' ? record.errcode : typeof data.errcode === 'string' ? data.errcode : ''
   if (FRIEND_CONFLICT_ERRCODES.has(errcode)) return true
-  const httpStatus =
-    typeof record.httpStatus === 'number'
-      ? record.httpStatus
-      : typeof data.httpStatus === 'number'
-        ? data.httpStatus
-        : undefined
-  if (httpStatus === 409) return true
-  return err.message.includes('already exists') || err.message.includes('M_USER_IN_USE')
+  return isHttpStatusError(err, 409)
 }
 
 /**
@@ -103,7 +95,8 @@ export class MatrixFriendOperations {
 
       // 好友端点不可用时，回退到创建 DM 房间作为添加好友的替代方案
       const errMsg = err instanceof Error ? err.message : String(err)
-      if (errMsg.includes('不可用') || errMsg.includes('unavailable') || errMsg.includes('404')) {
+      const endpointMissing = isHttpStatusError(err, 404) || isMatrixErrcode(err, ['M_NOT_FOUND', 'M_UNRECOGNIZED'])
+      if (endpointMissing || errMsg.includes('不可用') || errMsg.includes('unavailable')) {
         logger.info(`[MatrixFriend] 好友端点不可用，回退到创建 DM 房间: ${userId}`)
         try {
           await matrixRoomActionFacade.createDirectRoom(userId)

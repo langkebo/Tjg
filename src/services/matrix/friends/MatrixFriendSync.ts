@@ -1,3 +1,4 @@
+import { isErrorReason, isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
 import type { MatrixClient } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
@@ -424,8 +425,8 @@ export class MatrixFriendSync {
           outgoingRequests: (pending.outgoing ?? []).map((r) => normalizeSynapseFriendRequest(r, 'outgoing'))
         }
       } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err)
-        wasRateLimited = errMsg.includes('rate_limited') || errMsg.includes('429')
+        wasRateLimited =
+          isHttpStatusError(err, 429) || isMatrixErrcode(err, 'M_LIMIT_EXCEEDED') || isErrorReason(err, 'rate_limited')
         logger.warn(`[MatrixFriend] REST API 轮询好友请求失败: ${err}`)
         return wasRateLimited
       }

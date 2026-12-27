@@ -1,6 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatMatrixError } from '@/common/matrixErrorTranslator'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSettingsTabDirty } from '@/composables/settings/useSettingsDirtyRegistry'
 import { useAccount } from '@/composables/user/useAccount'
@@ -66,13 +66,10 @@ export function useAccountPassword() {
       passwordForm.newPassword = ''
       passwordForm.confirmPassword = ''
     } catch (error) {
-      const errMsg = formatMatrixError(error)
       // 根据错误码提供更精确的提示
-      const errObj = error as Record<string, unknown>
-      const errcode = (errObj?.errcode as string) || (errObj?.code as string) || ''
-      if (errcode === 'M_WEAK_PASSWORD') {
+      if (isMatrixErrcode(error, 'M_WEAK_PASSWORD')) {
         showFeedback(t('setting.account.password_too_weak'), 'error')
-      } else if (errcode === 'M_FORBIDDEN' || errMsg.includes('403')) {
+      } else if (isMatrixErrcode(error, 'M_FORBIDDEN') || isHttpStatusError(error, 403)) {
         showFeedback(t('setting.account.password_wrong_current'), 'error')
       } else {
         showFeedback(t('setting.account.password_change_failed_with_hint'), 'error')

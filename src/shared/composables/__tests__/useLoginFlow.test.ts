@@ -102,15 +102,6 @@ vi.mock('@/utils/TauriInvokeHandler', () => ({
   invokeSilently: vi.fn(async () => {})
 }))
 
-vi.mock('@/common/matrixErrorTranslator', () => ({
-  translateMatrixError: () => ({
-    userMessage: 'error.matrix.unknown',
-    level: 'toast',
-    recoverable: false,
-    action: 'none'
-  })
-}))
-
 import { makeLoginResult } from '@/services/matrix/auth/__tests__/fixtures/session'
 import { isMfaChallengeError, useLoginFlow } from '../useLoginFlow'
 

@@ -275,7 +275,7 @@ describe('ProfileService', () => {
 
     it('should keep base profile response when MSC4133 document endpoint is unavailable', async () => {
       mockProfileManager.getExtendedProfile.mockResolvedValue({ user_id: '@user:matrix.org' })
-      safeGetMock.mockRejectedValue(new Error('M_UNRECOGNIZED'))
+      safeGetMock.mockRejectedValue(Object.assign(new Error('M_UNRECOGNIZED'), { errcode: 'M_UNRECOGNIZED' }))
       profileService.initialize(mockClient as unknown as MatrixClient)
 
       await expect(profileService.getExtendedProfile('@user:matrix.org')).resolves.toEqual({
@@ -301,14 +301,18 @@ describe('ProfileService', () => {
     })
 
     it('should treat unrecognized extended profile reads as unsupported and return empty object', async () => {
-      mockProfileManager.getExtendedProfile.mockRejectedValue(new Error('M_UNRECOGNIZED'))
+      mockProfileManager.getExtendedProfile.mockRejectedValue(
+        Object.assign(new Error('M_UNRECOGNIZED'), { errcode: 'M_UNRECOGNIZED' })
+      )
       profileService.initialize(mockClient as unknown as MatrixClient)
 
       await expect(profileService.getExtendedProfile('@user:matrix.org')).resolves.toEqual({})
     })
 
     it('should throw ExtendedProfileUnsupportedError on unsupported extended profile writes', async () => {
-      mockProfileManager.setExtendedProfilePropertyForUser.mockRejectedValue(new Error('M_UNRECOGNIZED'))
+      mockProfileManager.setExtendedProfilePropertyForUser.mockRejectedValue(
+        Object.assign(new Error('M_UNRECOGNIZED'), { errcode: 'M_UNRECOGNIZED' })
+      )
       profileService.initialize(mockClient as unknown as MatrixClient)
 
       await expect(profileService.updateOwnExtendedProfile({ resume: 'unsupported' })).rejects.toBeInstanceOf(

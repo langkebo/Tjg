@@ -86,6 +86,7 @@
 <script setup lang="ts">
 import type { FormInst, FormRules } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import { isMatrixErrcode } from '@/common/errors'
 import { openMsgSession } from '@/composables/chat/openMsgSession'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { RoomTypeEnum } from '@/enums'
@@ -189,12 +190,11 @@ const joinRoomByTarget = async (roomIdOrAlias: string) => {
     void router.back()
   } catch (error: unknown) {
     logger.error('Failed to join room:', error)
-    const err = error as { errcode?: string; error?: string }
-    if (err?.errcode === 'M_NOT_FOUND') {
+    if (isMatrixErrcode(error, 'M_NOT_FOUND')) {
       showFeedback(t('room.join.not_found'), 'error')
-    } else if (err?.errcode === 'M_ALREADY_JOINED' || err?.error?.includes('already')) {
+    } else if (isMatrixErrcode(error, 'M_ALREADY_JOINED')) {
       showFeedback(t('room.join.already_joined'), 'warning')
-    } else if (err?.errcode === 'M_FORBIDDEN') {
+    } else if (isMatrixErrcode(error, 'M_FORBIDDEN')) {
       showFeedback(t('room.join.forbidden'), 'error')
     } else {
       showFeedback(t('room.join.failed'), 'error')

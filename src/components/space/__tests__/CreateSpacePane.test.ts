@@ -280,7 +280,12 @@ describe('CreateSpacePane', () => {
 
   // 同名空间防重：409 M_ROOM_IN_USE 时弹确认框，确认后带 ignoreDuplicateName 重发
   it('shows duplicate-name confirm dialog and retries with ignoreDuplicateName on confirm', async () => {
-    createSpaceMock.mockRejectedValueOnce(new Error('M_ROOM_IN_USE: Room name is already in use'))
+    createSpaceMock.mockRejectedValueOnce(
+      Object.assign(new Error('M_ROOM_IN_USE: Room name is already in use'), {
+        errcode: 'M_ROOM_IN_USE',
+        httpStatus: 409
+      })
+    )
     createSpaceMock.mockResolvedValueOnce(
       makeSpaceInfo({ spaceId: '!new-space:server', name: 'My Space', memberCount: 1, childCount: 0 })
     )

@@ -116,6 +116,7 @@
 import type { FormInst, FormRules, UploadCustomRequestOptions } from 'naive-ui'
 import { useDialog } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { openMsgSessionByRoomId } from '@/composables/chat/openMsgSession'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
@@ -247,7 +248,7 @@ const handleCreate = async (ignoreDuplicate = false) => {
     // 同名群防重：服务端返回 409 M_ROOM_IN_USE 时弹确认框，
     // 用户选择"仍然创建"后带 ignore_duplicate_name 重发（逃生阀）。
     const errMsg = error instanceof Error ? error.message : String(error)
-    if (errMsg.includes('M_ROOM_IN_USE') || errMsg.includes('already in use')) {
+    if (isHttpStatusError(error, 409) || isMatrixErrcode(error, 'M_ROOM_IN_USE')) {
       logger.warn('Detected duplicate room name, waiting for user confirmation:', name)
       creating.value = false
       dialog.warning({

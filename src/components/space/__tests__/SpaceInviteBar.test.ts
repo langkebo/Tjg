@@ -162,7 +162,9 @@ describe('SpaceInviteBar', () => {
   })
 
   it('disables the input when the directory is unavailable (404)', async () => {
-    searchUsersMock.mockRejectedValue(new Error('Request failed with status code 404'))
+    searchUsersMock.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 404'), { httpStatus: 404 })
+    )
     const wrapper = mountBar()
     await runSearch(wrapper, 'a')
 

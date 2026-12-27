@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import type { MatrixClient } from '@/services/matrix/sdk'
 import type { GeneratedSecretStorageKey, MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
@@ -300,22 +301,7 @@ class MatrixEncryptionService extends BaseMatrixService {
   }
 
   private isForbiddenError(err: unknown): boolean {
-    if (err instanceof Error) {
-      const msg = err.message.toLowerCase()
-      if (msg.includes('403') || msg.includes('forbidden') || msg.includes('forbidden access')) {
-        return true
-      }
-    }
-    if (typeof err === 'object' && err !== null) {
-      // 错误对象形状由 SDK 抛出方决定，这里只读取 403 判定所需字段
-      const { httpStatus, errcode, error } = err as { httpStatus?: unknown; errcode?: unknown; error?: unknown }
-      if (httpStatus === 403) return true
-      const errCode = errcode || error
-      if (typeof errCode === 'string' && (errCode.includes('403') || errCode.toLowerCase().includes('forbidden'))) {
-        return true
-      }
-    }
-    return false
+    return isHttpStatusError(err, 403) || isMatrixErrcode(err, 'M_FORBIDDEN')
   }
 }
 

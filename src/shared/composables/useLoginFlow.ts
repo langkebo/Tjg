@@ -10,7 +10,7 @@
 
 import { useNetwork } from '@vueuse/core'
 import { useRouter } from 'vue-router'
-import { translateMatrixError } from '@/common/matrixErrorTranslator'
+import { toAppError } from '@/common/errors'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useMitt } from '@/composables/common/useMitt'
 import { useIsMobile } from '@/composables/usePlatform'
@@ -240,18 +240,19 @@ export const useLoginFlow = () => {
       }
       return
     }
-    const translated = translateMatrixError(matrixErr, { context: 'login' })
+    const appError = toAppError(matrixErr, { context: 'login' })
     // 429 可能只带 httpStatus（SDK 未透出 errcode），两种形态都要识别为限流。
-    const isRateLimited = matrixErr.errcode === 'M_LIMIT_EXCEEDED' || matrixErr.httpStatus === 429
+    const isRateLimited = appError.category === 'rate_limit'
     if (isRateLimited) {
       // 登录统一走 SDK，429 由 SDK 抛出并携带 M_LIMIT_EXCEEDED / httpStatus=429；
       // 这里只负责提示，并按服务端 retry_after_ms 记录等待时长便于排查。
-      logger.warn(`登录被限流，retryAfterMs=${translated.retryAfterMs ?? 'unknown'}`)
+      const retryAfterMs = appError.kind === 'retryable' ? appError.retryAfterMs : undefined
+      logger.warn(`登录被限流，retryAfterMs=${retryAfterMs ?? 'unknown'}`)
     }
     const userMessage = isRateLimited
       ? t('error.matrix.rate_limited')
-      : translated.userMessage !== 'error.matrix.unknown'
-        ? t(translated.userMessage)
+      : appError.i18nKey && appError.i18nKey !== 'error.matrix.unknown'
+        ? t(appError.i18nKey)
         : matrixErr.message || t('matrix_error.auth.login_failed_check_network')
     lastLoginError.value = userMessage
     showFeedback(userMessage, 'error')

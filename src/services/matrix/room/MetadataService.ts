@@ -1,5 +1,6 @@
 import type { IRoomCapabilitiesResponse, IRoomMetadataResponse, RoomSyncResult } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
+import { readErrcode } from '@/utils/matrixErrcode'
 import { unknownToObject } from '@/utils/typeGuard'
 import { BaseMatrixService } from '../BaseMatrixService'
 
@@ -109,26 +110,6 @@ export type RoomMetadataOutcome = Partial<IRoomMetadataResponse>
 
 /** 房间级同步响应（复用 SDK `RoomSyncResult`；读取失败时降级为空对象）。 */
 export type RoomSyncOutcome = Partial<RoomSyncResult>
-
-/** 从 SDK 抛出的错误中提取 Matrix errcode（部分错误把 errcode 塞在 message 的 JSON 里）。 */
-function readErrcode(err: unknown): string | null {
-  if (typeof err !== 'object' || err === null) return null
-  const record = err as { errcode?: unknown; code?: unknown; message?: unknown }
-  if (typeof record.errcode === 'string') return record.errcode
-  if (typeof record.code === 'string') return record.code
-  if (typeof record.message === 'string') {
-    const jsonMatch = record.message.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[0]) as { errcode?: unknown }
-        if (typeof parsed.errcode === 'string') return parsed.errcode
-      } catch {
-        return null
-      }
-    }
-  }
-  return null
-}
 
 function readStringField(record: RoomMetadataRecord, keys: string[]): string {
   for (const key of keys) {

@@ -5,6 +5,7 @@ const logger = createLogger('MatrixProfile')
 
 import type { Ref } from 'vue'
 import { ref } from 'vue'
+import { extractErrorHttpStatus, isMatrixErrcode } from '@/common/errors'
 import type { IContent, MatrixClient, Room, RoomMember } from '@/services/matrix/sdk'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { safeGet } from '../MatrixRequestHelper'
@@ -105,21 +106,11 @@ class MatrixProfileService extends BaseMatrixService {
   }
 
   private isUnsupportedExtendedProfileError(err: unknown): boolean {
-    const httpStatus = (err as { httpStatus?: number })?.httpStatus
-    const errcode = (err as { errcode?: string })?.errcode
-    const message = String(err)
-    return (
-      errcode === 'M_UNRECOGNIZED' ||
-      message.includes('M_UNRECOGNIZED') ||
-      message.includes('Unrecognized request') ||
-      httpStatus === 501
-    )
+    return isMatrixErrcode(err, 'M_UNRECOGNIZED') || extractErrorHttpStatus(err) === 501
   }
 
   private isMissingExtendedProfileError(err: unknown): boolean {
-    const httpStatus = (err as { httpStatus?: number })?.httpStatus
-    const errcode = (err as { errcode?: string })?.errcode
-    return httpStatus === 404 || errcode === 'M_NOT_FOUND' || String(err).includes('404')
+    return extractErrorHttpStatus(err) === 404 || isMatrixErrcode(err, 'M_NOT_FOUND')
   }
 
   /**
@@ -148,7 +139,7 @@ class MatrixProfileService extends BaseMatrixService {
       }
     } catch (err: unknown) {
       // 13.4.3: 降级处理 404 (M_NOT_FOUND)，这在 Matrix 中是常见现象（例如用户未设置资料或用户不存在）
-      if ((err as { httpStatus?: number })?.httpStatus === 404 || String(err).includes('404')) {
+      if (extractErrorHttpStatus(err) === 404 || isMatrixErrcode(err, 'M_NOT_FOUND')) {
         logger.warn(`用户资料不存在: ${userId}`)
       } else {
         logger.error(`获取资料失败: ${userId}, ${err}`)

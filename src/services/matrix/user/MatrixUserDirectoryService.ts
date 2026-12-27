@@ -5,6 +5,7 @@
  */
 
 import { DIRECTORY_SEARCH_LIMIT } from '@/common/constants'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('MatrixUserDirectory')
@@ -101,14 +102,8 @@ class UserDirectoryService extends BaseMatrixService {
         avatarUrl: user.avatar_url
       }))
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (
-        errMsg.includes('M_UNAUTHORIZED') ||
-        errMsg.includes('401') ||
-        errMsg.includes('M_FORBIDDEN') ||
-        errMsg.includes('403')
-      ) {
-        logger.info(`[UserDirectory] 用户搜索需要认证 (${errMsg.includes('403') ? '403' : '401'})`)
+      if (isMatrixErrcode(err, ['M_UNAUTHORIZED', 'M_FORBIDDEN']) || isHttpStatusError(err, [401, 403])) {
+        logger.info(`[UserDirectory] 用户搜索需要认证 (${isHttpStatusError(err, 403) ? '403' : '401'})`)
         return []
       }
       logger.error(`[UserDirectory] 搜索用户失败: ${err}`)

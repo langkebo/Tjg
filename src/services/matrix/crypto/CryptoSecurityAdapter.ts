@@ -4,6 +4,7 @@
  * Extracted from CryptoSDKAdapter to keep file sizes under the 400-line budget.
  */
 
+import { isErrorReason, isMatrixErrcode } from '@/common/errors'
 import type { CryptoApi, MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
 import { CrossSigningKey } from '../sdkRuntimeConstants'
@@ -308,8 +309,7 @@ export class CryptoSecurityAdapter {
 
   /** 将服务端原始 UIA 错误转为用户可读信息；其他错误原样抛出。 */
   private normalizeUiaError(err: unknown): never {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('Invalid password') || msg.includes('M_FORBIDDEN')) {
+    if (isMatrixErrcode(err, 'M_FORBIDDEN') || isErrorReason(err, 'Invalid password')) {
       throw new Error('密码错误，请重新输入')
     }
     throw err

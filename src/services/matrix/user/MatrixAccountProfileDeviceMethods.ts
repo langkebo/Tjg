@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import type { MatrixClient } from '@/services/matrix/sdk'
 import type { DeviceManager, MatrixClientExtended } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
@@ -254,7 +255,7 @@ export abstract class MatrixAccountProfileDeviceMethods extends BaseMatrixServic
     } catch (err) {
       const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
       // 401/UIA 错误需要上层处理交互式认证
-      const isUia = err instanceof Error && (err.message.includes('401') || err.message.includes('M_FORBIDDEN'))
+      const isUia = isHttpStatusError(err, 401) || isMatrixErrcode(err, 'M_FORBIDDEN')
       logger.error(
         `[MatrixAccount] deleteDevice() 失败: deviceId=${deviceId}, ${detail}${isUia ? ' [UIA 认证需要]' : ''}`
       )
@@ -280,7 +281,7 @@ export abstract class MatrixAccountProfileDeviceMethods extends BaseMatrixServic
       return true
     } catch (err) {
       const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
-      const isUia = err instanceof Error && (err.message.includes('401') || err.message.includes('M_FORBIDDEN'))
+      const isUia = isHttpStatusError(err, 401) || isMatrixErrcode(err, 'M_FORBIDDEN')
       logger.error(`[MatrixAccount] deleteDevices() 失败: ${detail}${isUia ? ' [UIA 认证需要]' : ''}`)
       throw err
     }

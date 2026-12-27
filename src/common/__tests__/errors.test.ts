@@ -1,15 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 
-// Mock translateMatrixError before importing errors.ts；保留真实的
-// resolveBurnAfterReadErrorI18nKey，避免 K-38 映射被 mock 掩盖。
-vi.mock('@/common/matrixErrorTranslator', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/common/matrixErrorTranslator')>()
-  return {
-    ...actual,
-    translateMatrixError: vi.fn().mockReturnValue({ recoverable: false, userMessage: 'translated error' })
-  }
-})
-
 // Mock useActionFeedback (used by AppException)
 vi.mock('@/composables/common/useActionFeedback', () => ({
   useActionFeedback: () => ({
@@ -40,8 +30,6 @@ import {
   toAppError
 } from '@/common/errors'
 import { AppException, ErrorType } from '@/common/exception'
-import { translateMatrixError } from '@/common/matrixErrorTranslator'
-import { makeTranslatedError } from './fixtures/translatedError'
 
 describe('errors', () => {
   describe('fingerprint', () => {
@@ -281,23 +269,23 @@ describe('errors', () => {
       expect(result.kind).toBe('retryable')
     })
 
-    it('falls back to translateMatrixError for unrecognized errors', () => {
+    it('falls back to error.matrix.unknown for unrecognized errors', () => {
       const err = new Error('some random error')
       const result = toAppError(err)
-      expect(translateMatrixError).toHaveBeenCalled()
       expect(result.kind).toBe('fatal')
+      expect(result.i18nKey).toBe('error.matrix.unknown')
+      expect(result.category).toBe('unknown')
+      expect(result.retryable).toBe(false)
       expect((result as AppErrorFatal).correlationId).toMatch(
         /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|corr-\d+-[0-9a-f]+)$/
       )
     })
 
-    it('falls back to retryable when translateMatrixError says recoverable', () => {
-      vi.mocked(translateMatrixError).mockReturnValueOnce(
-        makeTranslatedError({ recoverable: true, userMessage: 'retry plz' })
-      )
-      const err = new Error('transient')
-      const result = toAppError(err)
-      expect(result.kind).toBe('retryable')
+    it('fails to classify plain message text that only looks like an errcode', () => {
+      const result = toAppError(new Error('M_FORBIDDEN: text matched errors must not be trusted'))
+      expect(result.kind).toBe('fatal')
+      expect(result.errcode).toBeUndefined()
+      expect(result.i18nKey).toBe('error.matrix.unknown')
     })
 
     it('converts plain string input to fatal', () => {
@@ -311,23 +299,32 @@ describe('errors', () => {
       expect((result as AppErrorAuth).i18nKey).toBe('error.matrix.unknown_token')
     })
 
-    it('does not store a non-key sentence in i18nKey on the fallback path', () => {
-      // 修 267/275：`translateMatrixError`（deprecated）的 userMessage 字段语义是「用户文案」。
-      // 一旦它返回的是已翻译的句子而不是 key，i18nKey 必须留空，展示层回落 message。
-      vi.mocked(translateMatrixError).mockReturnValueOnce(
-        makeTranslatedError({ recoverable: false, userMessage: '已经翻译好的整句文案' })
-      )
+    it('keeps the raw message and unknown i18nKey on the fallback path', () => {
       const result = toAppError(new Error('boom'))
-      expect(result.i18nKey).toBeUndefined()
+      expect(result.i18nKey).toBe('error.matrix.unknown')
       expect(result.message).toBe('boom')
     })
 
-    it('keeps a real key from the fallback translator', () => {
-      vi.mocked(translateMatrixError).mockReturnValueOnce(
-        makeTranslatedError({ recoverable: true, userMessage: 'error.matrix.network' })
+    it('retains an unknown structured errcode on the fallback path', () => {
+      const err = Object.assign(new Error('opaque'), { errcode: 'M_FUTURE_UNKNOWN_CODE', httpStatus: 418 })
+      const result = toAppError(err)
+      expect(result.kind).toBe('fatal')
+      expect(result.errcode).toBe('M_FUTURE_UNKNOWN_CODE')
+      expect(result.httpStatus).toBe(418)
+      expect(result.i18nKey).toBe('error.matrix.unknown')
+    })
+
+    it('detects burn after read reason from SDK data.error and JSON message (K-38)', () => {
+      const fromData = Object.assign(new Error('[403] Forbidden'), {
+        errcode: 'M_FORBIDDEN',
+        data: { errcode: 'M_FORBIDDEN', error: 'burn_after_read_requires_mutual_friend' }
+      })
+      expect(toAppError(fromData).i18nKey).toBe('error.matrix.burn_requires_mutual_friend')
+
+      const fromMessage = new Error(
+        'MatrixError: [403] {"errcode":"M_FORBIDDEN","error":"burn_after_read_requires_encryption"}'
       )
-      const result = toAppError(new Error('transient'))
-      expect(result.i18nKey).toBe('error.matrix.network')
+      expect(toAppError(fromMessage).i18nKey).toBe('error.matrix.burn_requires_encryption')
     })
 
     describe('SDK typed errors (.10 SdkError subclasses)', () => {

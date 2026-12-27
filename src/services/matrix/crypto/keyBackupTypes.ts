@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import type {
   KeyBackupBatchRecoverResult,
   KeyBackupExportResult,
@@ -87,12 +88,6 @@ export interface CreateKeyBackupVersionRequest {
   auth_data: BackupVersionInfo['auth_data']
 }
 
-/** 从 catch 中读取 HTTP 状态的宽松错误结构 */
-export type MatrixHttpErrorLike = {
-  httpStatus?: number
-  errcode?: string
-}
-
 /**
  * 判断错误是否表示服务端尚无密钥备份版本（404 / M_NOT_FOUND）。
  *
@@ -100,10 +95,5 @@ export type MatrixHttpErrorLike = {
  * @returns 命中 404 语义时返回 true
  */
 export function isKeyBackupNotFoundError(err: unknown): boolean {
-  const matrixError = err as MatrixHttpErrorLike
-  return (
-    matrixError?.httpStatus === 404 ||
-    matrixError?.errcode === 'M_NOT_FOUND' ||
-    (err instanceof Error && err.message.includes('404'))
-  )
+  return isHttpStatusError(err, 404) || isMatrixErrcode(err, 'M_NOT_FOUND')
 }

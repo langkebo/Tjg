@@ -1,4 +1,5 @@
 import { SPACE_SEARCH_LIMIT } from '@/common/constants'
+import { extractErrorReason, isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { matrixClientService } from '../MatrixClientService'
@@ -147,8 +148,8 @@ class SpaceService extends BaseMatrixService {
       }
       return info
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (!errMsg.includes('M_NOT_FOUND') && !errMsg.includes('404')) {
+      const notFound = isHttpStatusError(err, 404) || isMatrixErrcode(err, ['M_NOT_FOUND', 'M_THREEPID_NOT_FOUND'])
+      if (!notFound) {
         logger.error(`[Space] SpaceManager 获取 Space 失败: ${err}`)
       }
       try {
@@ -332,10 +333,13 @@ class SpaceService extends BaseMatrixService {
         return
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err))
-        const errMsg = lastError.message
 
         // 403 错误：需要邀请，不重试
-        if (errMsg.includes('403') || errMsg.includes('invite-only')) {
+        if (
+          isHttpStatusError(err, 403) ||
+          isMatrixErrcode(err, 'M_FORBIDDEN') ||
+          extractErrorReason(err) === 'invite-only'
+        ) {
           throw new Error('该空间仅限邀请加入，请联系空间管理员获取邀请')
         }
 
@@ -355,10 +359,8 @@ class SpaceService extends BaseMatrixService {
       this.clearSpaceQueryCache()
       logger.info(`[Space] 加入 Space 成功（回退）: ${spaceId}`)
     } catch (fallbackErr) {
-      const fallbackErrMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
-
       // 400 错误：联邦连接问题
-      if (fallbackErrMsg.includes('400') || fallbackErrMsg.includes('make_join')) {
+      if (isHttpStatusError(fallbackErr, 400) || extractErrorReason(fallbackErr) === 'make_join') {
         throw new Error('无法连接到远程服务器，请稍后重试或检查网络连接')
       }
 

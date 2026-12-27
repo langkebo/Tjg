@@ -28,7 +28,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       field: options.field ?? field,
       code: errcode || name,
       message: message || 'Invalid parameter',
-      i18nKey: 'error.matrix.bad_request'
+      i18nKey: 'error.matrix.bad_request',
+      errcode,
+      httpStatus,
+      category: 'validation',
+      retryable: false
     }
   }
   if (name === 'NotFoundError' || errcode === 'NOT_FOUND') {
@@ -36,7 +40,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       kind: 'not_found',
       resource: options.resource ?? resource ?? 'resource',
       message: message || 'Not found',
-      i18nKey: I18N_KEY_MAP['M_NOT_FOUND']
+      i18nKey: I18N_KEY_MAP['M_NOT_FOUND'],
+      errcode,
+      httpStatus,
+      category: 'not_found',
+      retryable: false
     }
   }
   if (name === 'RetryableError' || errcode === 'RETRYABLE') {
@@ -47,7 +55,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       code: errcode || name,
       retryAfterMs,
       message: message || (connectionFailure ? 'Network error' : 'Service unavailable'),
-      i18nKey: connectionFailure ? 'error.matrix.network' : 'error.matrix.server_unavailable'
+      i18nKey: connectionFailure ? 'error.matrix.network' : 'error.matrix.server_unavailable',
+      errcode,
+      httpStatus,
+      category: connectionFailure ? 'network' : 'server',
+      retryable: true
     }
   }
   if (name === 'ConnectionError') {
@@ -55,7 +67,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       kind: 'retryable',
       code: 'NETWORK_ERROR',
       message: message || 'Network error',
-      i18nKey: 'error.matrix.network'
+      i18nKey: 'error.matrix.network',
+      errcode,
+      httpStatus,
+      category: 'network',
+      retryable: true
     }
   }
   if (name === 'AuthError' || errcode === 'AUTH_ERROR') {
@@ -64,7 +80,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       code: errcode || 'AUTH_ERROR',
       recoverable: true,
       message: message || 'Authentication failed',
-      i18nKey: I18N_KEY_MAP['M_UNKNOWN_TOKEN']
+      i18nKey: I18N_KEY_MAP['M_UNKNOWN_TOKEN'],
+      errcode,
+      httpStatus,
+      category: 'auth',
+      retryable: false
     }
   }
   if (name === 'UIAError' || errcode === 'M_UIA_REQUIRED') {
@@ -74,7 +94,11 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       code: 'M_UIA_REQUIRED',
       recoverable: true,
       message: message || 'Additional authentication required',
-      i18nKey: 'error.matrix.uia_required'
+      i18nKey: 'error.matrix.uia_required',
+      errcode,
+      httpStatus,
+      category: 'auth',
+      retryable: false
     }
   }
   return undefined

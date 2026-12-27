@@ -547,7 +547,12 @@ describe('CryptoSecurityAdapter', () => {
 
     it('把服务端密码错误转为用户可读信息', async () => {
       const crypto = {
-        resetEncryption: vi.fn().mockRejectedValue(new Error('M_FORBIDDEN: Invalid password'))
+        resetEncryption: vi.fn().mockRejectedValue(
+          Object.assign(new Error('M_FORBIDDEN: Invalid password'), {
+            errcode: 'M_FORBIDDEN',
+            error: 'Invalid password'
+          })
+        )
       } as unknown as CryptoApi
       const adapter = new CryptoSecurityAdapter(createMockAccessors({ crypto }))
 

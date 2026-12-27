@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { NotificationTypeEnum } from '@/enums'
 import { matrixHttpClient } from '@/services/matrix/MatrixHttpClient'
 import { MatrixRequestDeduper } from '@/services/matrix/MatrixRequestDeduper'
@@ -110,16 +111,14 @@ class MatrixRoomNotificationService extends BaseMatrixService {
           highlight_count: Number(result.highlight_count ?? 0) || 0
         }
       } catch (err: unknown) {
-        const httpStatus = (err as { httpStatus?: number })?.httpStatus
-        const message = String(err)
         // 如果返回 404 (M_NOT_FOUND 或 类似)，说明服务端不支持该扩展接口
-        if (httpStatus === 404 || message.includes('404')) {
+        if (isHttpStatusError(err, 404) || isMatrixErrcode(err, 'M_NOT_FOUND')) {
           this.isUnreadCountSupported = false
           if (!this.hasLoggedUnreadCountFallback) {
             this.hasLoggedUnreadCountFallback = true
             logger.info(`[MatrixRoomNotification] 服务端不支持 unread_count 接口，已降级为本地计数: ${roomId}`)
           }
-        } else if (httpStatus === 403 || message.includes('403') || message.includes('must be a member')) {
+        } else if (isHttpStatusError(err, 403) || isMatrixErrcode(err, 'M_FORBIDDEN')) {
           // 会话过期/已退出房间时旧客户端会持续 403；仅首次记 warn，避免刷屏并且不永久降级
           // （重新登录或换客户端后 unread_count 仍可用）。
           if (!this.hasLoggedUnreadCountForbidden) {

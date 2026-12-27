@@ -81,7 +81,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { showFeedback } = useActionFeedback()
-const { createRoomInSpace, addRoom, error: createError } = useSpaceRooms(() => props.spaceId)
+const { createRoomInSpace, addRoom } = useSpaceRooms(() => props.spaceId)
 
 const visible = computed({
   get: () => props.show,
@@ -161,8 +161,7 @@ const handleSubmit = async () => {
       suggested: formData.suggested
     })
     if (!result.roomId) {
-      const errMsg = createError.value || ''
-      if (errMsg.includes('M_ROOM_IN_USE') || errMsg.includes('already in use')) {
+      if (result.duplicateName) {
         // 同名房间：提示修改名称，保留表单数据（不做 ignoreDuplicateName 逃生阀）
         showFeedback(t('space.create_room_duplicate'), 'error')
       } else {

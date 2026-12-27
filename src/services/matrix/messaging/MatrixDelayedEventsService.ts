@@ -1,3 +1,4 @@
+import { isMatrixErrcode } from '@/common/errors'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import type { IContent } from '../sdk'
@@ -43,10 +44,7 @@ interface RawDelayedEventInfo {
 }
 
 function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const candidate = error as { errcode?: unknown; message?: unknown }
-  if (candidate.errcode === 'M_NOT_FOUND') return true
-  return typeof candidate.message === 'string' && candidate.message.includes('M_NOT_FOUND')
+  return isMatrixErrcode(error, ['M_NOT_FOUND', 'M_THREEPID_NOT_FOUND'])
 }
 
 function normalizeError(error: unknown): DelayedEventError {

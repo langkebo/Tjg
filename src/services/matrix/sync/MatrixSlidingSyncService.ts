@@ -1,3 +1,4 @@
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { SlidingSyncEvent } from '@/services/matrix/sdkRuntimeConstants'
 import type { RoomInfo } from '@/services/types'
 import type { MSC3575RoomData, MSC3575SlidingSyncResponse, SlidingSync, SlidingSyncState } from '@/types/matrix-js-sdk'
@@ -104,30 +105,11 @@ class MatrixSlidingSyncService {
   }
 
   private isRateLimitError(err?: Error): boolean {
-    const candidate = err as Error & {
-      errcode?: string
-      statusCode?: number
-      httpStatus?: number
-    }
-
-    return (
-      candidate?.errcode === 'M_LIMIT_EXCEEDED' ||
-      candidate?.statusCode === 429 ||
-      candidate?.httpStatus === 429 ||
-      candidate?.message.includes('429') === true ||
-      candidate?.message.includes('Rate limited') === true
-    )
+    return isMatrixErrcode(err, 'M_LIMIT_EXCEEDED') || isHttpStatusError(err, 429)
   }
 
   private isExpiredPositionError(err?: Error): boolean {
-    if (!err) return false
-    const candidate = err as Error & { errcode?: string }
-    const message = err.message.toLowerCase()
-    return (
-      candidate.errcode === 'M_UNKNOWN_POS' ||
-      message.includes('invalid or expired position') ||
-      message.includes('position token')
-    )
+    return isMatrixErrcode(err, 'M_UNKNOWN_POS')
   }
 
   private onSyncComplete(resp: MSC3575SlidingSyncResponse) {

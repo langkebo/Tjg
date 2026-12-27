@@ -462,7 +462,9 @@ describe('MatrixSearchService', () => {
     })
 
     it('returns empty array on M_UNAUTHORIZED/M_FORBIDDEN instead of throwing', async () => {
-      searchMgr.searchUserDirectory.mockRejectedValue(new Error('M_FORBIDDEN'))
+      searchMgr.searchUserDirectory.mockRejectedValue(
+        Object.assign(new Error('M_FORBIDDEN'), { errcode: 'M_FORBIDDEN' })
+      )
 
       const results = await matrixSearchService.searchUsers('test')
       expect(results).toEqual([])

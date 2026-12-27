@@ -1,0 +1,451 @@
+{
+  "version": 1,
+  "description": "synapse-rust 交付的 MatrixErrorCode 契约快照（synapse-common/src/error/code.rs，2026-12-27）。前端单一映射表 src/common/errorCodeMaps.ts 必须逐码与之一致；M_CLIENT_PROOF_INVALID 等非后端返回的历史别名不列入契约，仅保留兼容映射。",
+  "errors": [
+    {
+      "errcode": "M_FORBIDDEN",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_UNKNOWN_TOKEN",
+      "httpStatus": 401,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": true,
+      "retryable": false,
+      "i18nKey": "error.matrix.unknown_token"
+    },
+    {
+      "errcode": "M_MISSING_TOKEN",
+      "httpStatus": 401,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": true,
+      "retryable": false,
+      "i18nKey": "error.matrix.missing_token"
+    },
+    {
+      "errcode": "M_BAD_JSON",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_NOT_JSON",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_NOT_FOUND",
+      "httpStatus": 404,
+      "category": "not_found",
+      "kind": "not_found",
+      "retryable": false,
+      "i18nKey": "error.matrix.not_found"
+    },
+    {
+      "errcode": "M_LIMIT_EXCEEDED",
+      "httpStatus": 429,
+      "category": "rate_limit",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.rate_limited"
+    },
+    {
+      "errcode": "M_UNKNOWN",
+      "httpStatus": 500,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.server_unavailable",
+      "note": "按 HTTP 状态消歧：400/409/501 归 validation / not_implemented；500/5xx 归 server retryable；缺 httpStatus 时回落 unknown 并保留 errcode"
+    },
+    {
+      "errcode": "M_UNRECOGNIZED",
+      "httpStatus": 404,
+      "category": "not_found",
+      "kind": "not_found",
+      "retryable": false,
+      "i18nKey": "error.matrix.not_found",
+      "note": "未知端点返回 404，方法不允许时中间件返回 405"
+    },
+    {
+      "errcode": "M_UNAUTHORIZED",
+      "httpStatus": 401,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": true,
+      "retryable": false,
+      "i18nKey": "error.matrix.unknown_token",
+      "note": "语义等同凭证无效/缺失，复用 unknown_token 文案"
+    },
+    {
+      "errcode": "M_USER_DEACTIVATED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.user_deactivated"
+    },
+    {
+      "errcode": "M_USER_IN_USE",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.user_in_use"
+    },
+    {
+      "errcode": "M_INVALID_USERNAME",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.invalid_username"
+    },
+    {
+      "errcode": "M_APPSERVICE_LOGIN_UNSUPPORTED",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request",
+      "note": "MSC4190：AS 注册虚拟用户漏传 inhibit_login，非客户端主流程"
+    },
+    {
+      "errcode": "M_ROOM_IN_USE",
+      "httpStatus": 409,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.room_in_use"
+    },
+    {
+      "errcode": "M_INVALID_ROOM_STATE",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.invalid_room_state"
+    },
+    {
+      "errcode": "M_THREEPID_IN_USE",
+      "httpStatus": 409,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.threepid_in_use"
+    },
+    {
+      "errcode": "M_THREEPID_NOT_FOUND",
+      "httpStatus": 400,
+      "category": "not_found",
+      "kind": "not_found",
+      "retryable": false,
+      "i18nKey": "error.matrix.threepid_not_found"
+    },
+    {
+      "errcode": "M_THREEPID_AUTH_FAILED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_THREEPID_DENIED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_SERVER_NOT_TRUSTED",
+      "httpStatus": 502,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.server_unavailable",
+      "note": "code.rs 规范状态为 502；对调用方呈现为上游不可信"
+    },
+    {
+      "errcode": "M_UNSUPPORTED_ROOM_VERSION",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.unsupported_room_version"
+    },
+    {
+      "errcode": "M_INCOMPATIBLE_ROOM_VERSION",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.incompatible_room_version"
+    },
+    {
+      "errcode": "M_BAD_STATE",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_GUEST_ACCESS_FORBIDDEN",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.guest_forbidden"
+    },
+    {
+      "errcode": "M_CAPTCHA_NEEDED",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_CAPTCHA_INVALID",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_MISSING_PARAM",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_INVALID_PARAM",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_TOO_LARGE",
+      "httpStatus": 413,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_EXCLUSIVE",
+      "httpStatus": 409,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.exclusive"
+    },
+    {
+      "errcode": "M_RESOURCE_LIMIT_EXCEEDED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_CANNOT_LEAVE_SERVER_NOTICE_ROOM",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_REQUEST_TIMEOUT",
+      "httpStatus": 504,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.timeout"
+    },
+    {
+      "errcode": "M_USER_LIMIT_EXCEEDED",
+      "httpStatus": 429,
+      "category": "rate_limit",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.rate_limited",
+      "note": "MSC4335：服务器用户数已达上限，429 带 retry-after 语义"
+    },
+    {
+      "errcode": "M_UNKNOWN_POS",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request",
+      "note": "MSC4186：sliding sync pos 失效，SDK 会清 pos 后重新同步"
+    },
+    {
+      "errcode": "M_BAD_PAGINATION",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_CONTENT_SCAN_FAILED",
+      "httpStatus": 502,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.server_unavailable"
+    },
+    {
+      "errcode": "M_CONTENT_SCAN_DISABLED",
+      "httpStatus": 501,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.server_unavailable"
+    },
+    {
+      "errcode": "M_KEY_TOO_LARGE",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_PROFILE_TOO_LARGE",
+      "httpStatus": 400,
+      "category": "validation",
+      "kind": "validation",
+      "retryable": false,
+      "i18nKey": "error.matrix.bad_request"
+    },
+    {
+      "errcode": "M_UNKNOWN_DEVICE",
+      "httpStatus": 404,
+      "category": "not_found",
+      "kind": "not_found",
+      "retryable": false,
+      "i18nKey": "error.matrix.not_found"
+    },
+    {
+      "errcode": "M_FEDPROXY_DESTINATION_DENIED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_FEDPROXY_PATH_NOT_ALLOWED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.forbidden"
+    },
+    {
+      "errcode": "M_FEDPROXY_CONNECTION_FAILED",
+      "httpStatus": 502,
+      "category": "server",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.server_unavailable"
+    },
+    {
+      "errcode": "M_ADMIN_MFA_REQUIRED",
+      "httpStatus": 403,
+      "category": "auth",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.uia_required",
+      "note": "管理端点要求 MFA 验证码，与权限不足/验证码错误同为 403，靠 errcode 区分"
+    },
+    {
+      "errcode": "M_CLIENT_PROOF_REQUIRED",
+      "httpStatus": 401,
+      "category": "client_proof",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.client_proof_required",
+      "note": "无效 Proof 也归并到本码（synapse-rust 不发出 M_CLIENT_PROOF_INVALID）"
+    },
+    {
+      "errcode": "M_CLIENT_PROOF_REPLAY",
+      "httpStatus": 403,
+      "category": "client_proof",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.client_proof_replay"
+    },
+    {
+      "errcode": "M_CLIENT_FORBIDDEN",
+      "httpStatus": 403,
+      "category": "origin",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.client_forbidden",
+      "note": "Origin / 客户端来源不在允许列表（含 mTLS / app_only 校验失败）"
+    },
+    {
+      "errcode": "M_CLIENT_REVOKED",
+      "httpStatus": 403,
+      "category": "installation",
+      "kind": "auth",
+      "recoverable": true,
+      "retryable": false,
+      "i18nKey": "error.matrix.client_revoked",
+      "note": "设备安装已被管理员吊销"
+    },
+    {
+      "errcode": "M_CLIENT_ATTESTATION_REQUIRED",
+      "httpStatus": 403,
+      "category": "installation",
+      "kind": "auth",
+      "recoverable": false,
+      "retryable": false,
+      "i18nKey": "error.matrix.client_attestation_required"
+    },
+    {
+      "errcode": "M_CLIENT_BINDING_MISMATCH",
+      "httpStatus": 403,
+      "category": "installation",
+      "kind": "auth",
+      "recoverable": true,
+      "retryable": false,
+      "i18nKey": "error.matrix.client_binding_mismatch",
+      "note": "Token 与设备安装/公钥绑定不匹配"
+    }
+  ]
+}

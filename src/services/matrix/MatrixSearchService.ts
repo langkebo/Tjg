@@ -1,4 +1,5 @@
 import { DEFAULT_SEARCH_LIMIT } from '@/common/constants'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
 import type { IContent, MatrixClient, Room } from '@/services/matrix/sdk'
 import type { SearchEventContext } from '@/types/matrix-api'
@@ -384,14 +385,8 @@ class MatrixSearchService {
       logger.info(`[MatrixSearch] 用户搜索完成: "${query}" 找到 ${results.length} 个用户`)
       return results
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (
-        errMsg.includes('M_UNAUTHORIZED') ||
-        errMsg.includes('401') ||
-        errMsg.includes('M_FORBIDDEN') ||
-        errMsg.includes('403')
-      ) {
-        logger.info(`[MatrixSearch] 用户搜索需要认证 (${errMsg.includes('403') ? '403' : '401'})`)
+      if (isMatrixErrcode(err, ['M_UNAUTHORIZED', 'M_FORBIDDEN']) || isHttpStatusError(err, [401, 403])) {
+        logger.info(`[MatrixSearch] 用户搜索需要认证 (${isHttpStatusError(err, 403) ? '403' : '401'})`)
         return []
       }
       logger.error(`[MatrixSearch] 用户搜索失败: ${err}`)

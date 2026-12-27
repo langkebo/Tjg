@@ -308,14 +308,24 @@ describe('MatrixSlidingSyncService', () => {
       expect(loggerSpy.error).not.toHaveBeenCalled()
     })
 
-    it('recognizes expired position error by message only', async () => {
+    it('recognizes expired position error by structured errcode without message hints', async () => {
       const lifecycleCallback = await setupLifecycle()
-      const expiredPositionError = new Error('Invalid or expired position token')
+      const expiredPositionError = Object.assign(new Error('sync failed'), { errcode: 'M_UNKNOWN_POS' })
 
       lifecycleCallback('ERROR', null, expiredPositionError)
 
-      expect(loggerSpy.warn).toHaveBeenCalledWith(expect.stringContaining('Invalid or expired position'))
+      expect(loggerSpy.warn).toHaveBeenCalledWith(expect.stringContaining('expired position'))
       expect(loggerSpy.error).not.toHaveBeenCalled()
+    })
+
+    it('does not treat plain message text as an expired position error', async () => {
+      const lifecycleCallback = await setupLifecycle()
+      const plainError = new Error('Invalid or expired position token')
+
+      lifecycleCallback('ERROR', null, plainError)
+
+      expect(loggerSpy.error).toHaveBeenCalledWith('Lifecycle error: Invalid or expired position token')
+      expect(loggerSpy.warn).not.toHaveBeenCalled()
     })
 
     it('keeps non-recoverable lifecycle errors at error level', async () => {

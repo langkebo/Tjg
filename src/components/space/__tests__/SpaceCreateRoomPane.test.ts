@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h } from 'vue'
 import SpaceCreateRoomPane from '../SpaceCreateRoomPane.vue'
 
 // === Mocks ===
@@ -13,9 +13,6 @@ const { createRoomInSpaceMock, addRoomMock, openMsgSessionMock, showFeedbackMock
     formValidateMock: vi.fn().mockResolvedValue(true)
   })
 )
-
-// createError 必须在 vi.hoisted 外部声明（ref 在 hoisting 阶段不可用）
-const createErrorRef = ref('')
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -30,8 +27,7 @@ vi.mock('@/composables/common/useActionFeedback', () => ({
 vi.mock('@/composables/space/useSpaceRooms', () => ({
   useSpaceRooms: () => ({
     createRoomInSpace: createRoomInSpaceMock,
-    addRoom: addRoomMock,
-    error: createErrorRef
+    addRoom: addRoomMock
   })
 }))
 
@@ -142,7 +138,6 @@ const setFormData = async (wrapper: ReturnType<typeof mountPane>, name: string, 
 describe('SpaceCreateRoomPane', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    createErrorRef.value = ''
     formValidateMock.mockResolvedValue(true)
     createRoomInSpaceMock.mockResolvedValue({ roomId: '!new-room:server', attached: true })
     addRoomMock.mockResolvedValue(true)
@@ -209,10 +204,9 @@ describe('SpaceCreateRoomPane', () => {
     expect(showFeedbackMock).toHaveBeenCalledWith('space.create_room_success', 'success')
   })
 
-  // (f) 同名房间：错误含 M_ROOM_IN_USE → 提示"已存在同名房间"，不 emit created
-  it('shows duplicate-name feedback and does not emit created on M_ROOM_IN_USE', async () => {
-    createRoomInSpaceMock.mockResolvedValue({ roomId: null, attached: false })
-    createErrorRef.value = 'M_ROOM_IN_USE: Room name is already in use'
+  // (f) 同名房间：结构化 duplicateName → 提示"已存在同名房间"，不 emit created
+  it('shows duplicate-name feedback and does not emit created on duplicate name', async () => {
+    createRoomInSpaceMock.mockResolvedValue({ roomId: null, attached: false, duplicateName: true })
     const wrapper = mountPane()
     await setFormData(wrapper, 'My Room')
     await wrapper.find('button.n-button--primary').trigger('click')
@@ -225,7 +219,6 @@ describe('SpaceCreateRoomPane', () => {
   // (g) 其它失败：通用失败 toast
   it('shows generic failure feedback when createRoomInSpace returns null', async () => {
     createRoomInSpaceMock.mockResolvedValue({ roomId: null, attached: false })
-    createErrorRef.value = 'some other error'
     const wrapper = mountPane()
     await setFormData(wrapper, 'My Room')
     await wrapper.find('button.n-button--primary').trigger('click')

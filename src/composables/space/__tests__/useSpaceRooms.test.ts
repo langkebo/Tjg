@@ -136,14 +136,25 @@ describe('useSpaceRooms', () => {
     expect(createRoomMock).not.toHaveBeenCalled()
   })
 
-  it('returns a null room id and exposes the error message when createRoom throws', async () => {
-    createRoomMock.mockRejectedValue(new Error('M_ROOM_IN_USE: already in use'))
+  it('marks duplicateName when createRoom fails with structured M_ROOM_IN_USE', async () => {
+    createRoomMock.mockRejectedValue(
+      Object.assign(new Error('M_ROOM_IN_USE: already in use'), { errcode: 'M_ROOM_IN_USE', httpStatus: 409 })
+    )
     const { createRoomInSpace, error } = useSpaceRooms(() => SPACE_ID)
 
     const result = await createRoomInSpace({ name: 'Dup' })
 
-    expect(result).toEqual({ roomId: null, attached: false })
+    expect(result).toEqual({ roomId: null, attached: false, duplicateName: true })
     expect(error.value).toContain('M_ROOM_IN_USE')
+  })
+
+  it('does not treat plain message text as a duplicate name', async () => {
+    createRoomMock.mockRejectedValue(new Error('M_ROOM_IN_USE: already in use'))
+    const { createRoomInSpace } = useSpaceRooms(() => SPACE_ID)
+
+    const result = await createRoomInSpace({ name: 'Dup' })
+
+    expect(result).toEqual({ roomId: null, attached: false })
   })
 
   it('房间已建但挂载失败时返回中间态：保留 roomId、不写 error、不刷新列表', async () => {

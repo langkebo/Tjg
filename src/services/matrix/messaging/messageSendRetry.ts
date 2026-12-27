@@ -1,3 +1,4 @@
+import { isMatrixErrcode } from '@/common/errors'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('MatrixMessageService')
@@ -8,10 +9,11 @@ const MESSAGE_SEND_RETRY_BACKOFF = 2
 /** 单次发送尝试上限：加密/密钥查询阶段卡死时必须有界返回，避免气泡永久停在发送中 */
 const MESSAGE_SEND_ATTEMPT_TIMEOUT_MS = 15000
 
-const NON_RETRYABLE_ERROR_PATTERNS = ['does not support encryption', 'Event blocked by other events not yet sent']
-
 function isNonRetryableError(error: Error): boolean {
-  return NON_RETRYABLE_ERROR_PATTERNS.some((pattern) => error.message.includes(pattern))
+  // SDK 对不支持的加密场景抛 ApiError(errcode=M_UNSUPPORTED)，重试不会改变结果
+  if (isMatrixErrcode(error, ['M_UNSUPPORTED', 'M_TOO_LARGE', 'M_FORBIDDEN', 'M_UNRECOGNIZED'])) return true
+  // SDK client-send-complete 在「事件被尚未发送完成的其它事件阻塞」时抛 ValidationError（无 errcode）
+  return error.name === 'ValidationError'
 }
 
 function withAttemptTimeout<T>(promise: Promise<T>, operationName: string): Promise<T> {
