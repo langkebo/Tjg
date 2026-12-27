@@ -189,17 +189,13 @@ import { darkTheme, type FormInst, lightTheme } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { resolveDisplayMessage, toAppError } from '@/common/errors'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
-import {
-  DUMMY_STAGE,
-  EMAIL_IDENTITY_STAGE,
-  isRegistrationStageSupported,
-  useAuthFlows
-} from '@/composables/user/useAuthFlows'
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend'
 import { useCountdown } from '@/shared/composables/useCountdown'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
+import { commonEmailDomains, getShow, noSideSpace } from './registerFormHelpers'
+import { useRegisterFlows } from './useRegisterFlows'
 
 const logger = createLogger('Register')
 const {
@@ -266,8 +262,6 @@ const showemailPrefix = ref(false)
 const showPasswordPrefix = ref(false)
 const showConfirmPasswordPrefix = ref(false)
 const { createModalWindow } = useWindow()
-// 常用邮箱后缀
-const commonEmailDomains = ['gmail.com', '163.com', 'qq.com'].map((suffix) => ({ label: suffix, value: suffix }))
 
 /** 验证码倒计时消息ID */
 const EMAIL_TIMER_ID = 'register_window_email_timer'
@@ -345,13 +339,6 @@ const rules = {
   }
 }
 
-const getShow = (value: string) => {
-  if (value.endsWith('@')) {
-    return true
-  }
-  return false
-}
-
 /** 打开服务协议窗口 */
 const openServiceAgreement = async () => {
   await createModalWindow(t('login.term.checkout.text2'), 'modal-serviceAgreement', 600, 600, 'login')
@@ -361,9 +348,6 @@ const openServiceAgreement = async () => {
 const openPrivacyAgreement = async () => {
   await createModalWindow(t('login.term.checkout.text4'), 'modal-privacyAgreement', 600, 600, 'login')
 }
-
-/** 不允许输入空格 */
-const noSideSpace = (value: string) => !value.startsWith(' ') && !value.endsWith(' ')
 
 /** 密码验证函数（对齐服务端：最少 8 位） */
 const validateMinLength = validatePasswordMinLength
@@ -385,12 +369,7 @@ const canSendCode = computed(() => {
   )
 })
 
-// 按服务端 /register 声明的 flows 渲染注册方式：未声明的阶段隐藏，flows 缺失/失败时保持既有行为
-const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
-const emailVerificationEnabled = computed(() =>
-  isRegistrationStageSupported(registrationFlows.value, EMAIL_IDENTITY_STAGE)
-)
-const directRegistrationEnabled = computed(() => isRegistrationStageSupported(registrationFlows.value, DUMMY_STAGE))
+const { emailVerificationEnabled, directRegistrationEnabled } = useRegisterFlows()
 
 /** 检查是否可以跳过邮箱直接注册 */
 const canSkipEmail = computed(() => {
@@ -589,7 +568,6 @@ onMounted(async () => {
   if (hasTauriRuntime()) {
     await getCurrentWebviewWindow().show()
   }
-  void reloadAuthFlows('registration')
 })
 </script>
 
