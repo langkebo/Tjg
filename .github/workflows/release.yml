@@ -101,7 +101,9 @@ jobs:
           echo "Release preflight: all required secrets are present"
 
       - name: Set up environment variables
-        run: echo "${{ secrets.ENV_LOCAL_CONTENT }}" > .env.local
+        env:
+          ENV_LOCAL_CONTENT: ${{ secrets.ENV_LOCAL_CONTENT }}
+        run: printf '%s' "$ENV_LOCAL_CONTENT" > .env.local
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -402,7 +404,9 @@ jobs:
 
       # 添加环境变量配置
       - name: Set up environment variables
-        run: echo "${{ secrets.ENV_LOCAL_CONTENT }}" > .env.local
+        env:
+          ENV_LOCAL_CONTENT: ${{ secrets.ENV_LOCAL_CONTENT }}
+        run: printf '%s' "$ENV_LOCAL_CONTENT" > .env.local
 
       # 首先安装 pnpm
       - name: Install pnpm
@@ -582,7 +586,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send a request to UpgradeLink
-        uses: toolsetlink/upgradelink-action@e2b6201581a6874f83551ee275588030b9e34d2f # main (v5 tag unavailable on GitHub)
+        # TODO: 上游 v5 tag 已删除（当前仅 main/3.0.2，输入为 protocol/endpoint/access_key/...）。
+        # 固定到 v5 线最后一个输入匹配的提交（action.yml 为 source-url/access-key/tauri-key/github-token，
+        # 同期 README 仍推荐 @v5）；待维护者确认 UpgradeLink 官方 v5 SHA 或迁移到 3.0.2 输入。
+        uses: toolsetlink/upgradelink-action@244d43af684bfd3384d2e96578c85e50345cd118
         with:
           source-url: 'https://gitee.com/llangkebo/hula//releases/download/${{ github.ref_name }}/latest.json'
           access-key: ${{ secrets.UPGRADE_LINK_ACCESS_KEY }} # ACCESS_KEY  密钥key

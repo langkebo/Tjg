@@ -22,7 +22,15 @@ const PASSWORD_LITERAL =
 
 const JWK_PRIVATE_FIELD = /"d"\s*:\s*"[A-Za-z0-9_-]{20,}"/g
 const JWK_METADATA = /"kty"\s*:/
-const JWK_COORDINATE = /"(?:crv|x|y)"\s*:/
+// EC/OKP public coordinates (`crv`/`x`/`y`) or RSA parameters (`n`/`p`/`q`) must
+// accompany `d`, otherwise an unrelated `"d"` field would false-positive.
+const JWK_PUBLIC_PARAMETER = /"(?:crv|x|y|n|p|q)"\s*:/
+
+/**
+ * Broad PEM private key header, including EC. Shared with the repository guard;
+ * the build scanner splits EC into its own rule id for more specific reporting.
+ */
+export const PEM_PRIVATE_KEY_HEADER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/
 
 // Constructed from pieces so this scanner's own source never contains a literal
 // PEM header that the repository secret guard would flag.
@@ -89,7 +97,7 @@ export function findJwkPrivateKeyLine(text) {
     const start = Math.max(0, match.index - 500)
     const end = Math.min(text.length, match.index + match[0].length + 500)
     const context = text.slice(start, end)
-    if (JWK_METADATA.test(context) && JWK_COORDINATE.test(context)) return lineAt(text, match.index)
+    if (JWK_METADATA.test(context) && JWK_PUBLIC_PARAMETER.test(context)) return lineAt(text, match.index)
   }
   return 0
 }

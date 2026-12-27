@@ -79,6 +79,26 @@ describe('buildSecretScan', () => {
     expect(result.findings.map((f) => f.line)).toEqual([1, 2])
   })
 
+  it('flags RSA private JWK fields and ignores public RSA JWKs', () => {
+    const privateJwk = JSON.stringify({
+      kty: 'RSA',
+      n: 'n'.repeat(342),
+      e: 'AQAB',
+      d: 'd'.repeat(342),
+      p: 'p'.repeat(171),
+      q: 'q'.repeat(171)
+    })
+    const publicJwk = JSON.stringify({ kty: 'RSA', n: 'n'.repeat(342), e: 'AQAB' })
+    const dir = createDist({
+      'assets/app.js': [`const priv = ${privateJwk}`, `const pub = ${publicJwk}`].join('\n')
+    })
+
+    const result = scanBuildOutput(dir)
+
+    expect(result.findings.map((f) => f.rule)).toEqual(['jwk-private-key'])
+    expect(result.findings.map((f) => f.line)).toEqual([1])
+  })
+
   it('ignores benign password labels, route paths and identifiers', () => {
     const dir = createDist({
       'assets/app.js': [

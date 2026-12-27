@@ -51,6 +51,15 @@ const PRIVATE_JWK = JSON.stringify({
   y: 'y'.repeat(43),
   d: 'd'.repeat(43)
 })
+const PRIVATE_RSA_JWK = JSON.stringify({
+  kty: 'RSA',
+  n: 'n'.repeat(342),
+  e: 'AQAB',
+  d: 'd'.repeat(342),
+  p: 'p'.repeat(171),
+  q: 'q'.repeat(171)
+})
+const PUBLIC_RSA_JWK = JSON.stringify({ kty: 'RSA', n: 'n'.repeat(342), e: 'AQAB' })
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
@@ -81,6 +90,15 @@ describe('check-repo-secrets 命中判据', () => {
       'fixtures/keys.json:jwk-private-key',
       'src/clientProof.ts:jwk-private-key'
     ])
+  })
+
+  it('RSA JWK 私钥字段命中、公钥不命中', () => {
+    const result = scanFixtures({
+      'fixtures/rsa-private.json': PRIVATE_RSA_JWK,
+      'fixtures/rsa-public.json': PUBLIC_RSA_JWK
+    })
+
+    expect(result.violations.map((v) => `${v.file}:${v.rule}`)).toEqual(['fixtures/rsa-private.json:jwk-private-key'])
   })
 
   it('证书/keystore 扩展与 keystore.properties 命中即失败', () => {
@@ -195,6 +213,27 @@ describe('check-repo-secrets CLI', () => {
 
     expect(proc.status).toBe(0)
     expect(`${proc.stdout}${proc.stderr}`).toContain('repo-secret-scan: ok')
+  })
+})
+
+describe('check-repo-secrets fail-closed', () => {
+  it('git 跟踪但工作区不可读的文件计入 unreadable', () => {
+    const { root, trackedFiles } = createFixtureRepo({ 'src/ok.ts': 'export const ok = true\n' })
+    const result = scanRepoTrackedFiles({ root, trackedFiles: [...trackedFiles, 'src/missing.ts'] })
+
+    expect(result.unreadable).toEqual(['src/missing.ts'])
+  })
+
+  it('跟踪文件工作区不可读时退出 2', () => {
+    const { root } = createFixtureRepo({ 'src/index.ts': 'export const ok = true\n' })
+    initGitFixture(root)
+    fs.rmSync(path.join(root, 'src/index.ts'))
+
+    const proc = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' })
+    const output = `${proc.stdout}${proc.stderr}`
+
+    expect(proc.status).toBe(2)
+    expect(output).toContain('src/index.ts')
   })
 })
 

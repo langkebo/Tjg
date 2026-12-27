@@ -7,9 +7,12 @@
  * - keystore.properties
  * - dotenv files other than *.example (.env.example / .env.macos-signing.example stay tracked)
  *
- * Content rules (binary files are skipped):
- * - PEM private key headers
- * - private JWK fields (quoted `d` value next to JWK metadata)
+ * Content rules (binary files and gitlinks are skipped):
+ * - PEM private key headers (shared `PEM_PRIVATE_KEY_HEADER` from buildSecretScan)
+ * - private JWK fields (quoted `d` value next to JWK metadata; EC/OKP/RSA)
+ *
+ * Tracked files that exist in the index but cannot be read from the working
+ * tree are reported and fail the scan (fail-closed) instead of being skipped.
  *
  * Only file paths and rule ids are printed; matched content is never echoed.
  *
@@ -19,14 +22,15 @@
  * Exit codes:
  *   0 no findings
  *   1 forbidden secret-like tracked file(s) found
- *   2 environment error (git ls-files failed or no tracked files)
+ *   2 environment error (git ls-files failed, no tracked files, or unreadable
+ *     tracked file)
  */
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findJwkPrivateKeyLine } from '../build/buildSecretScan.mjs'
+import { findJwkPrivateKeyLine, PEM_PRIVATE_KEY_HEADER } from '../build/buildSecretScan.mjs'
 
 const SCRIPT_REPO_ROOT = (() => {
   try {
@@ -36,13 +40,12 @@ const SCRIPT_REPO_ROOT = (() => {
   }
 })()
 
-const PRIVATE_KEY_HEADER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/
 const CERT_OR_KEYSTORE_EXT = /\.(?:p8|p12|pfx|jks|keystore|mobileprovision)$/i
 const DOTENV_FILE = /^\.env(?:\..*)?$/
 const DOTENV_EXAMPLE = /\.example$/i
 
 export const RULES = {
-  'private-key-header': { kind: 'content', matches: (text) => PRIVATE_KEY_HEADER.test(text) },
+  'private-key-header': { kind: 'content', matches: (text) => PEM_PRIVATE_KEY_HEADER.test(text) },
   'jwk-private-key': { kind: 'content', matches: (text) => findJwkPrivateKeyLine(text) > 0 },
   'certificate-or-keystore-file': {
     kind: 'path',
@@ -74,15 +77,29 @@ function looksBinary(buffer) {
   return false
 }
 
-function readTextFile(root, rel) {
+/**
+ * @param {string} root
+ * @param {string} rel
+ * @returns {{ kind: 'text', text: string } | { kind: 'skip' } | { kind: 'unreadable' }}
+ */
+function readTrackedFile(root, rel) {
+  const full = path.join(root, rel)
+  let stat
+  try {
+    stat = fs.statSync(full)
+  } catch {
+    return { kind: 'unreadable' }
+  }
+  // Gitlinks (submodules) appear in `git ls-files` as directory paths.
+  if (stat.isDirectory()) return { kind: 'skip' }
   let buffer
   try {
-    buffer = fs.readFileSync(path.join(root, rel))
+    buffer = fs.readFileSync(full)
   } catch {
-    return null
+    return { kind: 'unreadable' }
   }
-  if (looksBinary(buffer)) return null
-  return buffer.toString('utf8')
+  if (looksBinary(buffer)) return { kind: 'skip' }
+  return { kind: 'text', text: buffer.toString('utf8') }
 }
 
 function allowlistKey(file, rule) {
@@ -95,11 +112,13 @@ function allowlistKey(file, rule) {
  *   findings: Array<{ file: string, rule: string }>,
  *   violations: Array<{ file: string, rule: string }>,
  *   staleAllowlist: Array<{ file: string, rule: string, reason: string }>,
+ *   unreadable: string[],
  *   scannedFiles: number
  * }}
  */
 export function scanRepoTrackedFiles({ root, trackedFiles }) {
   const findings = []
+  const unreadable = []
   const fileList = trackedFiles ?? []
 
   for (const rawRel of fileList) {
@@ -113,11 +132,15 @@ export function scanRepoTrackedFiles({ root, trackedFiles }) {
     }
     if (pathRuleHit) continue
 
-    const text = readTextFile(root, rel)
-    if (text === null) continue
+    const read = readTrackedFile(root, rel)
+    if (read.kind === 'unreadable') {
+      unreadable.push(rel)
+      continue
+    }
+    if (read.kind === 'skip') continue
     for (const [id, rule] of Object.entries(RULES)) {
       if (rule.kind !== 'content') continue
-      if (rule.matches(text)) findings.push({ file: rel, rule: id })
+      if (rule.matches(read.text)) findings.push({ file: rel, rule: id })
     }
   }
 
@@ -130,9 +153,10 @@ export function scanRepoTrackedFiles({ root, trackedFiles }) {
   }
 
   violations.sort((a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule))
+  unreadable.sort()
   const staleAllowlist = ALLOWLIST.filter((entry) => !matchedAllowlist.has(allowlistKey(entry.file, entry.rule)))
 
-  return { findings, violations, staleAllowlist, scannedFiles: fileList.length }
+  return { findings, violations, staleAllowlist, unreadable, scannedFiles: fileList.length }
 }
 
 /**
@@ -189,6 +213,13 @@ function main() {
     }
   }
 
+  if (result.unreadable.length > 0) {
+    process.stderr.write(`repo-secret-scan: ${result.unreadable.length} tracked file(s) unreadable:\n`)
+    for (const file of result.unreadable) {
+      process.stderr.write(`  ${file}\n`)
+    }
+  }
+
   if (result.violations.length > 0) {
     process.stderr.write(`repo-secret-scan: ${result.violations.length} forbidden tracked file(s) found:\n`)
     for (const violation of result.violations) {
@@ -196,6 +227,11 @@ function main() {
     }
     process.stderr.write('Remove the file from git tracking and rotate the credential if it is real.\n')
     process.exit(1)
+  }
+
+  if (result.unreadable.length > 0) {
+    process.stderr.write('Restore the tracked file(s) or run from a full checkout so content rules can run.\n')
+    process.exit(2)
   }
 
   process.stdout.write(`repo-secret-scan: ok (${result.scannedFiles} tracked files scanned)\n`)
