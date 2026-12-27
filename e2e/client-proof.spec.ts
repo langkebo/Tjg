@@ -58,6 +58,31 @@ const lowerHeaders = (headers: Record<string, string>): Record<string, string> =
 
 const decodeBase64Url = (value: string): string => Buffer.from(value, 'base64url').toString('utf8')
 
+interface ExpectedIdentity {
+  installId: string
+  keyId: string
+  canonicalPublicJwk: string
+  publicKeyJwk: Record<string, unknown>
+}
+
+const defaultIdentity: ExpectedIdentity = {
+  installId: INSTALL_ID,
+  keyId: fixture.test_key.key_id,
+  canonicalPublicJwk: fixture.test_key.canonical_public_jwk,
+  publicKeyJwk: fixture.test_key.public_key_jwk
+}
+
+const toExpectedIdentity = (raw: {
+  installId: string
+  keyId: string
+  canonicalPublicJwk: string
+}): ExpectedIdentity => ({
+  installId: raw.installId,
+  keyId: raw.keyId,
+  canonicalPublicJwk: raw.canonicalPublicJwk,
+  publicKeyJwk: JSON.parse(raw.canonicalPublicJwk) as Record<string, unknown>
+})
+
 interface ExpectedProof {
   method: string
   path: string
@@ -65,17 +90,22 @@ interface ExpectedProof {
   expectPublicKey: boolean
   /** 期望携带的 `X-Tjg-Attestation` 原文（按 trim 后比较）；缺省表示不应携带。 */
   attestation?: string | null
+  /** 重置设备身份后使用新的 install/key 身份验签；缺省使用共享 fixture 身份。 */
+  identity?: ExpectedIdentity
+  /** 期望 `X-Tjg-Key-Backing` 取值；缺省表示不应携带。 */
+  expectKeyBacking?: string | null
 }
 
-/** 在 Node 侧按契约文档重算签名原文并用 fixture 公钥验签。 */
+/** 在 Node 侧按契约文档重算签名原文并用对应公钥验签。 */
 const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: ExpectedProof): void => {
+  const identity = expected.identity ?? defaultIdentity
   const headers = lowerHeaders(rawHeaders)
   expect(headers['x-tjg-proof-version']).toBe('1')
-  expect(headers['x-tjg-install-id']).toBe(INSTALL_ID)
-  expect(headers['x-tjg-key-id']).toBe(fixture.test_key.key_id)
+  expect(headers['x-tjg-install-id']).toBe(identity.installId)
+  expect(headers['x-tjg-key-id']).toBe(identity.keyId)
   expect(headers['x-tjg-token-hash']).toBe(expected.tokenHash)
   if (expected.expectPublicKey) {
-    expect(headers['x-tjg-public-key']).toBe(fixture.test_key.canonical_public_jwk)
+    expect(headers['x-tjg-public-key']).toBe(identity.canonicalPublicJwk)
   } else {
     expect(headers['x-tjg-public-key']).toBeUndefined()
   }
@@ -85,6 +115,11 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
   } else {
     expect(headers['x-tjg-attestation']).toBeUndefined()
   }
+  if (expected.expectKeyBacking) {
+    expect(headers['x-tjg-key-backing']).toBe(expected.expectKeyBacking)
+  } else {
+    expect(headers['x-tjg-key-backing']).toBeUndefined()
+  }
 
   const proof = headers['x-tjg-proof']
   expect(proof).toMatch(/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
@@ -92,8 +127,8 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
   expect(version).toBe('v1')
   const payload = JSON.parse(decodeBase64Url(payloadB64)) as Record<string, unknown>
   expect(payload).toMatchObject({
-    install_id: INSTALL_ID,
-    key_id: fixture.test_key.key_id,
+    install_id: identity.installId,
+    key_id: identity.keyId,
     method: expected.method.toUpperCase(),
     path: expected.path,
     token_hash: expected.tokenHash,
@@ -103,8 +138,8 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
 
   const signingLines = [
     'v1',
-    INSTALL_ID,
-    fixture.test_key.key_id,
+    identity.installId,
+    identity.keyId,
     headers['x-tjg-timestamp'],
     headers['x-tjg-nonce'],
     expected.method.toUpperCase(),
@@ -116,14 +151,14 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
     signingLines.push(sha256Hex(expectedAttestation))
   }
   const signingInput = signingLines.join('\n')
-  const publicKey = createPublicKey({ key: fixture.test_key.public_key_jwk, format: 'jwk' })
+  const publicKey = createPublicKey({ key: identity.publicKeyJwk, format: 'jwk' })
   const verified = verify(
     'sha256',
     Buffer.from(signingInput, 'utf8'),
     { key: publicKey, dsaEncoding: 'ieee-p1363' },
     Buffer.from(signatureB64, 'base64url')
   )
-  expect(verified, 'signature must verify with shared contract fixture key').toBe(true)
+  expect(verified, 'signature must verify with expected identity public key').toBe(true)
 }
 
 /**
@@ -144,13 +179,28 @@ const installProofRuntime = async (page: Page): Promise<void> => {
           .map((byte) => byte.toString(16).padStart(2, '0'))
           .join('')
       }
+      interface ProofIdentity {
+        installId: string
+        keyId: string
+        canonicalPublicJwk: string
+        privateJwk: Record<string, unknown>
+      }
+      interface ProofResponseSpec {
+        status: number
+        body: unknown
+        headers?: Array<[string, string]>
+      }
       interface ProofState {
         captured: Array<{ method: string; url: string; headers: Array<[string, string]> }>
-        responses: Array<{ status: number; body: unknown }>
-        byResponseRid: Map<number, { response: { status: number; body: unknown }; bodyEmitted: boolean }>
+        responses: ProofResponseSpec[]
+        byResponseRid: Map<number, { response: ProofResponseSpec; bodyEmitted: boolean }>
         nextRid: number
         failSign: boolean
         attestation: string | null
+        backing: 'hardware' | 'software' | 'unknown'
+        degraded: boolean
+        identity: ProofIdentity
+        resetCount: number
       }
       const state: ProofState = {
         captured: [],
@@ -158,9 +208,28 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         byResponseRid: new Map(),
         nextRid: 1,
         failSign: false,
-        attestation: null
+        attestation: null,
+        backing: 'hardware',
+        degraded: false,
+        identity: {
+          installId,
+          keyId,
+          canonicalPublicJwk,
+          privateJwk: privateJwk as Record<string, unknown>
+        },
+        resetCount: 0
       }
       ;(window as unknown as { __e2eProof: ProofState }).__e2eProof = state
+
+      const identityView = () => ({
+        installId: state.identity.installId,
+        keyId: state.identity.keyId,
+        publicKey: state.identity.canonicalPublicJwk,
+        algorithm: 'ES256',
+        proofVersion: '1',
+        backing: state.backing,
+        degraded: state.degraded
+      })
 
       const internals = ((
         window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }
@@ -178,32 +247,61 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         if (cmd === 'plugin:event|listen') return (args as { handler?: number } | undefined)?.handler ?? 0
         if (cmd.startsWith('plugin:event|')) return null
         if (cmd === 'get_client_device_identity') {
-          return { installId, keyId, publicKey: canonicalPublicJwk, algorithm: 'ES256', proofVersion: '1' }
+          return identityView()
+        }
+        if (cmd === 'reset_client_device_identity') {
+          const keyPair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify'
+          ])) as CryptoKeyPair
+          const exported = (await crypto.subtle.exportKey('jwk', keyPair.privateKey)) as Record<string, unknown>
+          const canonical = `{"crv":"P-256","kty":"EC","x":"${String(exported.x)}","y":"${String(exported.y)}"}`
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical))
+          const nextKeyId = toBase64Url(new Uint8Array(digest).slice(0, 16))
+          state.resetCount += 1
+          state.identity = {
+            installId: `${installId}-reset-${state.resetCount}`,
+            keyId: nextKeyId,
+            canonicalPublicJwk: canonical,
+            privateJwk: exported
+          }
+          return identityView()
         }
         if (cmd === 'sign_client_proof') {
           if (state.failSign) throw new Error('device key store unavailable')
-          const input = args as { method: string; path: string; token: string | null; includePublicKey: boolean }
-          const timestamp = Date.now()
+          const input = args as {
+            method: string
+            path: string
+            token: string | null
+            includePublicKey: boolean
+            timestampMs?: number
+          }
+          const timestamp = typeof input.timestampMs === 'number' ? input.timestampMs : Date.now()
           const nonceBytes = crypto.getRandomValues(new Uint8Array(16))
           const nonce = toBase64Url(nonceBytes)
           const method = input.method.toUpperCase()
           const tokenHash = input.token && input.token.length > 0 ? await sha256Hex(input.token) : 'anonymous'
           const attestation = state.attestation?.trim() || null
-          let signingInput = `v1\n${installId}\n${keyId}\n${timestamp}\n${nonce}\n${method}\n${input.path}\n${tokenHash}`
+          const current = state.identity
+          let signingInput = `v1\n${current.installId}\n${current.keyId}\n${timestamp}\n${nonce}\n${method}\n${input.path}\n${tokenHash}`
           if (attestation) {
             signingInput += `\n${await sha256Hex(attestation)}`
           }
-          const key = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
-            'sign'
-          ])
+          const key = await crypto.subtle.importKey(
+            'jwk',
+            current.privateJwk,
+            { name: 'ECDSA', namedCurve: 'P-256' },
+            false,
+            ['sign']
+          )
           const signature = await crypto.subtle.sign(
             { name: 'ECDSA', hash: 'SHA-256' },
             key,
             new TextEncoder().encode(signingInput)
           )
           const payload = JSON.stringify({
-            install_id: installId,
-            key_id: keyId,
+            install_id: current.installId,
+            key_id: current.keyId,
             ts: timestamp,
             nonce,
             method,
@@ -213,13 +311,13 @@ const installProofRuntime = async (page: Page): Promise<void> => {
           const proof = `v1.${toBase64Url(new TextEncoder().encode(payload))}.${toBase64Url(new Uint8Array(signature))}`
           return {
             proofVersion: '1',
-            installId,
-            keyId,
+            installId: current.installId,
+            keyId: current.keyId,
             timestamp: String(timestamp),
             nonce,
             tokenHash,
             proof,
-            publicKey: input.includePublicKey ? canonicalPublicJwk : null,
+            publicKey: input.includePublicKey ? current.canonicalPublicJwk : null,
             attestation
           }
         }
@@ -241,7 +339,7 @@ const installProofRuntime = async (page: Page): Promise<void> => {
             status: entry?.response.status ?? 200,
             statusText: '',
             url: state.captured[state.captured.length - 1]?.url ?? '',
-            headers: [['content-type', 'application/json']],
+            headers: entry?.response.headers ?? [['content-type', 'application/json']],
             rid
           }
         }
@@ -534,5 +632,309 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
       }
     })
     expect(outcome).toMatchObject({ threw: true, name: 'ClientProofError', reason: 'sign_failed' })
+  })
+
+  test('访客探测按匿名语义签名，账号停用按已认证语义签名', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const accessToken = 'access-token-deactivate'
+    const result = await page.evaluate(async (accessToken) => {
+      const mod = (await import('/src/services/matrix/network/clientAuthProof.ts')) as {
+        applyClientProofHeaders: (url: string, init?: RequestInit) => Promise<RequestInit | undefined>
+      }
+      const guest = await mod.applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/account/guest', {
+        method: 'GET'
+      })
+      const deactivate = await mod.applyClientProofHeaders(
+        'http://localhost:8008/_matrix/client/v3/account/deactivate',
+        { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: '{}' }
+      )
+      return {
+        guest: guest?.headers as Record<string, string>,
+        deactivate: deactivate?.headers as Record<string, string>
+      }
+    }, accessToken)
+    assertValidProofHeaders(result.guest, {
+      method: 'GET',
+      path: '/_matrix/client/v3/account/guest',
+      tokenHash: 'anonymous',
+      expectPublicKey: true
+    })
+    assertValidProofHeaders(result.deactivate, {
+      method: 'POST',
+      path: '/_matrix/client/v3/account/deactivate',
+      tokenHash: sha256Hex(accessToken),
+      expectPublicKey: false
+    })
+  })
+
+  test('设备密钥软件回退时持久化 backing/degraded 并在登录请求上报 X-Tjg-Key-Backing', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const result = await page.evaluate(async () => {
+      const state = (
+        window as unknown as {
+          __e2eProof: { backing: string; degraded: boolean }
+        }
+      ).__e2eProof
+      state.backing = 'software'
+      state.degraded = true
+      localStorage.removeItem('tjg.client-proof.device-identity-health:v1')
+      const mod = (await import('/src/services/matrix/network/clientAuthProof.ts')) as {
+        reportClientDeviceIdentityHealth: () => Promise<{ backing?: string; degraded?: boolean } | null>
+        applyClientProofHeaders: (url: string, init?: RequestInit) => Promise<RequestInit | undefined>
+      }
+      const identity = await mod.reportClientDeviceIdentityHealth()
+      const persisted = localStorage.getItem('tjg.client-proof.device-identity-health:v1')
+      const login = await mod.applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/login', {
+        method: 'POST',
+        body: '{}'
+      })
+      return { identity, persisted, headers: login?.headers as Record<string, string> }
+    })
+    expect(result.identity).toMatchObject({ backing: 'software', degraded: true })
+    expect(JSON.parse(result.persisted ?? '{}')).toMatchObject({ backing: 'software', degraded: true })
+    assertValidProofHeaders(result.headers, {
+      method: 'POST',
+      path: '/_matrix/client/v3/login',
+      tokenHash: 'anonymous',
+      expectPublicKey: true,
+      expectKeyBacking: 'software'
+    })
+  })
+
+  test('设备吊销后登出、重置设备身份并重新绑定新公钥', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const result = await page.evaluate(async () => {
+      const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
+        getRuntimeAwareFetch: () => typeof globalThis.fetch
+      }
+      const { __resetSessionInvalidNotifierForTests } = (await import(
+        '/src/services/matrix/network/sessionInvalidNotifier.ts'
+      )) as { __resetSessionInvalidNotifierForTests: () => void }
+      const { useMitt } = (await import('/src/composables/common/useMitt.ts')) as {
+        useMitt: {
+          on: (event: string, handler: (payload: unknown) => void, options?: { global?: boolean }) => () => void
+        }
+      }
+      const mod = (await import('/src/services/matrix/network/clientAuthProof.ts')) as {
+        applyClientProofHeaders: (url: string, init?: RequestInit) => Promise<RequestInit | undefined>
+        resetClientDeviceIdentity: () => Promise<{ installId: string; keyId: string; publicKey: string }>
+      }
+      const state = (
+        window as unknown as {
+          __e2eProof: {
+            responses: Array<{ status: number; body: unknown }>
+            identity: { installId: string; keyId: string; canonicalPublicJwk: string }
+          }
+        }
+      ).__e2eProof
+      const events: unknown[] = []
+      const off = useMitt.on('sessionAuthInvalid', (payload) => events.push(payload), { global: true })
+      __resetSessionInvalidNotifierForTests()
+      state.responses.push({ status: 403, body: { errcode: 'M_CLIENT_REVOKED', error: 'revoked' } })
+      const runtimeFetch = getRuntimeAwareFetch()
+      const revoked = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer access-token-revoked-e2e' }
+      })
+      const previousIdentity = { ...state.identity }
+      await mod.resetClientDeviceIdentity()
+      const rebound = await mod.applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/login', {
+        method: 'POST',
+        body: '{}'
+      })
+      off()
+      return {
+        revokedStatus: revoked.status,
+        events,
+        previousInstallId: previousIdentity.installId,
+        previousKeyId: previousIdentity.keyId,
+        nextIdentity: {
+          installId: state.identity.installId,
+          keyId: state.identity.keyId,
+          canonicalPublicJwk: state.identity.canonicalPublicJwk
+        },
+        rebound: rebound?.headers as Record<string, string>
+      }
+    })
+    expect(result.revokedStatus).toBe(403)
+    expect(result.events).toEqual([{ accessToken: 'access-token-revoked-e2e', reason: 'M_CLIENT_REVOKED' }])
+    expect(result.nextIdentity.installId).not.toBe(result.previousInstallId)
+    expect(result.nextIdentity.keyId).not.toBe(result.previousKeyId)
+    assertValidProofHeaders(result.rebound, {
+      method: 'POST',
+      path: '/_matrix/client/v3/login',
+      tokenHash: 'anonymous',
+      expectPublicKey: true,
+      expectKeyBacking: 'hardware',
+      identity: toExpectedIdentity(result.nextIdentity)
+    })
+  })
+
+  test('媒体认证拉取携带 Proof 头且 URL 不包含 access_token', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const accessToken = 'access-token-media'
+    const mediaPath = '/_matrix/client/v1/media/download/localhost/media-1'
+    const result = await page.evaluate(
+      async ({ accessToken, mediaPath }) => {
+        const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
+          getRuntimeAwareFetch: () => typeof globalThis.fetch
+        }
+        const state = (
+          window as unknown as {
+            __e2eProof: { responses: unknown[]; captured: CapturedRequest[] }
+          }
+        ).__e2eProof
+        state.responses.push({
+          status: 200,
+          body: { ok: true },
+          headers: [['content-type', 'image/png']]
+        })
+        const response = await getRuntimeAwareFetch()(`http://localhost:8008${mediaPath}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` }
+        })
+        return { status: response.status, captured: state.captured }
+      },
+      { accessToken, mediaPath }
+    )
+    expect(result.status).toBe(200)
+    expect(result.captured).toHaveLength(1)
+    expect(result.captured[0]?.url).not.toContain('access_token')
+    const headers = lowerHeaders(
+      Object.fromEntries((result.captured[0]?.headers ?? []).map(([name, value]) => [name, value]))
+    )
+    assertValidProofHeaders(headers, {
+      method: 'GET',
+      path: mediaPath,
+      tokenHash: sha256Hex(accessToken),
+      expectPublicKey: false
+    })
+  })
+
+  test('不可重放流式请求在 Proof 校验失败时立即阻断而不重放', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const outcome = await page.evaluate(async () => {
+      const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
+        getRuntimeAwareFetch: () => typeof globalThis.fetch
+      }
+      const state = (
+        window as unknown as {
+          __e2eProof: { responses: unknown[]; captured: unknown[] }
+        }
+      ).__e2eProof
+      state.responses.push({ status: 401, body: { errcode: 'M_CLIENT_PROOF_REQUIRED', error: 'replay needed' } })
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2, 3, 4]))
+          controller.close()
+        }
+      })
+      const request = new Request('http://localhost:8008/_matrix/client/v3/send/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', Authorization: 'Bearer access-token-stream' },
+        body: stream,
+        duplex: 'half'
+      } as RequestInit & { duplex: 'half' })
+      try {
+        const response = await getRuntimeAwareFetch()(request)
+        return { threw: false, status: response.status, captured: state.captured.length, code: null as string | null }
+      } catch (error) {
+        const typed = error as { code?: string }
+        return { threw: true, status: null, captured: state.captured.length, code: typed.code ?? null }
+      }
+    })
+    expect(outcome).toMatchObject({ threw: true, captured: 1, code: 'M_CLIENT_PROOF_REQUIRED' })
+  })
+
+  test('时钟偏移场景：按 X-Tjg-Server-Time 校准后重试使用校准时间戳', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const serverNow = Date.now() + 2 * 60 * 60 * 1000
+    const result = await page.evaluate(async (serverNow) => {
+      const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
+        getRuntimeAwareFetch: () => typeof globalThis.fetch
+      }
+      const state = (
+        window as unknown as {
+          __e2eProof: { responses: unknown[]; captured: CapturedRequest[] }
+        }
+      ).__e2eProof
+      state.responses.push(
+        {
+          status: 401,
+          body: { errcode: 'M_CLIENT_PROOF_REQUIRED', error: 'expired' },
+          headers: [
+            ['content-type', 'application/json'],
+            ['x-tjg-server-time', String(serverNow)]
+          ]
+        },
+        { status: 200, body: { ok: true } }
+      )
+      const response = await getRuntimeAwareFetch()('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer access-token-clock' }
+      })
+      return { status: response.status, captured: state.captured }
+    }, serverNow)
+    expect(result.status).toBe(200)
+    expect(result.captured).toHaveLength(2)
+    const firstHeaders = lowerHeaders(
+      Object.fromEntries((result.captured[0]?.headers ?? []).map(([name, value]) => [name, value]))
+    )
+    const secondHeaders = lowerHeaders(
+      Object.fromEntries((result.captured[1]?.headers ?? []).map(([name, value]) => [name, value]))
+    )
+    assertValidProofHeaders(firstHeaders, {
+      method: 'GET',
+      path: '/_matrix/client/v3/sync',
+      tokenHash: sha256Hex('access-token-clock'),
+      expectPublicKey: false
+    })
+    assertValidProofHeaders(secondHeaders, {
+      method: 'GET',
+      path: '/_matrix/client/v3/sync',
+      tokenHash: sha256Hex('access-token-clock'),
+      expectPublicKey: false
+    })
+    expect(Math.abs(Number(secondHeaders['x-tjg-timestamp']) - serverNow)).toBeLessThan(5000)
+  })
+
+  test('应用证明服务不可用（503）时按退避重试且不广播升级提示', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const result = await page.evaluate(async () => {
+      const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
+        getRuntimeAwareFetch: () => typeof globalThis.fetch
+      }
+      const { useMitt } = (await import('/src/composables/common/useMitt.ts')) as {
+        useMitt: {
+          on: (event: string, handler: (payload: unknown) => void, options?: { global?: boolean }) => () => void
+        }
+      }
+      const rejectedEvents: unknown[] = []
+      const off = useMitt.on('clientProofRejected', (payload) => rejectedEvents.push(payload), { global: true })
+      const state = (
+        window as unknown as {
+          __e2eProof: { responses: unknown[]; captured: CapturedRequest[] }
+        }
+      ).__e2eProof
+      state.responses.push(
+        { status: 503, body: { errcode: 'M_CLIENT_ATTESTATION_UNAVAILABLE', error: 'unavailable' } },
+        { status: 503, body: { errcode: 'M_CLIENT_ATTESTATION_UNAVAILABLE', error: 'unavailable' } },
+        { status: 200, body: { next_batch: 's3' } }
+      )
+      const response = await getRuntimeAwareFetch()('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer access-token-503' }
+      })
+      off()
+      return { status: response.status, captured: state.captured, rejectedEvents }
+    })
+    expect(result.status).toBe(200)
+    expect(result.captured).toHaveLength(3)
+    const nonces = result.captured.map((item) => {
+      const normalized = lowerHeaders(Object.fromEntries(item.headers))
+      return normalized['x-tjg-nonce']
+    })
+    expect(new Set(nonces).size).toBe(3)
+    expect(result.rejectedEvents).toEqual([])
   })
 })

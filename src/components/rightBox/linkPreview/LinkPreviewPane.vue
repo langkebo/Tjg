@@ -125,12 +125,11 @@ const host = computed(() => {
   }
 })
 
-/** 渲染侧统一处理 mxc://，这里只做展示用的 HTTP 转换。 */
+/** 展示地址统一经认证媒体缓存（Proof 模式下为 blob URL）。 */
 const thumbnailUrl = computed(() => {
   const imageUrl = preview.value?.imageUrl
   if (!imageUrl) return ''
-  if (!imageUrl.startsWith('mxc://')) return imageUrl
-  return matrixMediaService.getMediaUrl(imageUrl, THUMBNAIL_SIZE_LINK_PREVIEW, THUMBNAIL_SIZE_LINK_PREVIEW) || ''
+  return matrixMediaService.getMediaDisplayUrl(imageUrl, THUMBNAIL_SIZE_LINK_PREVIEW, THUMBNAIL_SIZE_LINK_PREVIEW) || ''
 })
 
 const statusText = computed(() => {

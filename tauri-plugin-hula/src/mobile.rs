@@ -41,6 +41,14 @@ impl<R: Runtime> Hula<R> {
         })
     }
 
+    /// 删除硬件绑定的设备身份密钥（服务端吊销后重置安装身份）。
+    pub fn device_identity_delete_key(&self) -> crate::Result<()> {
+        let _: EmptyResponse = self
+            .0
+            .run_mobile_plugin("deviceIdentityDeleteKey", ())?;
+        Ok(())
+    }
+
     /// 用硬件绑定密钥对 base64 编码的消息签名，返回 base64 编码的 DER ECDSA 签名。
     pub fn device_identity_sign(&self, message: &str) -> crate::Result<String> {
         let response: DeviceIdentitySignResponse = self.0.run_mobile_plugin(

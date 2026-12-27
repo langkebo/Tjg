@@ -1,7 +1,12 @@
 <template>
   <div v-clickable class="space-card" @click="emit('select', space)">
     <div class="space-cover">
-      <img v-if="space.avatarUrl" :src="space.avatarUrl" :alt="space.name" loading="lazy" decoding="async" />
+      <img
+        v-if="space.avatarUrl"
+        :src="AvatarUtils.getAvatarUrl(space.avatarUrl)"
+        :alt="space.name"
+        loading="lazy"
+        decoding="async" />
       <div v-else class="default-cover">
         <van-icon name="cluster-o" size="40" />
       </div>
@@ -25,6 +30,7 @@
 
 <script setup lang="ts">
 import type { SpaceInfo } from '@/services/matrix/room/MatrixSpaceService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineProps<{ space: SpaceInfo }>()
 

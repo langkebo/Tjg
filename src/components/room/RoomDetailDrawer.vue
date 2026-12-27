@@ -43,7 +43,11 @@
               <section class="room-drawer__hero">
                 <div
                   class="room-drawer__avatar shrink-0 flex items-center justify-center size-[64px] overflow-hidden rounded-[--tjg-radius-lg] bg-[--tjg-surface-subtle]">
-                  <img v-if="roomDetail.avatar" :src="roomDetail.avatar" alt="" class="w-full h-full object-cover" />
+                  <img
+                    v-if="roomDetail.avatar"
+                    :src="AvatarUtils.getAvatarUrl(roomDetail.avatar)"
+                    alt=""
+                    class="w-full h-full object-cover" />
                   <span
                     v-else
                     class="text-[length:var(--tjg-font-size-xl)] font-[--tjg-font-weight-medium] color-[--tjg-text-secondary]">
@@ -269,6 +273,7 @@ import { OnlineEnum } from '@/enums'
 import { useServerCapability } from '@/services/matrix/MatrixCapabilityService'
 import { useGroupStore } from '@/stores/domains/chat/group'
 import type { MatrixRoomMember } from '@/stores/domains/chat/group/types'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { truncateMiddle } from '@/utils/StringUtils'
 
 interface RoomDetail {

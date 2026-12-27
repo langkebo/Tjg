@@ -14,11 +14,17 @@
             <svg class="size-44px color-[--tjg-color-danger-500]" aria-hidden="true">
               <use href="#warning"></use>
             </svg>
-            <span class="text-(14px [--tjg-text-primary]) font-bold">{{ t('login.remote_login.title') }}</span>
+            <span class="text-(14px [--tjg-text-primary]) font-bold">
+              {{ isRevoked ? t('login.remote_login.revoked_title') : t('login.remote_login.title') }}
+            </span>
             <div class="text-(13px [--tjg-text-secondary]) text-center px-8px leading-relaxed">
-              {{ t('login.remote_login.description', { ip }) }}
+              {{
+                isRevoked ? t('login.remote_login.revoked_description') : t('login.remote_login.description', { ip })
+              }}
             </div>
-            <div class="w-full rounded-6px bg-[--tjg-surface-panel-muted] px-12px py-8px flex flex-col gap-4px">
+            <div
+              v-if="!isRevoked"
+              class="w-full rounded-6px bg-[--tjg-surface-panel-muted] px-12px py-8px flex flex-col gap-4px">
               <span class="text-(12px [--tjg-text-tertiary])">{{ t('login.remote_login.ip_label') }}</span>
               <span class="text-(13px [--tjg-text-primary]) break-all">{{ ip }}</span>
             </div>
@@ -59,11 +65,14 @@ const settingStore = useSettingStore()
 const naiveTheme = computed(() => (settingStore.themeContent === 'dark' ? darkTheme : lightTheme))
 
 const ip = ref(t('login.remote_login.unknown_ip'))
+const reason = ref<string | undefined>()
+const isRevoked = computed(() => reason.value === 'M_CLIENT_REVOKED')
 
 let currentWindow: WebviewWindow | null = null
 
 interface RemoteLoginPayload {
   ip?: string
+  reason?: string
 }
 
 /**
@@ -76,8 +85,9 @@ const loadPayload = async () => {
       logger.warn('Failed to read remote login payload:', error)
       return null
     })
-    if (payload?.ip) {
-      ip.value = payload.ip
+    if (payload?.ip || payload?.reason) {
+      if (payload.ip) ip.value = payload.ip
+      reason.value = payload.reason
       return
     }
     await new Promise((resolve) => setTimeout(resolve, 100))

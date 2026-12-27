@@ -78,6 +78,11 @@ pub fn ensure_key() -> Result<Vec<u8>, String> {
     Ok(point)
 }
 
+/// 删除硬件绑定的设备身份密钥（用于服务端吊销后的身份重置）。
+pub fn delete_key() -> Result<(), String> {
+    run_on_worker("delete_key", |app| app.hula().device_identity_delete_key())
+}
+
 /// 用硬件绑定私钥对消息签名（ECDSA-SHA256），返回 DER 编码签名。
 pub fn sign(message: &[u8]) -> Result<Vec<u8>, String> {
     let encoded_message = STANDARD.encode(message);

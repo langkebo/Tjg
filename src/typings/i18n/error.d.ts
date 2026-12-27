@@ -40,9 +40,11 @@ export type Messages = {
     "client_proof_required": "客户端身份校验失败，请重试",
     "client_proof_replay": "请求校验已过期，请重试",
     "client_forbidden": "仅支持官方桌面端或移动端访问",
-    "client_revoked": "当前设备已被吊销，请重新登录",
+    "client_revoked": "当前设备已被吊销，请重新登录并重新绑定设备",
     "client_attestation_required": "需要更新客户端后才能继续使用",
-    "client_binding_mismatch": "登录设备与当前会话不匹配，请重新登录"
+    "client_attestation_unavailable": "应用证明服务暂不可用，请稍后重试",
+    "client_binding_mismatch": "登录设备与当前会话不匹配，请重新登录",
+    "client_key_degraded": "设备硬件密钥不可用，已降级为软件密钥存储，安全性降低"
   },
   "cmd": {
     "admin_not_logged_in": "登录状态已失效，请重新登录",
@@ -133,7 +135,9 @@ export type KeyPaths =
   | "error.matrix.client_forbidden"
   | "error.matrix.client_revoked"
   | "error.matrix.client_attestation_required"
+  | "error.matrix.client_attestation_unavailable"
   | "error.matrix.client_binding_mismatch"
+  | "error.matrix.client_key_degraded"
   | "error.cmd.admin_not_logged_in"
   | "error.cmd.file_manager_nav_unsupported"
   | "error.cmd.directory_not_found"

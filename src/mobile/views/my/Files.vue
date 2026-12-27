@@ -230,7 +230,7 @@ function toFileType(msgType: MsgEnum): string | null {
 function resolveMediaUrl(mxcUrl?: string): string {
   if (!mxcUrl) return ''
   try {
-    return matrixMediaService.getMediaUrl(mxcUrl, 240, 240) ?? ''
+    return matrixMediaService.getMediaDisplayUrl(mxcUrl, 240, 240) ?? ''
   } catch {
     return ''
   }

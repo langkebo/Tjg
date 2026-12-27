@@ -65,7 +65,12 @@
               </template>
               <template #title>
                 <div class="mobile-forward-dialog__room-info">
-                  <van-image round width="36" height="36" :src="room.avatar || defaultAvatar" fit="cover" />
+                  <van-image
+                    round
+                    width="36"
+                    height="36"
+                    :src="AvatarUtils.getAvatarUrl(room.avatar || defaultAvatar)"
+                    fit="cover" />
                   <span class="mobile-forward-dialog__room-name">{{ room.name }}</span>
                 </div>
               </template>
@@ -101,6 +106,7 @@ import { useMessageForward } from '@/composables/messaging/useMessageForward'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import SmartVirtualList from '@/mobile/components/virtual-scroll/SmartVirtualList.vue'
 import { matrixMessageService } from '@/services/matrix/messaging/MatrixMessageService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 defineOptions({ name: 'MobileForwardDialog' })

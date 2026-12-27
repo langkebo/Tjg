@@ -11,18 +11,21 @@ const logger = createLogger('MobileSessionEvent')
 export const mobileSessionEventStrategy: SessionEventStrategy = {
   handleLegacyVideoCall: () => {},
 
-  handleRemoteLoginExpired: async ({ logout, onLoggedOut }) => {
+  handleRemoteLoginExpired: async ({ reason, logout, onLoggedOut }) => {
     try {
       await logout()
       onLoggedOut()
-      logger.info('账号在其他设备登录')
+      const isRevoked = reason === 'M_CLIENT_REVOKED'
+      logger.info(isRevoked ? '客户端设备已被吊销，已重置本机设备身份' : '账号在其他设备登录')
       const router = await import('@/router')
       await router.default.replace('/mobile/login')
       const { showDialog } = await import('vant')
       await import('vant/es/dialog/style')
       showDialog({
-        title: '登录失效',
-        message: '您的账号已在其他设备登录，请重新登录',
+        title: isRevoked ? '设备已被吊销' : '登录失效',
+        message: isRevoked
+          ? '当前设备已被吊销，已重置本机设备身份，请重新登录并重新绑定设备'
+          : '您的账号已在其他设备登录，请重新登录',
         confirmButtonText: '我知道了',
         showCancelButton: false,
         closeOnClickOverlay: false,

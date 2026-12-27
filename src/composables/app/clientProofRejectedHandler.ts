@@ -1,6 +1,7 @@
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useMitt } from '@/composables/common/useMitt'
 import { MittEnum } from '@/enums'
+import { useI18nGlobal } from '@/services/i18n'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('ClientProofRejected')
@@ -8,6 +9,11 @@ const logger = createLogger('ClientProofRejected')
 export interface ClientProofRejectedPayload {
   errcode?: string
   url?: string
+}
+
+export interface ClientKeyDegradedPayload {
+  backing?: string
+  degraded?: boolean
 }
 
 /**
@@ -25,6 +31,16 @@ export const registerClientProofRejectedHandler = (): void => {
       logger.warn(`客户端接入被拒绝（${errcode}），提示用户升级或检查运行环境`)
       const { showError } = useActionFeedback()
       showError(errcode, 'warning')
+    },
+    { global: true }
+  )
+  useMitt.on(
+    MittEnum.CLIENT_KEY_DEGRADED,
+    (payload?: ClientKeyDegradedPayload) => {
+      logger.warn(`客户端设备密钥已降级（backing=${payload?.backing ?? 'unknown'}），提示用户`)
+      const { showFeedback } = useActionFeedback()
+      const { t } = useI18nGlobal()
+      showFeedback(t('error.matrix.client_key_degraded'), 'warning')
     },
     { global: true }
   )

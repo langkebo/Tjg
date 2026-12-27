@@ -35,9 +35,11 @@
     "client_proof_required": "Client identity verification failed, please try again",
     "client_proof_replay": "Request verification expired, please try again",
     "client_forbidden": "Only the official desktop or mobile app is supported",
-    "client_revoked": "This device has been revoked, please log in again",
+    "client_revoked": "This device has been revoked, please log in again and re-bind the device",
     "client_attestation_required": "Please update the app to continue",
-    "client_binding_mismatch": "Session does not match this device, please log in again"
+    "client_attestation_unavailable": "App attestation service is temporarily unavailable, please try again later",
+    "client_binding_mismatch": "Session does not match this device, please log in again",
+    "client_key_degraded": "Hardware device key is unavailable; using software key storage with reduced security"
   },
   "cmd": {
     "admin_not_logged_in": "Your session has expired, please log in again",

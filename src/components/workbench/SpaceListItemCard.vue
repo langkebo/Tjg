@@ -11,7 +11,12 @@
     @mouseleave="hovered = false">
     <n-badge :dot="item.isPinned ?? false" color="var(--tjg-color-warning-500)" :offset="[-4, 4]">
       <div class="space-card__avatar">
-        <n-avatar v-if="item.avatarUrl" :size="compact ? 36 : 40" :src="item.avatarUrl" round class="space-card__img" />
+        <n-avatar
+          v-if="item.avatarUrl"
+          :size="compact ? 36 : 40"
+          :src="AvatarUtils.getAvatarUrl(item.avatarUrl)"
+          round
+          class="space-card__img" />
         <div v-else class="space-card__initials" :style="{ background: avatarColor }">
           {{ initials }}
         </div>
@@ -112,6 +117,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import type { SpaceListItem } from './SpaceListPane.vue'
 
 const props = defineProps<{

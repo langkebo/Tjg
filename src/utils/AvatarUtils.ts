@@ -48,6 +48,12 @@ export class AvatarUtils {
     if (!avatar) return AvatarUtils.DEFAULT
     const rawAvatar = avatar.trim()
 
+    // mxc / 远端 http 头像在 Proof 模式下由认证媒体缓存异步解析为 blob URL：
+    // 不能把「加载中/默认头像」的中间结果写进永久缓存，否则缓存就绪后仍返回旧值。
+    if (AvatarUtils.shouldBypassCache(rawAvatar)) {
+      return AvatarUtils.resolveAvatarUrl(rawAvatar, size)
+    }
+
     const cacheKey = size ? `${rawAvatar}:${size}` : rawAvatar
     const cached = AvatarUtils.cache.get(cacheKey)
     if (cached !== undefined) return cached
@@ -64,6 +70,10 @@ export class AvatarUtils {
     for (const avatar of avatars) {
       if (avatar) {
         const rawAvatar = avatar.trim()
+        if (AvatarUtils.shouldBypassCache(rawAvatar)) {
+          void AvatarUtils.resolveAvatarUrl(rawAvatar, size)
+          continue
+        }
         const cacheKey = size ? `${rawAvatar}:${size}` : rawAvatar
         if (!AvatarUtils.cache.has(cacheKey)) {
           AvatarUtils.cache.set(cacheKey, AvatarUtils.resolveAvatarUrl(rawAvatar, size))
@@ -107,15 +117,37 @@ export class AvatarUtils {
     return padZero(num, 3)
   }
 
+  private static isRemoteMediaUrl(avatar: string): boolean {
+    if (avatar.startsWith('mxc://')) return true
+    if (!/^https?:\/\//i.test(avatar)) return false
+    // Tauri convertFileSrc / 本地资源地址不走认证媒体缓存
+    return !avatar.includes('asset.localhost') && !avatar.startsWith('asset://')
+  }
+
+  private static shouldBypassCache(avatar: string): boolean {
+    return Boolean(AvatarUtils.mxcResolver) && AvatarUtils.isRemoteMediaUrl(avatar)
+  }
+
   private static resolveAvatarUrl(avatar: string, size?: number): string {
     if (AvatarUtils.isDefaultAvatar(avatar)) {
       return `/avatar/${avatar}.webp`
     }
 
+    // 本地站点资源 / 已生成的 blob / data / asset 地址直接透传
+    if (
+      avatar.startsWith('/') ||
+      avatar.startsWith('blob:') ||
+      avatar.startsWith('data:') ||
+      avatar.startsWith('asset://') ||
+      avatar.includes('asset.localhost')
+    ) {
+      return avatar
+    }
+
     if (avatar.startsWith('mxc://')) {
       if (AvatarUtils.mxcResolver) {
-        const httpUrl = size ? AvatarUtils.mxcResolver(avatar, size, size) : AvatarUtils.mxcResolver(avatar)
-        if (httpUrl) return httpUrl
+        const resolved = size ? AvatarUtils.mxcResolver(avatar, size, size) : AvatarUtils.mxcResolver(avatar)
+        if (resolved) return resolved
       }
       return AvatarUtils.DEFAULT
     }
@@ -123,6 +155,10 @@ export class AvatarUtils {
     try {
       const parsed = new URL(avatar)
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        if (AvatarUtils.mxcResolver && AvatarUtils.isRemoteMediaUrl(avatar)) {
+          const resolved = size ? AvatarUtils.mxcResolver(avatar, size, size) : AvatarUtils.mxcResolver(avatar)
+          return resolved || AvatarUtils.DEFAULT
+        }
         return parsed.toString()
       }
     } catch {

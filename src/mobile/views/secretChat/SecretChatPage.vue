@@ -67,7 +67,7 @@
                 class="w-44px h-44px rounded-full overflow-hidden shrink-0 me-12px flex items-center justify-center bg-[--tjg-color-primary-600] text-[--tjg-text-inverse] text-18px font-500">
                 <img
                   v-if="session.avatar"
-                  :src="session.avatar"
+                  :src="AvatarUtils.getAvatarUrl(session.avatar)"
                   :alt="t('home.secret_chat.avatar_alt', { name: session.name })"
                   class="w-full h-full object-cover" />
                 <span v-else>{{ session.name?.charAt(0) || '?' }}</span>
@@ -118,6 +118,7 @@ import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import { MOBILE_SETTINGS_SECURITY_PRIVACY_PATH } from '@/mobile/views/my/settingsRoutes'
 import type { SessionItem } from '@/stores/domains/chat/chat/session'
 import { useSettingStore } from '@/stores/domains/settings/setting'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineOptions({
   name: 'MobileSecretChatPage'

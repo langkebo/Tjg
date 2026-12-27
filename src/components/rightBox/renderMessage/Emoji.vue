@@ -57,6 +57,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { useImageViewer } from '@/composables/common/useImageViewer'
 import { mobileOnlyAsyncComponent, useIsMobile } from '@/composables/usePlatform'
 import { MsgEnum } from '@/enums/index'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { EmojiBody, MsgType } from '@/services/types'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useThumbnailCacheStore } from '@/stores/domains/widget/thumbnailCache'
@@ -90,7 +91,11 @@ const EMOJI_SIZE_PX: Record<STO.Setting['preferences']['emojiSize'], number> = {
 const emojiSizePx = computed(() => EMOJI_SIZE_PX[settingStore.emojiSize] ?? EMOJI_SIZE_PX.medium)
 const ImagePreview = mobileOnlyAsyncComponent(() => import('@/mobile/components/ImagePreview.vue'))
 
-const displayEmojiSrc = computed(() => localEmojiSrc.value || props.body?.url || '')
+const remoteEmojiSrc = computed(() => {
+  const raw = props.body?.url || ''
+  return raw ? matrixMediaService.getMediaDisplayUrl(raw) || '' : ''
+})
+const displayEmojiSrc = computed(() => localEmojiSrc.value || remoteEmojiSrc.value)
 // 平台在运行期恒定：探测一次后复用
 const isMobilePlatform = useIsMobile()
 

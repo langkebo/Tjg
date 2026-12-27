@@ -61,7 +61,7 @@
           <div class="session-avatar" aria-hidden="true">
             <img
               v-if="session.avatar"
-              :src="session.avatar"
+              :src="AvatarUtils.getAvatarUrl(session.avatar)"
               :alt="t('home.secret_chat.avatar_alt', { name: session.name })" />
             <div v-else class="avatar-placeholder" aria-hidden="true">
               {{ session.name?.charAt(0) || '?' }}
@@ -106,6 +106,7 @@ import { useRouter } from 'vue-router'
 import EmptyState from '@/components/common/EmptyState.vue'
 import EncryptionLockBadge from '@/components/encryption/EncryptionLockBadge.vue'
 import { useSecretChatPage } from '@/composables/secretChat/useSecretChatPage'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineOptions({
   name: 'SecretChatPage'

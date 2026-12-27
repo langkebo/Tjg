@@ -5,6 +5,10 @@ import { useI18n } from 'vue-i18n'
 import { type DriverStepConfig, useDriver } from '@/composables/common/useDriver'
 import { useWindow } from '@/composables/common/useWindow'
 import { MatrixAuthService } from '@/services/matrix/auth/MatrixAuthService'
+import {
+  ensureClientClockCalibrated,
+  reportClientDeviceIdentityHealth
+} from '@/services/matrix/network/clientAuthProof'
 import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useGuideStore } from '@/stores/domains/settings/guide'
 import { useSettingStore } from '@/stores/domains/settings/setting'
@@ -102,19 +106,21 @@ export function useLoginOrchestrator() {
     cancelAutoLoginAndShowManual()
   }
 
-  const openRemoteLoginModal = async (ip?: string) => {
+  const openRemoteLoginModal = async (ip?: string, reason?: string) => {
     if (!isDesktop()) {
       return
     }
     const payloadIp = ip ?? t('login.remote_login.unknown_ip')
+    const isRevoked = reason === 'M_CLIENT_REVOKED'
     await createModalWindow(
-      t('login.remote_login.title'),
+      isRevoked ? t('login.remote_login.revoked_title') : t('login.remote_login.title'),
       'modal-remoteLogin',
       350,
       310,
       'login',
       {
-        ip: payloadIp
+        ip: payloadIp,
+        ...(reason ? { reason } : {})
       },
       {
         minWidth: 350,
@@ -128,9 +134,9 @@ export function useLoginOrchestrator() {
       return
     }
     try {
-      const payload = await getWindowPayload<{ remoteLogin?: { ip?: string } }>('login')
+      const payload = await getWindowPayload<{ remoteLogin?: { ip?: string; reason?: string } }>('login')
       if (payload?.remoteLogin) {
-        openRemoteLoginModal(payload.remoteLogin.ip)
+        openRemoteLoginModal(payload.remoteLogin.ip, payload.remoteLogin.reason)
       }
     } catch (error) {
       logger.error('处理异地登录载荷失败:', error)
@@ -263,6 +269,10 @@ export function useLoginOrchestrator() {
       startTour()
     }
 
+    // 登录前主动校时与设备密钥健康上报：避免首个 Proof 请求因时钟偏差必然失败，
+    // 并让后续登录/refresh 携带 X-Tjg-Key-Backing（F-07）。
+    void ensureClientClockCalibrated(homeserverUrl.value)
+    void reportClientDeviceIdentityHealth()
     // 能力探测不阻塞登录页展示；探测未完成/失败时入口保持隐藏
     void detectGuestSupport()
     // 登录页按服务端 /login flows 门控密码登录；请求失败保留兜底

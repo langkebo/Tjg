@@ -239,6 +239,8 @@
     "unknown_ip": "Unknown IP",
     "title": "Remote Login Alert",
     "description": "Your account signed in from IP {ip}. If this was not you, change your password immediately.",
+    "revoked_title": "Device revoked",
+    "revoked_description": "This device credential has been revoked and the local device identity has been reset. Please log in again and re-bind the device.",
     "ip_label": "Login IP",
     "confirm": "Got it"
   },

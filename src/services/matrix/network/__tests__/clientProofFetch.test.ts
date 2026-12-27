@@ -2,7 +2,11 @@ import { invoke } from '@tauri-apps/api/core'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MittEnum } from '@/enums/chat'
-import { getClientProofAuditCounters, resetClientProofAuditCounters } from '../clientAuthProof'
+import {
+  __resetClientClockOffsetForTests,
+  getClientProofAuditCounters,
+  resetClientProofAuditCounters
+} from '../clientAuthProof'
 import { __resetRuntimeFetchWarningForTests, getRuntimeAwareFetch } from '../runtimeFetch'
 import { __resetSessionInvalidNotifierForTests } from '../sessionInvalidNotifier'
 
@@ -79,6 +83,7 @@ describe('runtimeFetch client proof integration', () => {
     vi.unstubAllGlobals()
     __resetRuntimeFetchWarningForTests()
     __resetSessionInvalidNotifierForTests()
+    __resetClientClockOffsetForTests()
     resetClientProofAuditCounters()
     nonceCounter = 0
     vi.stubGlobal('window', {
@@ -171,6 +176,67 @@ describe('runtimeFetch client proof integration', () => {
     })
   })
 
+  it('resets the device identity when login is rejected with M_CLIENT_REVOKED', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_REVOKED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    await runtimeFetch('http://localhost:8008/_matrix/client/v3/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'm.login.password' })
+    })
+
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('reset_client_device_identity')
+    })
+    expect(emitMock).not.toHaveBeenCalledWith(MittEnum.SESSION_AUTH_INVALID, expect.anything())
+  })
+
+  it('emits SESSION_AUTH_INVALID for revoked devices in audit mode', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_REVOKED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(emitMock).toHaveBeenCalledWith(MittEnum.SESSION_AUTH_INVALID, {
+      accessToken: 'token-1',
+      reason: 'M_CLIENT_REVOKED'
+    })
+  })
+
+  it('retries M_CLIENT_ATTESTATION_UNAVAILABLE with backoff without prompting upgrade', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+      mockSignedHeaders()
+      nativeFetchMock
+        .mockResolvedValueOnce(jsonErrorResponse(503, 'M_CLIENT_ATTESTATION_UNAVAILABLE'))
+        .mockResolvedValueOnce(okResponse())
+
+      const runtimeFetch = getRuntimeAwareFetch()
+      const pending = runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token-1' }
+      })
+      await vi.advanceTimersByTimeAsync(400)
+      const response = await pending
+
+      expect(response.ok).toBe(true)
+      expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+      expect(emitMock).not.toHaveBeenCalledWith(MittEnum.CLIENT_PROOF_REJECTED, expect.anything())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('forbids browser fetch fallback in production enforce mode', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
     vi.stubEnv('PROD', true)
@@ -222,6 +288,58 @@ describe('runtimeFetch client proof integration', () => {
       i18nKey: 'error.matrix.client_proof_replay'
     })
     expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 1 })
+  })
+
+  it('replays a Request body with a fresh proof on M_CLIENT_PROOF_REQUIRED', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(401, 'M_CLIENT_PROOF_REQUIRED'))
+      .mockResolvedValueOnce(okResponse())
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const request = new Request('http://localhost:8008/_matrix/client/v3/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: { user: 'alice' } })
+    })
+    const response = await runtimeFetch(request)
+
+    expect(response.status).toBe(200)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    const [, firstInit] = nativeFetchMock.mock.calls[0] as [string, RequestInit]
+    const [, secondInit] = nativeFetchMock.mock.calls[1] as [string, RequestInit]
+    expect(firstInit.body).not.toBe(secondInit.body)
+    const decodeBody = (body: unknown) => new TextDecoder().decode(body as ArrayBuffer)
+    expect(decodeBody(firstInit.body)).toBe('{"identifier":{"user":"alice"}}')
+    expect(decodeBody(secondInit.body)).toBe('{"identifier":{"user":"alice"}}')
+    expect((secondInit.headers as Record<string, string>)['X-Tjg-Proof']).toContain('v1.payload-POST-2.signature')
+  })
+
+  it('calibrates the signing timestamp from the server Date header before retrying', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    const serverNow = Date.now() + 2 * 60 * 60 * 1000
+    const clockSkewResponse = {
+      ok: false,
+      status: 401,
+      headers: { get: (name: string) => (name.toLowerCase() === 'date' ? new Date(serverNow).toUTCString() : null) },
+      clone: () => ({ json: async () => ({ errcode: 'M_CLIENT_PROOF_REQUIRED', error: 'expired' }) })
+    } as unknown as Response
+    nativeFetchMock.mockResolvedValueOnce(clockSkewResponse).mockResolvedValueOnce(okResponse())
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(200)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    const [, secondProofArgs] = invokeMock.mock.calls[1] as [string, Record<string, unknown>]
+    expect(typeof secondProofArgs.timestampMs).toBe('number')
+    expect(Math.abs((secondProofArgs.timestampMs as number) - serverNow)).toBeLessThan(5000)
   })
 
   it('surfaces AppError when the retry after M_CLIENT_PROOF_REQUIRED still fails', async () => {

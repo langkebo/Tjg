@@ -151,6 +151,7 @@ import { useVideoViewer } from '@/composables/common/useVideoViewer'
 import { mobileOnlyAsyncComponent, useIsMobile } from '@/composables/usePlatform'
 import { MessageStatusEnum, TauriCommand } from '@/enums'
 import { MittEnum, MsgEnum } from '@/enums/index'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { MsgType, VideoBody } from '@/services/types'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useFileDownloadStore } from '@/stores/domains/widget/fileDownload'
@@ -341,11 +342,14 @@ const containerStyle = computed(() => {
   return `width: ${style.width}; height: ${style.height}; position: relative; border-radius: 8px; overflow: hidden; cursor: pointer;`
 })
 
+const rawRemoteThumb = computed(() => (hasEncryptedThumbnailFile.value ? '' : props.body?.thumbUrl || ''))
 const remoteThumbSrc = computed(() => {
-  if (hasEncryptedThumbnailFile.value) return ''
-  return props.body?.thumbUrl || ''
+  const raw = rawRemoteThumb.value
+  if (!raw) return ''
+  if (!raw.startsWith('mxc://') && !/^https?:\/\//i.test(raw)) return raw
+  return matrixMediaService.getMediaDisplayUrl(raw) || ''
 })
-const downloadKey = computed(() => remoteThumbSrc.value || '')
+const downloadKey = computed(() => rawRemoteThumb.value || '')
 const displayThumbSrc = computed(() => localVideoThumbSrc.value || remoteThumbSrc.value || '')
 
 const requestVideoThumbnailDownload = () => {

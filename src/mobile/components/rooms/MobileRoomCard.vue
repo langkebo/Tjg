@@ -7,7 +7,7 @@
       <van-badge :offset="[-6, 6]" color="var(--tjg-color-danger-500)" :content="unreadLabel" :max="99">
         <img
           class="size-48px rounded-12px object-cover"
-          :src="item.avatarUrl || '/logo.png'"
+          :src="AvatarUtils.getAvatarUrl(item.avatarUrl || '/logo.png')"
           :alt="item.name"
           loading="lazy"
           decoding="async"
@@ -46,6 +46,7 @@
 <script setup lang="ts">
 import type { RoomCardModel } from '@/mobile/views/rooms/roomListModel'
 import { formatUnreadCount } from '@/mobile/views/rooms/roomListModel'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 const props = defineProps<{
   item: RoomCardModel

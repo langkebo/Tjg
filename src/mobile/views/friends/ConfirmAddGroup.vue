@@ -18,7 +18,7 @@
               <div class="flex items-center justify-center gap-20px">
                 <img
                   class="size-48px rounded-full object-cover"
-                  :src="userInfo.avatar"
+                  :src="AvatarUtils.getAvatarUrl(userInfo.avatar)"
                   :alt="userInfo.name || ''"
                   @error="($event.target as HTMLImageElement).src = '/logo.png'" />
 
@@ -65,6 +65,7 @@ import { useGroupRequestConfirm } from '@/composables/useGroupRequestConfirm'
 import { useMobileErrorText } from '@/mobile/composables/useMobileErrorText'
 import router from '@/router'
 import { useUserStore } from '@/stores/domains/user/user'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 import { useTimerManager } from '@/utils/TimerManager'
 

@@ -28,7 +28,17 @@ describe('registerClientProofRejectedHandler', () => {
     })
 
     expect(warningMock).toHaveBeenCalledTimes(1)
-    expect(warningMock).toHaveBeenCalledWith('需要更新客户端后才能继续使用')
+    expect(warningMock).toHaveBeenCalledWith('应用证明暂不可用或客户端版本过旧，请稍后重试或更新客户端')
+  })
+
+  it('shows a temporary-unavailable prompt for M_CLIENT_ATTESTATION_UNAVAILABLE', () => {
+    useMitt.emit(MittEnum.CLIENT_PROOF_REJECTED, {
+      errcode: 'M_CLIENT_ATTESTATION_UNAVAILABLE',
+      url: 'http://localhost:8008/_matrix/client/v3/sync'
+    })
+
+    expect(warningMock).toHaveBeenCalledTimes(1)
+    expect(warningMock).toHaveBeenCalledWith('应用证明服务暂不可用，请稍后重试')
   })
 
   it('shows an unsupported-environment prompt for M_CLIENT_FORBIDDEN', () => {

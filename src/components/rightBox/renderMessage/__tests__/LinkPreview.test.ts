@@ -2,9 +2,9 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LinkPreview from '../LinkPreview.vue'
 
-const { openExternalUrlMock, getMediaUrlMock } = vi.hoisted(() => ({
+const { openExternalUrlMock, getMediaDisplayUrlMock } = vi.hoisted(() => ({
   openExternalUrlMock: vi.fn(),
-  getMediaUrlMock: vi.fn()
+  getMediaDisplayUrlMock: vi.fn()
 }))
 
 vi.mock('@/composables/common/useLinkSegments', () => ({
@@ -13,14 +13,14 @@ vi.mock('@/composables/common/useLinkSegments', () => ({
 
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
   matrixMediaService: {
-    getMediaUrl: getMediaUrlMock
+    getMediaDisplayUrl: getMediaDisplayUrlMock
   }
 }))
 
 describe('renderMessage/LinkPreview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getMediaUrlMock.mockReturnValue('https://media.example.com/thumb.jpg')
+    getMediaDisplayUrlMock.mockReturnValue('https://media.example.com/thumb.jpg')
   })
 
   const mountComponent = (props: Record<string, unknown>) => mount(LinkPreview, { props: props as never })
@@ -64,14 +64,14 @@ describe('renderMessage/LinkPreview', () => {
     expect(wrapper.text()).toContain('news.example.org')
   })
 
-  it('mxc:// 缩略图走 matrixMediaService.getMediaUrl', () => {
+  it('mxc:// 缩略图走 matrixMediaService.getMediaDisplayUrl', () => {
     mountComponent({ body: { ...baseBody, imageUrl: 'mxc://server/abc123' } })
-    expect(getMediaUrlMock).toHaveBeenCalledWith('mxc://server/abc123', 90, 90)
+    expect(getMediaDisplayUrlMock).toHaveBeenCalledWith('mxc://server/abc123', 90, 90)
   })
 
-  it('非 mxc 缩略图直接作为图片地址，不调用 getMediaUrl', () => {
+  it('外部图片缩略图同样走认证媒体缓存 getMediaDisplayUrl', () => {
     mountComponent({ body: { ...baseBody, imageUrl: 'https://img.other.com/c.png' } })
-    expect(getMediaUrlMock).not.toHaveBeenCalled()
+    expect(getMediaDisplayUrlMock).toHaveBeenCalledWith('https://img.other.com/c.png', 90, 90)
   })
 
   it('点击链接调用 openExternalUrl 打开原地址', async () => {

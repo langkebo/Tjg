@@ -21,7 +21,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { type MediaLibraryItem, type UseAdminMedia, useAdminMedia } from '@/composables/admin'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
-import { resolveMxcToHttp } from '@/services/matrix/media/mxcUrl'
+import { resolveAuthenticatedDisplayUrl } from '@/services/matrix/media/authMediaCache'
 import { formatBytes } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
 
@@ -64,7 +64,7 @@ const policyEmpty = computed(() => !policyBeforeTs.value && !policyMaxSize.value
 const previewUrl = computed<string | null>(() => {
   const uri = selectedMedia.value?.content_uri
   if (!uri) return null
-  return resolveMxcToHttp(matrixClientService.getClient(), uri, 480, 480)
+  return resolveAuthenticatedDisplayUrl(matrixClientService.getClient(), uri, 480, 480)
 })
 /** 加载完成且媒体库为空时才展示空态 */
 /** 按「服务器名 + 媒体 ID」直查：用于媒体库列表未覆盖跨服务器场景。 */

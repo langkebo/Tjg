@@ -80,7 +80,7 @@
           <div class="space-switcher-item__avatar">
             <img
               v-if="space.avatarUrl"
-              :src="space.avatarUrl"
+              :src="AvatarUtils.getAvatarUrl(space.avatarUrl)"
               :alt="space.name"
               class="space-switcher-item__avatar-img" />
             <span v-else class="space-switcher-item__avatar-placeholder">
@@ -117,6 +117,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 interface SpaceInfo {
   spaceId: string

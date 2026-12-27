@@ -45,18 +45,38 @@ async fn verify_admin_via_matrix(
 ) -> Result<bool, String> {
     let url = format!(
         "{}/_synapse/admin/v1/users/{}",
-        homeserver,
+        homeserver.trim_end_matches('/'),
         urlencoding::encode(user_id)
     );
+    let parsed_url = reqwest::Url::parse(&url)
+        .map_err(|e| format!("invalid homeserver URL for admin verification: {}", e))?;
+    let mut path_with_query = parsed_url.path().to_string();
+    if let Some(query) = parsed_url.query() {
+        path_with_query.push('?');
+        path_with_query.push_str(query);
+    }
+
+    // app_only 模式下管理员状态校验同样需要携带 TJG-Client-Proof v1 头；
+    // 该请求使用已登录用户的 access token，不属于匿名首次绑定，无需附带公钥。
+    let proof = crate::utils::device_identity::sign_proof(
+        "GET",
+        &path_with_query,
+        Some(access_token),
+        false,
+    )?;
 
     // .test 自签名证书：仅 debug 构建 + 本机回环地址放宽 TLS 校验。
     let client = crate::common::http_client::builder_for(&url)
         .build()
         .map_err(|e| format!("failed to create admin verification HTTP client: {}", e))?;
 
-    let response = client
+    let mut request = client
         .get(&url)
-        .header("Authorization", format!("Bearer {}", access_token))
+        .header("Authorization", format!("Bearer {}", access_token));
+    for (name, value) in proof.to_http_headers() {
+        request = request.header(name, value);
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| format!("admin verification request failed: {}", e))?;

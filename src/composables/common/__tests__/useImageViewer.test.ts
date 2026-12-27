@@ -182,7 +182,7 @@ describe('useImageViewer 独立窗口载荷', () => {
     expect(payload.encryptedFiles[0]).toBeNull()
   })
 
-  it('mxc 解析失败时回退原始地址，不阻断查看器打开', async () => {
+  it('mxc 解析失败时不下发原始 mxc 地址，不阻断查看器打开', async () => {
     getMediaUrlMock.mockImplementation(() => {
       throw new Error('客户端未初始化')
     })
@@ -190,7 +190,8 @@ describe('useImageViewer 独立窗口载荷', () => {
 
     await useImageViewer().openImageViewer('mxc://server/plain')
 
-    expect(getPayload().list).toEqual(['mxc://server/plain'])
+    expect(getPayload().list).toEqual([''])
+    expect(getPayload().originalList).toEqual(['mxc://server/plain'])
   })
 
   it('自定义图片列表按原始地址定位索引，避免错位', async () => {

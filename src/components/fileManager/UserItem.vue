@@ -3,7 +3,7 @@
     <!-- 头像 -->
     <div class="user-avatar">
       <img
-        :src="itemData.avatar || getDefaultAvatar()"
+        :src="AvatarUtils.getAvatarUrl(itemData.avatar || getDefaultAvatar())"
         :alt="itemData.name"
         @error="handleAvatarError"
         class="avatar-img" />
@@ -25,6 +25,7 @@
 import { useI18n } from 'vue-i18n'
 import type { MatrixContact } from '@/stores/domains/chat/contacts'
 import type { MatrixGroupInfo } from '@/stores/domains/chat/group'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 type UndefinedProps<T> = { [K in keyof T]: T[K] | undefined }
 

@@ -7,7 +7,7 @@
             class="room-preview-dialog__avatar shrink-0 flex items-center justify-center size-[48px] overflow-hidden rounded-[--tjg-radius-full] bg-[--tjg-surface-subtle]">
             <img
               v-if="room.avatarUrl"
-              :src="room.avatarUrl"
+              :src="AvatarUtils.getAvatarUrl(room.avatarUrl)"
               :alt="''"
               class="room-preview-dialog__avatar-img w-full h-full object-cover" />
             <span v-else class="room-preview-dialog__avatar-placeholder text-[--tjg-text-secondary]">
@@ -111,6 +111,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FederationBadge from '@/components/atomic/FederationBadge.vue'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import JoinReasonInput from './JoinReasonInput.vue'
 import type { RoomCardData } from './RoomCard.vue'
 

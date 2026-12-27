@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { useEmojiStore } from '../emoji'
 
-const { emojiUpload, emojiList, showFeedbackMock } = vi.hoisted(() => ({
+const { emojiUpload, emojiList, showFeedbackMock, fetchMediaArrayBufferMock } = vi.hoisted(() => ({
   emojiUpload: vi.fn(),
   emojiList: vi.fn(),
-  showFeedbackMock: vi.fn()
+  showFeedbackMock: vi.fn(),
+  fetchMediaArrayBufferMock: vi.fn()
 }))
 
 const mockUserStore = reactive({
@@ -43,6 +44,10 @@ vi.mock('@/services/matrix/messaging/MatrixEmojiService', () => ({
     emojiUpload,
     emojiList
   }
+}))
+
+vi.mock('@/services/matrix/media/authMediaCache', () => ({
+  fetchMediaArrayBuffer: fetchMediaArrayBufferMock
 }))
 
 vi.mock('@/utils/Logger', () => ({
@@ -84,19 +89,10 @@ describe('EmojiStore', () => {
       mxcUrl: 'mxc://example/emoji1'
     })
     emojiList.mockReset().mockResolvedValue([])
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        arrayBuffer: vi.fn().mockResolvedValue(new TextEncoder().encode('emoji').buffer),
-        blob: vi.fn().mockResolvedValue(new Blob(['emoji'], { type: 'image/webp' })),
-        headers: {
-          get: vi.fn(() => 'image/webp')
-        }
-      })
-    )
+    fetchMediaArrayBufferMock.mockReset().mockResolvedValue({
+      buffer: new TextEncoder().encode('emoji').buffer,
+      contentType: 'image/webp'
+    })
   })
 
   it('uploads a real File when adding emoji from remote image url', async () => {
@@ -105,7 +101,7 @@ describe('EmojiStore', () => {
     const result = await store.addEmoji('https://example.com/emoji.webp')
 
     expect(result).toBe(true)
-    expect(fetch).toHaveBeenCalledWith('https://example.com/emoji.webp', expect.any(Object))
+    expect(fetchMediaArrayBufferMock).toHaveBeenCalledWith('https://example.com/emoji.webp')
     expect(emojiUpload).toHaveBeenCalledTimes(1)
     const [file, name] = emojiUpload.mock.calls[0]
     expect(file).toBeInstanceOf(File)

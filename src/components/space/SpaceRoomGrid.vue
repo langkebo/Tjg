@@ -31,7 +31,7 @@
         <div class="space-room-grid__avatar">
           <img
             v-if="room.avatarUrl"
-            :src="room.avatarUrl"
+            :src="AvatarUtils.getAvatarUrl(room.avatarUrl)"
             :alt="''"
             class="space-room-grid__avatar-img"
             loading="lazy"
@@ -122,6 +122,7 @@ import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/common/EmptyState.vue'
 import SkeletonBase from '@/components/common/SkeletonBase.vue'
 import type { SpaceChildRoom } from '@/composables/space/useSpaceRooms'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineOptions({ name: 'SpaceRoomGrid' })
 

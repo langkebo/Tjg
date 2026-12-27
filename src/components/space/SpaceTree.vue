@@ -48,7 +48,7 @@
           <img
             v-if="node.avatarUrl"
             :data-testid="`space-tree-avatar-img-${node.spaceId}`"
-            :src="node.avatarUrl"
+            :src="AvatarUtils.getAvatarUrl(node.avatarUrl)"
             :alt="''"
             class="space-tree__avatar-img"
             loading="lazy"
@@ -125,6 +125,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useSpaceTree } from '@/composables/space/useSpaceTree'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineOptions({ name: 'SpaceTree' })
 

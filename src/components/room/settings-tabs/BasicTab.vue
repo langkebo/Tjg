@@ -189,7 +189,7 @@ const canEditProfile = computed(() => canEditName.value || canEditTopic.value ||
 
 const avatarHttpUrl = computed(() => {
   if (!avatarUrl.value) return ''
-  return matrixMediaService.getThumbnailUrl(avatarUrl.value, THUMBNAIL_SIZE_SMALL, THUMBNAIL_SIZE_SMALL) ?? ''
+  return matrixMediaService.getMediaDisplayUrl(avatarUrl.value, THUMBNAIL_SIZE_SMALL, THUMBNAIL_SIZE_SMALL) ?? ''
 })
 
 const truncatedRoomId = computed(() => {

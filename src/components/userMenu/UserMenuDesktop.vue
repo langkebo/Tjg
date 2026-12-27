@@ -22,6 +22,7 @@ import { computed } from 'vue'
 import defaultAvatarImg from '@/assets/img/win.png'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useUserStore } from '@/stores/domains/user/user'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import UserMenuDropdown from './UserMenuDropdown.vue'
 import { useUserMenu } from './useUserMenu'
 
@@ -34,7 +35,7 @@ const settingStore = useSettingStore()
 
 const { isOpen, position, isContextMenu, closeMenu, handleMenuItemClick, handleLeftClick } = useUserMenu()
 
-const userAvatar = computed(() => userStore.currentUserAvatarUrl || '')
+const userAvatar = computed(() => AvatarUtils.getAvatarUrl(userStore.currentUserAvatarUrl || ''))
 const defaultAvatar = computed(() => defaultAvatarImg)
 
 const showOnlineStatus = computed(() => settingStore.themePattern !== 'os')

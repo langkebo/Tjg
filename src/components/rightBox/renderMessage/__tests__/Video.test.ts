@@ -128,6 +128,12 @@ vi.mock('@/utils/TauriInvokeHandler', () => ({
   invokeSilently: invokeSilentlyMock
 }))
 
+vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
+  matrixMediaService: {
+    getMediaDisplayUrl: (url: string) => url
+  }
+}))
+
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue')
   return {

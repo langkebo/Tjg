@@ -225,13 +225,9 @@ const scaleText = computed(() => {
 })
 const imageLoading = ref(false)
 const imageLoadFailed = ref(false)
-const currentEncrypted = computed(() => Boolean(encryptedFiles.value[currentIndex.value]))
 
-// 当前显示的图片URL：优先本地 blob（加密图/本地缓存），否则回退远端地址。
-// 加密图的远端地址是密文，任何情况下都不能作为 img 的 src 渲染。
-const currentImage = computed(
-  () => currentBlobSrc.value || (currentEncrypted.value ? '' : imageList.value[currentIndex.value] || '')
-)
+// 当前显示的图片URL：只渲染读取本地文件生成的 blob，绝不把远端直链作为 img 的 src
+const currentImage = computed(() => currentBlobSrc.value)
 
 // 添加鼠标移动处理函数
 const handleMouseMove = (e: MouseEvent) => {
@@ -382,17 +378,27 @@ const loadCurrentImage = async () => {
   const encrypted = Boolean(encryptedFiles.value[index])
 
   imageLoadFailed.value = false
-  // 加密图必须等本地解密读取完成；未加密图可直接使用远端 HTTP 地址
-  imageLoading.value = encrypted
+  imageLoading.value = true
 
   let localPath = localPaths.value[index]
   if (!localPath) {
-    localPath = await downloadEncryptedImage(index)
+    if (encrypted) {
+      // 加密图：下载并解密到本地明文文件
+      localPath = await downloadEncryptedImage(index)
+    } else {
+      // 未加密图：通过认证下载链路（runtimeFetch + Bearer/Proof）落盘后再读取渲染
+      const original = originalList.value[index] || imageList.value[index]
+      if (original) {
+        const name = fileNames.value[index] || extractFileName(original) || `image-${index + 1}.png`
+        const downloaded = await fileDownloadStore.downloadFile(original, name)
+        if (downloaded) localPath = downloaded
+      }
+    }
     if (seq !== loadSeq) return
     if (!localPath) {
       imageLoading.value = false
-      // 加密图没有本地明文且下载失败时展示失败态，绝不回退密文地址
-      imageLoadFailed.value = encrypted
+      // 下载失败时展示失败态，绝不回退远端直链/密文地址
+      imageLoadFailed.value = true
       return
     }
     localPaths.value[index] = localPath
@@ -414,7 +420,7 @@ const loadCurrentImage = async () => {
   } catch (error) {
     if (seq !== loadSeq) return
     imageLoading.value = false
-    imageLoadFailed.value = encrypted
+    imageLoadFailed.value = true
     logger.warn('Failed to read local image:', error)
   }
 }

@@ -97,15 +97,16 @@ describe('mxc:// URL handling', () => {
     expect(AvatarUtils.getAvatarUrl('mxc://example.org/abc123')).toBe('/logo.png')
   })
 
-  it('caches resolved mxc:// URLs', () => {
+  it('does not memoize pending mxc:// resolutions so blob URLs can refresh reactively', () => {
     let callCount = 0
     AvatarUtils.setMxcResolver((url) => {
       callCount++
-      return `https://cdn.example.com/${url.replace('mxc://', '')}`
+      // 首次模拟认证媒体缓存未命中（返回 null → 默认头像），第二次返回 blob URL
+      return callCount === 1 ? null : `blob:mock/${url.replace('mxc://', '')}`
     })
-    AvatarUtils.getAvatarUrl('mxc://example.org/cache-test')
-    AvatarUtils.getAvatarUrl('mxc://example.org/cache-test')
-    expect(callCount).toBe(1)
+    expect(AvatarUtils.getAvatarUrl('mxc://example.org/cache-test')).toBe('/logo.png')
+    expect(AvatarUtils.getAvatarUrl('mxc://example.org/cache-test')).toBe('blob:mock/example.org/cache-test')
+    expect(callCount).toBe(2)
   })
 
   it('re-resolves after cache is cleared', () => {

@@ -16,8 +16,9 @@ export const errorMessagesZh: Record<string, string> = {
   M_CLIENT_PROOF_REQUIRED: '客户端身份校验失败，请重试',
   M_CLIENT_PROOF_REPLAY: '请求校验已过期，请重试',
   M_CLIENT_FORBIDDEN: '仅支持官方桌面端或移动端访问',
-  M_CLIENT_REVOKED: '当前设备已被吊销，请重新登录',
-  M_CLIENT_ATTESTATION_REQUIRED: '需要更新客户端后才能继续使用',
+  M_CLIENT_REVOKED: '当前设备已被吊销，请重新登录并重新绑定设备',
+  M_CLIENT_ATTESTATION_REQUIRED: '应用证明暂不可用或客户端版本过旧，请稍后重试或更新客户端',
+  M_CLIENT_ATTESTATION_UNAVAILABLE: '应用证明服务暂不可用，请稍后重试',
   M_CLIENT_BINDING_MISMATCH: '登录设备与当前会话不匹配，请重新登录',
 
   // 限流类

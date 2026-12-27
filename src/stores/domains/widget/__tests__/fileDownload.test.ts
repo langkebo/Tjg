@@ -95,7 +95,7 @@ describe('fileDownload store', () => {
 
   it('同一文件并发下载只发起一次请求和一次写入', async () => {
     const gate = createDeferred<ArrayBuffer>()
-    downloadBytesMock.mockReturnValue(gate.promise)
+    downloadFileBytesMock.mockReturnValue(gate.promise)
     const store = useFileDownloadStore()
 
     const first = store.downloadFile('https://media.test/a.bin', 'a.bin')
@@ -104,20 +104,20 @@ describe('fileDownload store', () => {
     gate.resolve(new ArrayBuffer(4))
     const [firstPath, secondPath] = await Promise.all([first, second])
 
-    expect(downloadBytesMock).toHaveBeenCalledTimes(1)
+    expect(downloadFileBytesMock).toHaveBeenCalledTimes(1)
     expect(writeFileMock).toHaveBeenCalledTimes(1)
     expect(firstPath).toBe(secondPath)
     expect(firstPath).toBe('/abs/chat-files/a.bin')
   })
 
   it('下载结束后释放任务，后续请求可重新执行', async () => {
-    downloadBytesMock.mockResolvedValue(new ArrayBuffer(4))
+    downloadFileBytesMock.mockResolvedValue(new ArrayBuffer(4))
     const store = useFileDownloadStore()
 
     await store.downloadFile('https://media.test/b.bin', 'b.bin')
     await store.downloadFile('https://media.test/b.bin', 'b.bin')
 
-    expect(downloadBytesMock).toHaveBeenCalledTimes(2)
+    expect(downloadFileBytesMock).toHaveBeenCalledTimes(2)
   })
 
   it('同一加密文件并发下载只解密一次', async () => {
@@ -162,7 +162,7 @@ describe('fileDownload store', () => {
   })
 
   it('同一 URL 保存为不同文件名时互不干扰', async () => {
-    downloadBytesMock.mockResolvedValue(new ArrayBuffer(4))
+    downloadFileBytesMock.mockResolvedValue(new ArrayBuffer(4))
     const store = useFileDownloadStore()
 
     const [firstPath, secondPath] = await Promise.all([
@@ -170,13 +170,13 @@ describe('fileDownload store', () => {
       store.downloadFile('https://media.test/shared.bin', 'b.bin')
     ])
 
-    expect(downloadBytesMock).toHaveBeenCalledTimes(2)
+    expect(downloadFileBytesMock).toHaveBeenCalledTimes(2)
     expect(firstPath).toBe('/abs/chat-files/a.bin')
     expect(secondPath).toBe('/abs/chat-files/b.bin')
   })
 
   it('下载失败后释放任务，重试会重新发起请求', async () => {
-    downloadBytesMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(new ArrayBuffer(4))
+    downloadFileBytesMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(new ArrayBuffer(4))
     const store = useFileDownloadStore()
 
     const failed = await store.downloadFile('https://media.test/c.bin', 'c.bin')
@@ -184,7 +184,7 @@ describe('fileDownload store', () => {
 
     expect(failed).toBeNull()
     expect(retried).toBe('/abs/chat-files/c.bin')
-    expect(downloadBytesMock).toHaveBeenCalledTimes(2)
+    expect(downloadFileBytesMock).toHaveBeenCalledTimes(2)
   })
 
   it('mxc 非加密附件经媒体服务解析后下载，不再直接 fetch mxc', async () => {

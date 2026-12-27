@@ -74,7 +74,7 @@
                     @click.stop="
                       chooseEmoji(
                         {
-                          renderUrl: emojiItem.url,
+                          renderUrl: resolveEmojiDisplaySrc(emojiItem.url),
                           serverUrl: emojiItem.url
                         },
                         'url'
@@ -83,7 +83,7 @@
                     <img
                       :alt="emojiItem.name"
                       :title="emojiItem.name"
-                      :src="emojiItem.url"
+                      :src="resolveEmojiDisplaySrc(emojiItem.url)"
                       loading="lazy"
                       decoding="async"
                       class="emoji-image size-full object-contain rounded-8px transition duration-300 ease-in-out transform-gpu" />
@@ -132,7 +132,7 @@
                         width="60"
                         height="60"
                         preview-disabled
-                        :src="getEmojiRenderUrl(item)"
+                        :src="resolveEmojiDisplaySrc(getEmojiRenderUrl(item))"
                         @contextmenu.prevent="handleContextMenu($event, item)"
                         class="emoji-image size-full object-contain rounded-8px transition duration-300 ease-in-out transform-gpu" />
                     </div>
@@ -191,6 +191,7 @@ import type { ScrollbarInst, VirtualListInst } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useIsMobile } from '@/composables/usePlatform'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { EmojiItem as EmojiListItem } from '@/services/types'
 import { useEmojiStore } from '@/stores/domains/chat/emoji'
 import { useHistoryStore } from '@/stores/domains/chat/history'
@@ -204,6 +205,24 @@ import { useEmojiPagination } from './useEmojiPagination'
 const logger = createLogger('Emoticon')
 
 const isMobileRef = useIsMobile()
+
+/** 表情展示地址：Proof 模式下经认证媒体缓存转为 blob URL；本地/已缓存资源保持原样 */
+const resolveEmojiDisplaySrc = (url?: string): string => {
+  if (!url) return ''
+  if (
+    url.startsWith('blob:') ||
+    url.startsWith('data:') ||
+    url.startsWith('asset://') ||
+    url.startsWith('/') ||
+    url.includes('asset.localhost')
+  ) {
+    return url
+  }
+  if (url.startsWith('mxc://') || /^https?:\/\//i.test(url)) {
+    return matrixMediaService.getMediaDisplayUrl(url) || ''
+  }
+  return url
+}
 
 type TabItem = {
   id: number

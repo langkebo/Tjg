@@ -1,6 +1,6 @@
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
-import { resolveMxcToHttp } from '../media/mxcUrl'
+import { matrixMediaService } from '../media/MatrixMediaService'
 import { Direction } from '../sdkRuntimeConstants'
 import type { RoomEventEncryptionOutcome } from './eventEncryptionInfo'
 import { buildEventEncryptionInfo } from './eventEncryptionInfo'
@@ -190,7 +190,7 @@ export class MatrixRoomTimelineService extends BaseMatrixService {
       for (const entry of toMediaEntries(result)) {
         if (seen.has(entry.url)) continue
         seen.add(entry.url)
-        urls.push({ ...entry, httpUrl: resolveMxcToHttp(client, entry.url) })
+        urls.push({ ...entry, httpUrl: matrixMediaService.getMediaUrl(entry.url) })
       }
       return urls.length > 0 ? { status: 'ok', urls } : { status: 'empty' }
     } catch (err) {
@@ -304,7 +304,7 @@ export class MatrixRoomTimelineService extends BaseMatrixService {
         .createMessagesRequest(roomId, options?.from ?? null, options?.limit ?? 50, Direction.Backward, {
           types: ['m.room.message']
         })
-      const page = normalizeRoomFilesPage(result, (mxcUrl) => resolveMxcToHttp(client, mxcUrl))
+      const page = normalizeRoomFilesPage(result, (mxcUrl) => matrixMediaService.getMediaUrl(mxcUrl))
       // 缺 `chunk` 属协议违例，按失败处理，不把它渲染成「没有文件」
       return page ? { status: 'ok', page } : { status: 'error' }
     } catch (err) {

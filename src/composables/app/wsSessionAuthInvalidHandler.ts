@@ -20,7 +20,7 @@ let sessionAuthInvalidHandling = false
  * @param onLoggedOut 远程登录失效完成后的本地登出回调
  */
 export const registerSessionAuthInvalidHandler = (onLoggedOut: () => void): void => {
-  useMitt.on(MittEnum.SESSION_AUTH_INVALID, async (payload?: { accessToken?: string | null }) => {
+  useMitt.on(MittEnum.SESSION_AUTH_INVALID, async (payload?: { accessToken?: string | null; reason?: string }) => {
     if (sessionAuthInvalidHandling) return
     if (isDesktop() && hasTauriRuntime() && WebviewWindow.getCurrent().label !== 'home') return
     // 用户主动登出期间（清 token → /logout → stopClient），旧 client 的在途请求必然带回 401。
@@ -47,13 +47,39 @@ export const registerSessionAuthInvalidHandler = (onLoggedOut: () => void): void
       }
 
       const { sessionOrchestrator } = await import('@/services/matrix/auth/SessionOrchestrator')
-      if (!(await sessionOrchestrator.hasAuthenticatedSession())) return
-      const { useLoginFlow } = await import('@/shared/composables/useLoginFlow')
-      const { logout } = useLoginFlow()
-      await getSessionEventStrategy().handleRemoteLoginExpired({
-        logout,
-        onLoggedOut
-      })
+      const hasSession = await sessionOrchestrator.hasAuthenticatedSession()
+      const isRevoked = payload?.reason === 'M_CLIENT_REVOKED'
+      if (!hasSession && !isRevoked) return
+
+      if (hasSession) {
+        const { useLoginFlow } = await import('@/shared/composables/useLoginFlow')
+        const { logout } = useLoginFlow()
+        try {
+          await getSessionEventStrategy().handleRemoteLoginExpired({
+            logout,
+            onLoggedOut,
+            ...(payload?.reason ? { reason: payload.reason } : {})
+          })
+        } catch (logoutError) {
+          // 登出失败不能阻断吊销后的设备身份轮换，否则旧密钥会永久残留。
+          logger.error(`处理会话失效登出失败: ${String(logoutError)}`)
+        }
+      }
+
+      // M_CLIENT_REVOKED 表示本机设备密钥已被服务端吊销；即使未完成登出也必须轮换身份，
+      // 避免继续用旧 key_id 登录被服务端持续拒绝。M_CLIENT_BINDING_MISMATCH 只登出，不轮换密钥。
+      if (isRevoked) {
+        try {
+          const { resetClientDeviceIdentity } = await import('@/services/matrix/network/clientAuthProof')
+          await resetClientDeviceIdentity()
+          logger.info('服务端已吊销客户端设备身份，已重置本机设备密钥')
+        } catch (resetError) {
+          logger.warn(`服务端吊销后重置设备身份失败: ${String(resetError)}`)
+        } finally {
+          const { clearAuthenticatedMediaCache } = await import('@/services/matrix/media/authMediaCache')
+          clearAuthenticatedMediaCache()
+        }
+      }
     } catch (error) {
       logger.error(`处理会话失效失败: ${error}`)
     } finally {

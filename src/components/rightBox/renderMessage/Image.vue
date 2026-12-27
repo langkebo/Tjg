@@ -333,17 +333,17 @@ const handleOpenImageViewer = async () => {
 }
 
 /**
- * 把消息里的 `mxc://` 媒体地址解析为可直接加载的 HTTP 地址。
- * 非 mxc 输入原样返回；SDK 未就绪或解析失败时回退原始地址。
+ * 解析用于展示的媒体地址：Proof 模式下经认证媒体缓存异步转成 blob URL，
+ * 首次未命中返回空串，缓存就绪后由修订号触发重新计算。
  */
 const resolveMediaUrl = (url?: string): string => {
   if (!url) return ''
-  if (!url.startsWith('mxc://')) return url
+  if (!url.startsWith('mxc://') && !/^https?:\/\//i.test(url)) return url
   try {
-    return matrixMediaService.getMediaUrl(url) || url
+    return matrixMediaService.getMediaDisplayUrl(url) || ''
   } catch (error) {
     logger.warn('Failed to resolve mxc media url:', error)
-    return url
+    return ''
   }
 }
 

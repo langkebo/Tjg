@@ -76,7 +76,7 @@ vi.mock('@/common/constants', () => ({
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
   matrixMediaService: {
     getUrlPreview: getUrlPreviewMock,
-    getMediaUrl: (url: string) => url
+    getMediaDisplayUrl: (url: string) => url
   }
 }))
 

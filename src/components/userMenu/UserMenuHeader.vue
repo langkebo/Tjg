@@ -62,6 +62,7 @@ import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useUserStore } from '@/stores/domains/user/user'
 import { useUserStatusStore } from '@/stores/domains/user/userStatus'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('UserMenuHeader')
@@ -86,7 +87,7 @@ const matrixStore = useMatrixStore()
 
 const displayName = computed(() => userStore.currentUserDisplayName || 'User')
 const userId = computed(() => matrixStore.userId || '')
-const userAvatar = computed(() => userStore.currentUserAvatarUrl || '')
+const userAvatar = computed(() => AvatarUtils.getAvatarUrl(userStore.currentUserAvatarUrl || ''))
 const defaultAvatar = computed(() => defaultAvatarImg)
 
 const currentStatusId = ref(userStatusStore.stateId || 'online')

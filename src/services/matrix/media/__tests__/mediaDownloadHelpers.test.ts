@@ -140,18 +140,17 @@ describe('downloadFileBytes', () => {
     expect(result).toBeInstanceOf(Uint8Array)
   })
 
-  it('should fall back to access_token query param if auth endpoint also fails', async () => {
-    downloadRaw
-      .mockRejectedValueOnce(transportError(404))
-      .mockRejectedValueOnce(transportError(404))
-      .mockResolvedValueOnce(new ArrayBuffer(0))
+  it('never leaks the access token into the download URL when the auth endpoint also fails', async () => {
+    downloadRaw.mockRejectedValueOnce(transportError(404)).mockRejectedValueOnce(transportError(404))
     const client = createClient({ token: 'tok', homeserverUrl: 'https://hs.example.com' })
     const downloadUrl = 'https://hs.example.com/_matrix/media/v3/download/server/media1'
 
-    await downloadFileBytes(client, 'mxc://server/media1', () => downloadUrl, t)
+    await expect(downloadFileBytes(client, 'mxc://server/media1', () => downloadUrl, t)).rejects.toThrow()
 
-    const queryUrl = `${downloadUrl}?access_token=tok`
-    expect(downloadRaw).toHaveBeenLastCalledWith(queryUrl)
+    expect(downloadRaw).toHaveBeenCalledTimes(2)
+    for (const call of downloadRaw.mock.calls) {
+      expect(String(call[0])).not.toContain('access_token=')
+    }
   })
 
   it('should rethrow non-404 errors', async () => {

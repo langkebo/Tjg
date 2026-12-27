@@ -508,6 +508,23 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
         }
     }
 
+    /** 删除设备身份硬件密钥（服务端吊销后重置安装身份）。 */
+    @Command
+    @Synchronized
+    fun deviceIdentityDeleteKey(invoke: Invoke) {
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (keyStore.containsAlias(DEVICE_IDENTITY_KEY_ALIAS)) {
+                keyStore.deleteEntry(DEVICE_IDENTITY_KEY_ALIAS)
+            }
+            val ret = JSObject()
+            ret.put("ok", true)
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject("android keystore device identity delete failed: ${e.message}")
+        }
+    }
+
     /** BigInteger 坐标转固定长度无符号大端字节（不足左侧补零，多余的仅允许符号零字节）。 */
     private fun fixedLengthUnsigned(value: BigInteger, length: Int): ByteArray {
         val raw = value.toByteArray()

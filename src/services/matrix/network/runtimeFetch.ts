@@ -146,7 +146,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
           logger.warn(`nativeFetch ${method} ${url} -> ${response.status}`)
         }
       }
-      notifySessionInvalid(url, response, extractAccessToken(url, input, normalizedInit))
+      notifySessionInvalid(url, response, extractAccessToken(input, normalizedInit))
       return response
     } catch (error) {
       // Tauri plugin-http 在请求被主动取消（SDK 显式 abort 或插件自身资源表竞态）时，
@@ -197,7 +197,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
           () => applyClientProofHeaders(fallbackUrl, fallbackInit, fallbackInput)
         )
         metrics.browserFallbackSuccesses += 1
-        notifySessionInvalid(url, fallbackResponse, extractAccessToken(url, fallbackInput, fallbackInit))
+        notifySessionInvalid(url, fallbackResponse, extractAccessToken(fallbackInput, fallbackInit))
         return fallbackResponse
       } catch (fallbackError) {
         if (isSignalAborted(init) || (fallbackError as { name?: unknown })?.name === 'AbortError') {
@@ -233,7 +233,7 @@ export function getRuntimeAwareFetch(): typeof globalThis.fetch {
       const prepared = await applyClientProofHeaders(url, init, input)
       try {
         const response = await globalThis.fetch(input, withOmittedCredentials(prepared))
-        notifySessionInvalid(url, response, extractAccessToken(url, input, init))
+        notifySessionInvalid(url, response, extractAccessToken(input, init))
         return response
       } catch (error) {
         if (isSignalAborted(prepared) || (error as { name?: unknown })?.name === 'AbortError') {

@@ -5,7 +5,7 @@
       <img
         v-if="space.avatarUrl"
         data-testid="space-header-avatar-img"
-        :src="space.avatarUrl"
+        :src="AvatarUtils.getAvatarUrl(space.avatarUrl)"
         :alt="''"
         class="space-header__avatar-img" />
       <span v-else data-testid="space-header-avatar-placeholder" class="space-header__avatar-placeholder">
@@ -95,6 +95,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 defineOptions({ name: 'SpaceHeader' })
 

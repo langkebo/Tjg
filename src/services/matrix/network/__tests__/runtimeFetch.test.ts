@@ -452,7 +452,7 @@ describe('runtimeFetch 会话失效广播', () => {
     expect(emitMock).toHaveBeenCalledWith(expect.anything(), { accessToken: 'old-token' })
   })
 
-  it('缺少 Authorization 头时从 access_token 查询参数提取 token', async () => {
+  it('禁止从 access_token 查询参数提取 token（只认 Authorization 头）', async () => {
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} } as Window & { __TAURI_INTERNALS__: unknown })
     ;(nativeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(mockUnknownTokenResponse())
 
@@ -460,7 +460,7 @@ describe('runtimeFetch 会话失效广播', () => {
     await runtimeFetch('https://matrix.test/_matrix/client/v3/sync?access_token=query-token')
 
     await vi.waitFor(() => expect(emitMock).toHaveBeenCalled())
-    expect(emitMock).toHaveBeenCalledWith(expect.anything(), { accessToken: 'query-token' })
+    expect(emitMock).toHaveBeenCalledWith(expect.anything(), { accessToken: null })
   })
 
   it('非 M_UNKNOWN_TOKEN 的 401 不触发会话失效', async () => {

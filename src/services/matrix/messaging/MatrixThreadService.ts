@@ -11,7 +11,7 @@ import type { EventType, MatrixEvent, Room } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { matrixClientService } from '../MatrixClientService'
-import { resolveMxcToHttp } from '../media/mxcUrl'
+import { resolveAuthenticatedDisplayUrl } from '../media/authMediaCache'
 import { MatrixThreadApi } from './MatrixThreadApi'
 import { MatrixThreadState } from './MatrixThreadState'
 import { collectChildEvents } from './relationEventSource'
@@ -266,7 +266,7 @@ class MatrixThreadService extends BaseMatrixService {
   /** 解析线程内媒体地址（mxc:// → https），供端上直接作为图片 src 使用 */
   resolveMediaUrl(mxcUrl?: string, size = 320): string | null {
     if (!mxcUrl) return null
-    return resolveMxcToHttp(matrixClientService.getClient(), mxcUrl, size, size)
+    return resolveAuthenticatedDisplayUrl(matrixClientService.getClient(), mxcUrl, size, size)
   }
 
   private buildDisplayMessageFromReply(room: Room | undefined, reply: ThreadReplyResponse): ThreadDisplayMessage {

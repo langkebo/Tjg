@@ -438,6 +438,15 @@
       "i18nKey": "error.matrix.client_attestation_required"
     },
     {
+      "errcode": "M_CLIENT_ATTESTATION_UNAVAILABLE",
+      "httpStatus": 503,
+      "category": "client_proof",
+      "kind": "retryable",
+      "retryable": true,
+      "i18nKey": "error.matrix.client_attestation_unavailable",
+      "note": "应用证明验证服务临时不可用，客户端应退避重试，不提示升级客户端"
+    },
+    {
       "errcode": "M_CLIENT_BINDING_MISMATCH",
       "httpStatus": 403,
       "category": "installation",

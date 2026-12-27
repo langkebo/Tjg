@@ -1,5 +1,5 @@
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useMitt } from '@/composables/common/useMitt'
@@ -33,8 +33,22 @@ export function useChatSidebarFiles(options: { active: () => boolean; roomId: ()
 
   /** 文件列表：分页扫描出的附件消息，以及是否还有更早历史 */
   const files = ref<RoomFileEntry[]>([])
-  /** 图片缩略图（eventId → URL）；加密附件不在此列，模板回落到类型图标 */
-  const thumbnails = ref<Record<string, string>>({})
+  /** 加载失败缩略图记录（eventId → true），避免重复尝试破图 */
+  const failedThumbnails = ref<Record<string, boolean>>({})
+  /**
+   * 图片缩略图（eventId → URL）；加密附件不在此列，模板回落到类型图标。
+   * 使用 computed 派生以便认证媒体 blob 就绪（修订号变化）后自动重新计算。
+   */
+  const thumbnails = computed<Record<string, string>>(() => {
+    const next: Record<string, string> = {}
+    for (const file of files.value) {
+      if (file.kind !== 'image' || file.encrypted) continue
+      if (failedThumbnails.value[file.eventId]) continue
+      const thumbnail = matrixMediaService.getMediaDisplayUrl(file.url, 64, 64)
+      if (thumbnail) next[file.eventId] = thumbnail
+    }
+    return next
+  })
   /** 正在下载的文件，避免同一行被重复点击 */
   const downloadingIds = ref<string[]>([])
   const nextToken = ref<string | null>(null)
@@ -50,26 +64,12 @@ export function useChatSidebarFiles(options: { active: () => boolean; roomId: ()
   const resetFiles = (): void => {
     filesRequestId += 1
     files.value = []
-    thumbnails.value = {}
+    failedThumbnails.value = {}
     nextToken.value = null
     filesLoaded.value = false
     filesError.value = false
     filesUnsupported.value = false
     filesLoading.value = false
-  }
-
-  /**
-   * 缩略图只对「未加密的图片」生成：加密附件必须先解密才能出图，
-   * 为列表预取解密成本过高，回落到类型图标更诚实。解析失败也走同一回落。
-   */
-  const refreshThumbnails = (): void => {
-    const next: Record<string, string> = {}
-    for (const file of files.value) {
-      if (file.kind !== 'image' || file.encrypted) continue
-      const thumbnail = matrixMediaService.getThumbnailUrl(file.url, 64, 64)
-      if (thumbnail) next[file.eventId] = thumbnail
-    }
-    thumbnails.value = next
   }
 
   /**
@@ -98,7 +98,6 @@ export function useChatSidebarFiles(options: { active: () => boolean; roomId: ()
         ? result.page.files.filter((entry) => !files.value.some((existing) => existing.eventId === entry.eventId))
         : result.page.files
       files.value = more ? [...files.value, ...appended] : appended
-      refreshThumbnails()
       nextToken.value = result.page.nextToken
       filesUnsupported.value = false
     } else if (result.status === 'unsupported') {
@@ -145,10 +144,8 @@ export function useChatSidebarFiles(options: { active: () => boolean; roomId: ()
 
   /** 缩略图加载失败（mxc 解析结果不可用）：移除该项，模板自动回落类型图标，不显示破图 */
   const markThumbnailFailed = (eventId: string): void => {
-    if (!(eventId in thumbnails.value)) return
-    const next = { ...thumbnails.value }
-    delete next[eventId]
-    thumbnails.value = next
+    if (failedThumbnails.value[eventId]) return
+    failedThumbnails.value = { ...failedThumbnails.value, [eventId]: true }
   }
 
   const fileDisplayName = (file: RoomFileEntry): string => file.name || t('home.chat_sidebar.files.unnamed')

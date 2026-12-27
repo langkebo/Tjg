@@ -40,7 +40,7 @@
           :data-room-id="room.roomId"
           @click="openRoom(room)">
           <div class="child-avatar">
-            <img v-if="room.avatarUrl" :src="room.avatarUrl" :alt="room.name" />
+            <img v-if="room.avatarUrl" :src="AvatarUtils.getAvatarUrl(room.avatarUrl)" :alt="room.name" />
             <van-icon v-else name="chat-o" size="20" />
           </div>
           <div class="child-name">{{ room.name || room.roomId }}</div>
@@ -66,6 +66,7 @@ import type { SpaceChildRoom } from '@/composables/space/useSpaceRooms'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import { useMobileErrorText } from '@/mobile/composables/useMobileErrorText'
 import { matrixRoomMembershipService } from '@/services/matrix/room/MembershipService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 /**

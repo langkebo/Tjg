@@ -205,6 +205,9 @@ export function useWsEventHandler() {
 
     registerSessionAuthInvalidHandler(() => settingStore.toggleLogin(false, false))
     registerClientProofRejectedHandler()
+    void import('@/services/matrix/network/clientAuthProof').then(({ reportClientDeviceIdentityHealth }) =>
+      reportClientDeviceIdentityHealth()
+    )
 
     useMitt.on(WsResponseMessageType.INVALID_USER, (param: { uid: string }) => {
       logger.debug('无效用户')

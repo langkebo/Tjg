@@ -5,10 +5,10 @@ import pLimit from 'p-limit'
 import { defineStore } from 'pinia'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { StoresEnum } from '@/enums'
+import { fetchMediaArrayBuffer } from '@/services/matrix/media/authMediaCache'
 import { matrixEmojiService } from '@/services/matrix/messaging/MatrixEmojiService'
 import type { EmojiItem as EmojiItemType } from '@/services/types'
 import { useUserStore } from '@/stores/domains/user/user'
-import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
 import { md5FromString } from '@/utils/Md5Util'
 import { detectRemoteFileType, getDownloadBaseDir, getDownloadBaseDirPath, getUserEmojiDir } from '@/utils/PathUtil'
@@ -28,16 +28,10 @@ export const useEmojiStore = defineStore(StoresEnum.EMOJI, () => {
   const userStore = useUserStore()
   const emojiList = shallowRef<EmojiItemType[]>([])
   const currentEmojiOwnerUid = ref<string | null>(null)
-  let emojiWorker: Worker | null = null
-
   const resetEmojiState = () => {
     emojiList.value = []
     isLoading.value = false
     isPrefetching.value = false
-    if (emojiWorker) {
-      emojiWorker.terminate()
-      emojiWorker = null
-    }
   }
 
   watch(
@@ -50,47 +44,10 @@ export const useEmojiStore = defineStore(StoresEnum.EMOJI, () => {
     { immediate: true }
   )
 
-  const getEmojiWorker = () => {
-    if (typeof Worker === 'undefined') {
-      return null
-    }
-    if (!emojiWorker) {
-      emojiWorker = new Worker(new URL('@/workers/imageDownloader.ts', import.meta.url), { type: 'module' })
-    }
-    return emojiWorker
-  }
-
   const downloadEmoji = async (url: string) => {
-    const worker = getEmojiWorker()
-    if (!worker) {
-      // 用户自定义表情 URL（动态 host）
-      const buffer = await HttpClient.downloadBytes(url, { allowDynamicHost: true })
-      return new Uint8Array(buffer)
-    }
-
-    return await new Promise<Uint8Array>((resolve, reject) => {
-      const handleMessage = (event: MessageEvent<unknown>) => {
-        const data = event.data as Record<string, unknown>
-        if (!data || data.url !== url) return
-        cleanup()
-        if (data.success && data.buffer) {
-          resolve(new Uint8Array(data.buffer as ArrayBuffer))
-        } else {
-          reject(new Error((data.error as string) || '下载表情失败'))
-        }
-      }
-      const handleError = (event: ErrorEvent) => {
-        cleanup()
-        reject(new Error(event.message))
-      }
-      const cleanup = () => {
-        worker.removeEventListener('message', handleMessage)
-        worker.removeEventListener('error', handleError)
-      }
-      worker.addEventListener('message', handleMessage)
-      worker.addEventListener('error', handleError)
-      worker.postMessage({ url })
-    })
+    // 表情媒体经认证媒体 helper 走 runtimeFetch（携带 Bearer + Proof），禁止裸 fetch
+    const { buffer } = await fetchMediaArrayBuffer(url)
+    return new Uint8Array(buffer)
   }
 
   const resolveEmojiExt = async (url: string) => {
@@ -126,8 +83,7 @@ export const useEmojiStore = defineStore(StoresEnum.EMOJI, () => {
   }
 
   const createUploadFileFromUrl = async (url: string) => {
-    // 用户自定义表情 URL（动态 host）
-    const buffer = await HttpClient.downloadBytes(url, { allowDynamicHost: true })
+    const { buffer } = await fetchMediaArrayBuffer(url)
     const mimeType = await resolveEmojiMimeType(url)
     const blob = new Blob([buffer], { type: mimeType })
     const ext = Object.entries(MIME_TYPE_BY_EXTENSION).find(([, value]) => value === mimeType)?.[0] || 'png'

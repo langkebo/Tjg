@@ -133,7 +133,9 @@ pub fn get_secure_storage_service_name() -> String {
 use crate::command::chat_history_command::query_chat_history;
 use crate::command::contact_command::list_contacts_command;
 use crate::command::database_command::{migrate_user_database, switch_user_database};
-use crate::command::device_identity_command::{get_client_device_identity, sign_client_proof};
+use crate::command::device_identity_command::{
+    get_client_device_identity, reset_client_device_identity, sign_client_proof,
+};
 use crate::command::file_manager_command::debug_message_stats;
 use crate::command::file_manager_command::get_navigation_items;
 use crate::command::file_manager_command::query_files;
@@ -905,6 +907,7 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         session_secret_encrypt,
         session_secret_decrypt,
         get_client_device_identity,
+        reset_client_device_identity,
         sign_client_proof,
     ]
 }

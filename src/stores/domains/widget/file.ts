@@ -2,6 +2,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { join } from '@tauri-apps/api/path'
 import { defineStore } from 'pinia'
 import { StoresEnum } from '@/enums'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { getDownloadBaseDirPath } from '@/utils/PathUtil'
 
 /**
@@ -49,9 +50,9 @@ export const useFileStore = defineStore(StoresEnum.FILE, () => {
       files.map(async (file) => {
         let displayUrl: string
 
-        if (file.url.startsWith('http')) {
-          // HTTP URL 直接使用
-          displayUrl = file.url
+        if (file.url.startsWith('mxc://') || /^https?:\/\//i.test(file.url)) {
+          // 认证媒体链路：mxc:// 与远程 HTTP 均经 runtimeFetch 拉取并生成 blob URL
+          displayUrl = (await matrixMediaService.ensureMediaDisplayUrl(file.url)) ?? ''
         } else {
           // 相对路径需要拼接基础目录的绝对路径
           // 移动端使用 AppData，PC 端使用 Resource

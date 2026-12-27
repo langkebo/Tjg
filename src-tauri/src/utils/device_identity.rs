@@ -50,6 +50,10 @@ pub struct ClientDeviceIdentityView {
     pub public_key: String,
     pub algorithm: String,
     pub proof_version: String,
+    /// 私钥保管后端：`hardware`（移动端 Keystore/Secure Enclave）或 `software`。
+    pub backing: String,
+    /// 移动端本应使用硬件密钥却回退到软件密钥时为 true，用于前端降级告警。
+    pub degraded: bool,
 }
 
 /// 单次请求的 Proof 头集合（字段与 `signed_proof_headers` 组装规则一致）。
@@ -68,6 +72,41 @@ pub struct ClientProofHeaders {
     /// `X-Tjg-Attestation`（平台应用证明凭证；桌面端或不可用时缺省）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attestation: Option<String>,
+}
+
+impl ClientProofHeaders {
+    /// 转为 HTTP 头键值对，名称/顺序与前端 `CLIENT_PROOF_HEADER_NAMES` 一致。
+    ///
+    /// 供 Rust 侧直连 Matrix/Synapse 端点的请求（例如管理员状态校验）附加 Proof，
+    /// 避免这类请求在 `app_only` 模式下被中间件拒绝。
+    pub fn to_http_headers(&self) -> Vec<(&'static str, String)> {
+        let mut entries = vec![
+            ("X-Tjg-Proof-Version", self.proof_version.clone()),
+            ("X-Tjg-Install-Id", self.install_id.clone()),
+            ("X-Tjg-Key-Id", self.key_id.clone()),
+            ("X-Tjg-Timestamp", self.timestamp.clone()),
+            ("X-Tjg-Nonce", self.nonce.clone()),
+            ("X-Tjg-Token-Hash", self.token_hash.clone()),
+            ("X-Tjg-Proof", self.proof.clone()),
+        ];
+        if let Some(public_key) = self
+            .public_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            entries.push(("X-Tjg-Public-Key", public_key.to_string()));
+        }
+        if let Some(attestation) = self
+            .attestation
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            entries.push(("X-Tjg-Attestation", attestation.to_string()));
+        }
+        entries
+    }
 }
 
 /// 持久化的设备身份元数据。
@@ -224,13 +263,22 @@ fn canonicalize_public_jwk(jwk: &str) -> Result<String, String> {
     Ok(canonical)
 }
 
-fn build_view(install_id: &str, key_id: String, canonical_jwk: &str) -> ClientDeviceIdentityView {
+fn build_view(
+    install_id: &str,
+    key_id: String,
+    canonical_jwk: &str,
+    backing: &str,
+) -> ClientDeviceIdentityView {
+    let degraded =
+        backing == BACKING_SOFTWARE && cfg!(any(target_os = "android", target_os = "ios"));
     ClientDeviceIdentityView {
         install_id: install_id.to_string(),
         key_id,
         public_key: URL_SAFE_NO_PAD.encode(canonical_jwk.as_bytes()),
         algorithm: "ES256".to_string(),
         proof_version: PROOF_VERSION.to_string(),
+        backing: backing.to_string(),
+        degraded,
     }
 }
 
@@ -275,7 +323,7 @@ fn parse_software_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, St
         return Err("stored device identity public key mismatch".to_string());
     }
     Ok(LoadedIdentity {
-        view: build_view(&stored.install_id, key_id, &public_key),
+        view: build_view(&stored.install_id, key_id, &public_key, BACKING_SOFTWARE),
         signer: IdentitySigner::Software(signing_key),
     })
 }
@@ -298,7 +346,7 @@ fn parse_hardware_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, St
         return Err("platform device identity key does not match stored metadata".to_string());
     }
     Ok(LoadedIdentity {
-        view: build_view(&stored.install_id, key_id, &canonical),
+        view: build_view(&stored.install_id, key_id, &canonical, BACKING_HARDWARE),
         signer: IdentitySigner::Platform,
     })
 }
@@ -438,6 +486,22 @@ pub fn public_identity() -> Result<ClientDeviceIdentityView, String> {
     ensure_identity().map(|identity| identity.view)
 }
 
+/// 清除本机设备身份（安全存储元数据 + 移动端硬件密钥）并立即生成新的身份。
+///
+/// 仅在服务端返回 `M_CLIENT_REVOKED` 且本地会话已清理后调用；新 `install_id`/`key_id`
+/// 会以新的安装记录重新绑定，避免被吊销的旧密钥导致持续 `403`。
+pub fn reset_device_identity() -> Result<ClientDeviceIdentityView, String> {
+    {
+        let mut guard = lock_identity();
+        *guard = None;
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    mobile_identity_key::delete_key()?;
+    SecureStore::delete(STORAGE_KEY).map_err(|e| format!("delete device identity: {e}"))?;
+    info!("reset client device identity after server revocation");
+    public_identity()
+}
+
 fn nonce_bytes() -> String {
     let mut bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -575,6 +639,17 @@ pub fn sign_proof(
     token: Option<&str>,
     include_public_key: bool,
 ) -> Result<ClientProofHeaders, String> {
+    sign_proof_with_timestamp(method, path, token, include_public_key, None)
+}
+
+/// 使用可选的客户端校准时间戳（毫秒）生成 Proof；`None` 时使用本机当前时间。
+pub fn sign_proof_with_timestamp(
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    include_public_key: bool,
+    timestamp_ms: Option<i64>,
+) -> Result<ClientProofHeaders, String> {
     let method = method.trim();
     if method.is_empty() {
         return Err("method must not be empty".to_string());
@@ -588,7 +663,9 @@ pub fn sign_proof(
         Some(value) if !value.is_empty() => sha256_hex(value),
         _ => ANONYMOUS_TOKEN_HASH.to_string(),
     };
-    let timestamp_ms = now_ms();
+    let timestamp_ms = timestamp_ms
+        .filter(|value| *value > 0)
+        .unwrap_or_else(now_ms);
     let nonce = nonce_bytes();
     let attestation = client_attestation::collect();
     let proof = build_signed_proof(
@@ -668,6 +745,72 @@ mod tests {
         }
         out.extend_from_slice(&body);
         out
+    }
+
+    #[test]
+    fn proof_headers_to_http_headers_match_contract_names_and_optionals() {
+        let base = ClientProofHeaders {
+            proof_version: "1".to_string(),
+            install_id: "install-1".to_string(),
+            key_id: "key-1".to_string(),
+            timestamp: "1700000000000".to_string(),
+            nonce: "nonce-1234567890abcdef".to_string(),
+            token_hash: "a".repeat(64),
+            proof: "v1.payload.signature".to_string(),
+            public_key: None,
+            attestation: None,
+        };
+        let names = |headers: &ClientProofHeaders| {
+            headers
+                .to_http_headers()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&base),
+            vec![
+                "X-Tjg-Proof-Version",
+                "X-Tjg-Install-Id",
+                "X-Tjg-Key-Id",
+                "X-Tjg-Timestamp",
+                "X-Tjg-Nonce",
+                "X-Tjg-Token-Hash",
+                "X-Tjg-Proof",
+            ]
+        );
+
+        let with_optionals = ClientProofHeaders {
+            public_key: Some("  public-key-jwk  ".to_string()),
+            attestation: Some("  attestation-token  ".to_string()),
+            ..base.clone()
+        };
+        let http_headers = with_optionals.to_http_headers();
+        let token_hash = "a".repeat(64);
+        assert_eq!(
+            http_headers
+                .iter()
+                .map(|(name, value)| (*name, value.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("X-Tjg-Proof-Version", "1"),
+                ("X-Tjg-Install-Id", "install-1"),
+                ("X-Tjg-Key-Id", "key-1"),
+                ("X-Tjg-Timestamp", "1700000000000"),
+                ("X-Tjg-Nonce", "nonce-1234567890abcdef"),
+                ("X-Tjg-Token-Hash", token_hash.as_str()),
+                ("X-Tjg-Proof", "v1.payload.signature"),
+                ("X-Tjg-Public-Key", "public-key-jwk"),
+                ("X-Tjg-Attestation", "attestation-token"),
+            ]
+        );
+
+        let blank_optionals = ClientProofHeaders {
+            public_key: Some("   ".to_string()),
+            attestation: Some(String::new()),
+            ..base
+        };
+        assert_eq!(names(&blank_optionals).len(), 7);
     }
 
     #[test]

@@ -4,6 +4,7 @@ import type { useWaveformRenderer } from '@/composables/chat/useWaveformRenderer
 import { useAudioFileManager } from '@/composables/common/useAudioFileManager'
 import type { useAudioPlayback } from '@/composables/common/useAudioPlayback'
 import { useIntersectionTaskQueue } from '@/composables/common/useIntersectionTaskQueue'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { matrixVoiceService } from '@/services/matrix/media/MatrixVoiceService'
 import type { VoiceBody } from '@/services/types'
 import { useUserStore } from '@/stores/domains/user/user'
@@ -112,7 +113,14 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
 
     const task = (async () => {
       if (!hasEncryptedFile() || !rawAudioUrl()) {
-        return fallbackUrl()
+        const raw = body().mxcUrl || body().url
+        if (!raw) return fallbackUrl()
+        // Proof 模式下音频也必须经认证媒体缓存（runtimeFetch → blob URL），不能直接把直链交给 Audio
+        const resolved = await matrixMediaService.ensureMediaDisplayUrl(raw)
+        if (!resolved) {
+          throw new Error('Failed to resolve voice media URL')
+        }
+        return resolved
       }
 
       const localPath = body().localPath
@@ -205,7 +213,7 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
       try {
         await loadWaveform()
         const source = await resolveSource()
-        const playable = hasEncryptedFile() ? await fileManager.getAudioUrl(source) : fallbackUrl()
+        const playable = hasEncryptedFile() ? await fileManager.getAudioUrl(source) : source
         await playback.createAudioElement(playable, duration.value)
         return true
       } catch (error) {

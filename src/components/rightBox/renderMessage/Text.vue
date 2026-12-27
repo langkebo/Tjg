@@ -69,7 +69,11 @@
         class="text-card"
         @click="openUrl(item)">
         <div v-if="urlMap[item].image" class="text-card-image-wrapper">
-          <img class="text-card-image" :src="urlMap[item].image" :alt="urlMap[item].title" @error="onImageLoadError" />
+          <img
+            class="text-card-image"
+            :src="resolvePreviewImage(urlMap[item].image)"
+            :alt="urlMap[item].title"
+            @error="onImageLoadError" />
         </div>
         <div class="text-card-link-content">
           <span class="text-[length:var(--tjg-font-size-base)] line-clamp-1">{{ urlMap[item].title }}</span>
@@ -85,6 +89,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useClipboard } from '@/composables/common/useClipboard'
 import { openExternalUrl } from '@/composables/common/useLinkSegments'
 import { useIsMobile } from '@/composables/usePlatform'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { TextBody } from '@/services/types'
 import { useGroupStore } from '@/stores/domains/chat/group'
 
@@ -105,6 +110,17 @@ const props = defineProps<{
 }>()
 // 获取所有匹配的字符串
 const urlMap = props.body.urlContentMap || {}
+
+/** 链接预览图经认证媒体缓存解析（Proof 模式下为 blob URL，外部图片也走 runtimeFetch） */
+const resolvePreviewImage = (url?: string): string => {
+  if (!url) return ''
+  if (!url.startsWith('mxc://') && !/^https?:\/\//i.test(url)) return url
+  try {
+    return matrixMediaService.getMediaDisplayUrl(url, 240, 240) || ''
+  } catch {
+    return ''
+  }
+}
 const keys = Object.keys(urlMap)
 // 正则表达式常量用于匹配URL
 const URL_REGEX = /https?:\/\/[^\s<]+[^<.,:;"')\]\s]/g

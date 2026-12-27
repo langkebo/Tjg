@@ -10,6 +10,7 @@ import { matrixVerificationService } from '@/services/matrix/crypto/MatrixVerifi
 import { matrixWorkerHost } from '@/services/matrix/MatrixWorkerHost'
 import { matrixWsBridge } from '@/services/matrix/MatrixWsBridge'
 import { patchMatrixSessionSnapshot } from '@/services/matrix/matrixSessionState'
+import { clearAuthenticatedMediaCache } from '@/services/matrix/media/authMediaCache'
 import { clearDndMirrorCache } from '@/services/matrix/notifications/dndMirror'
 import { clearInvitePolicyCache } from '@/services/matrix/user/invitePolicy'
 import { matrixPresenceService } from '@/services/matrix/user/MatrixPresenceService'
@@ -68,6 +69,8 @@ export class SessionLogoutService {
       // 邀请策略缓存按 userId 隔离，登出必须回收当前账号那一条：
       // 否则同设备换账号后仍可能读到上一个账号的策略（与未读账本同理，主动回收）。
       clearInvitePolicyCache(port.matrix.getUserId())
+      // 释放认证媒体 blob: 对象 URL，避免登出/切换账号后残留上一会话的媒体内存占用与可达引用
+      clearAuthenticatedMediaCache()
 
       // 加密附件解密后的明文按账号落盘（userData/{uid}/encrypted-media），登出必须整目录回收：
       // 否则同设备换账号后，上一个账号的图片/音视频明文仍留在磁盘上。

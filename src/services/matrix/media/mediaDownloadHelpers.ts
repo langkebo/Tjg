@@ -179,19 +179,10 @@ export async function downloadFileBytes(
         // 该 URL 由 SDK 的 media manager 按路由表构建（`/_matrix/client/v1/media/download/...`），
         // 不在客户端手拼 —— 手拼既会产生硬编码 `/_matrix` 字面量（`check:ratchet` 会拦），
         // 也曾经因为少一个 `/` 拼成 `hs.example.com_matrix/...`，使这条兜底永远 404。
-        try {
-          const authDownloadUrl = client.getMediaManager().getDownloadUrl(mediaUrl, { useAuthentication: true })
-          const buffer = await matrixHttpClient.downloadRaw(authDownloadUrl, {
-            headers: { Authorization: `Bearer ${accessToken}` }
-          })
-          return new Uint8Array(buffer)
-        } catch {
-          // fall through to the query-token fallback below
-        }
-        // Last fallback: access_token in query (only if all else fails)
-        const separator = downloadUrl.includes('?') ? '&' : '?'
-        const queryUrl = `${downloadUrl}${separator}access_token=${encodeURIComponent(accessToken)}`
-        const buffer = await matrixHttpClient.downloadRaw(queryUrl)
+        const authDownloadUrl = client.getMediaManager().getDownloadUrl(mediaUrl, { useAuthentication: true })
+        const buffer = await matrixHttpClient.downloadRaw(authDownloadUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        })
         return new Uint8Array(buffer)
       }
       throw err

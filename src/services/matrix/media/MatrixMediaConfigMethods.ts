@@ -1,6 +1,12 @@
 import type { MediaManager } from '@/services/matrix/sdk'
 import { BaseMatrixService } from '../BaseMatrixService'
 import {
+  ensureAuthenticatedMediaObjectUrl,
+  isAuthenticatedMediaCacheActive,
+  resolveAuthenticatedDisplayUrl,
+  resolveAuthenticatedMediaHttpUrl
+} from './authMediaCache'
+import {
   deleteMediaById,
   fetchAuthenticatedMediaConfig,
   fetchMediaConfig,
@@ -37,16 +43,51 @@ export abstract class MatrixMediaConfigMethods extends BaseMatrixService {
    * 解析失败时返回 null。
    */
   getMediaUrl(mxcUrl: string, width?: number, height?: number): string | null {
+    // Proof 启用时下载地址也走认证媒体端点（MSC3916），避免未认证端点被 app_only 拦截
+    if (isAuthenticatedMediaCacheActive() && mxcUrl.startsWith('mxc://')) {
+      const authenticated = resolveAuthenticatedMediaHttpUrl(this.getClient(), mxcUrl, width, height)
+      if (authenticated) return authenticated
+    }
     // 统一走 resolveMxcToHttp（优先 client 级 mxcUrlToHttp，ProfileManager 仅回退）
     return resolveMxcToHttp(this.getClient(), mxcUrl, width, height)
   }
 
   /**
-   * 将 mxc:// 地址解析为指定尺寸的缩略图 HTTP 地址。
-   * 解析失败时返回 null。
+   * 将 mxc:// 地址解析为指定尺寸的缩略图地址。
+   * Proof 开启时返回认证缩略图端点，避免绕过 `runtimeFetch` 认证媒体链路；解析失败时返回 null。
    */
   getThumbnailUrl(mxcUrl: string, width: number, height: number): string | null {
-    return resolveMxcToHttp(this.getClient(), mxcUrl, width, height)
+    const client = this.getClient()
+    if (isAuthenticatedMediaCacheActive() && mxcUrl.startsWith('mxc://')) {
+      return resolveAuthenticatedMediaHttpUrl(client, mxcUrl, width, height)
+    }
+    return resolveMxcToHttp(client, mxcUrl, width, height)
+  }
+
+  /** 乐观渲染阶段客户端可能尚未初始化，显示地址解析不应因此抛错。 */
+  private tryGetClient() {
+    try {
+      return this.getClient()
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 解析用于界面显示（img/video/audio 等）的媒体地址。
+   * Proof 模式下返回认证缓存的 blob URL，首次未命中返回 null 并异步拉取，完成后通过响应式修订号触发重算。
+   */
+  getMediaDisplayUrl(sourceUrl: string | null | undefined, width?: number, height?: number): string | null {
+    return resolveAuthenticatedDisplayUrl(this.tryGetClient(), sourceUrl, width, height)
+  }
+
+  /** 异步获取用于展示/播放的媒体地址（等待认证拉取完成）。 */
+  async ensureMediaDisplayUrl(
+    sourceUrl: string | null | undefined,
+    width?: number,
+    height?: number
+  ): Promise<string | null> {
+    return await ensureAuthenticatedMediaObjectUrl(this.tryGetClient(), sourceUrl, width, height)
   }
 
   /** 获取媒体上传配置（含 `m.upload.size` 上限）；失败抛出。 */

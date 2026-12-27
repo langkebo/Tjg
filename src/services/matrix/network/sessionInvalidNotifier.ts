@@ -8,6 +8,11 @@ const logger = createLogger('RuntimeFetch')
 /** 401 会话失效广播的最小间隔：一次 401 风暴（多端点同时失败）只登出一次。 */
 const SESSION_INVALID_NOTIFY_COOLDOWN_MS = 30_000
 let sessionInvalidNotifiedAt = 0
+/** 客户端 Proof 会话失效独立冷却，避免被普通 401 广播抢占而吞掉吊销原因。 */
+let clientProofSessionNotifiedAt = 0
+let clientProofSessionLastErrcode = ''
+/** 401 响应体探测去重：同一时刻仅允许一个探测在途。 */
+let unknownTokenProbeInFlight = false
 
 /** 客户端接入拒绝提示的最小间隔：sync 等轮询场景避免重复弹提示。 */
 const CLIENT_PROOF_REJECT_COOLDOWN_MS = 30_000
@@ -36,7 +41,7 @@ function readHeaderValue(headers: HeadersInit | undefined, name: string): string
  * 切换账号时旧会话的在途请求可能晚于新登录返回 401；只凭 URL 无法区分，
  * home 窗口需要用它和当前 token 比对，避免旧 token 的 401 把新会话登出。
  */
-export function extractAccessToken(url: string, input: URL | RequestInfo, init?: RequestInit): string | null {
+export function extractAccessToken(input: URL | RequestInfo, init?: RequestInit): string | null {
   const authorization =
     readHeaderValue(init?.headers, 'authorization') ??
     (typeof Request !== 'undefined' && input instanceof Request
@@ -45,15 +50,6 @@ export function extractAccessToken(url: string, input: URL | RequestInfo, init?:
   if (authorization) {
     const match = /^Bearer\s+(.+)$/i.exec(authorization.trim())
     if (match) return match[1].trim() || null
-  }
-
-  const fromQuery = /[?&]access_token=([^&]+)/.exec(url)
-  if (fromQuery) {
-    try {
-      return decodeURIComponent(fromQuery[1]) || null
-    } catch {
-      return fromQuery[1] || null
-    }
   }
   return null
 }
@@ -73,6 +69,7 @@ export function notifySessionInvalid(url: string, response: Response, accessToke
   // 登录/注册/访客探测的 401 是业务结论，不是会话失效
   if (/\/(login|register|account\/guest)(\/|\?|$)/.test(url)) return
   if (Date.now() - sessionInvalidNotifiedAt < SESSION_INVALID_NOTIFY_COOLDOWN_MS) return
+  if (unknownTokenProbeInFlight) return
 
   let cloned: Response
   try {
@@ -82,11 +79,13 @@ export function notifySessionInvalid(url: string, response: Response, accessToke
     return
   }
 
+  unknownTokenProbeInFlight = true
   void cloned
     .json()
     .then((payload: unknown) => {
       const errcode = (payload as { errcode?: unknown } | null)?.errcode
       if (errcode !== 'M_UNKNOWN_TOKEN') return
+      if (Date.now() - sessionInvalidNotifiedAt < SESSION_INVALID_NOTIFY_COOLDOWN_MS) return
       sessionInvalidNotifiedAt = Date.now()
       logger.warn('access token 已失效（401 M_UNKNOWN_TOKEN），触发统一登出回到登录页')
       useMitt.emit(MittEnum.SESSION_AUTH_INVALID, { accessToken })
@@ -94,15 +93,28 @@ export function notifySessionInvalid(url: string, response: Response, accessToke
     .catch(() => {
       // 响应体不是 JSON（代理/网关错误页）时无需处理
     })
+    .finally(() => {
+      unknownTokenProbeInFlight = false
+    })
 }
 
 /**
  * `app_only` 下服务端返回 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：
  * 设备已被吊销或 Token 与设备不匹配，本地会话无法继续使用，与 401 共用统一登出流程。
+ *
+ * 使用独立冷却并按 errcode 去重：普通 401 或不同类型的客户端失效事件不得吞掉吊销原因，
+ * 否则主窗口无法进入设备身份重置分支。
  */
 export function notifyClientProofSessionInvalid(errcode: string, accessToken: string | null = null): void {
-  if (Date.now() - sessionInvalidNotifiedAt < SESSION_INVALID_NOTIFY_COOLDOWN_MS) return
-  sessionInvalidNotifiedAt = Date.now()
+  const now = Date.now()
+  if (
+    clientProofSessionLastErrcode === errcode &&
+    now - clientProofSessionNotifiedAt < SESSION_INVALID_NOTIFY_COOLDOWN_MS
+  ) {
+    return
+  }
+  clientProofSessionNotifiedAt = now
+  clientProofSessionLastErrcode = errcode
   logger.warn(`客户端 Proof 会话失效（${errcode}），触发统一登出回到登录页`)
   useMitt.emit(MittEnum.SESSION_AUTH_INVALID, { accessToken, reason: errcode })
 }
@@ -123,5 +135,8 @@ export function notifyClientProofRejected(errcode: string, url: string): void {
 /** 测试用：重置会话失效/客户端拒绝广播的冷却时间。 */
 export function __resetSessionInvalidNotifierForTests(): void {
   sessionInvalidNotifiedAt = 0
+  clientProofSessionNotifiedAt = 0
+  clientProofSessionLastErrcode = ''
+  unknownTokenProbeInFlight = false
   clientProofRejectedNotifiedAt = 0
 }

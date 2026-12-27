@@ -66,16 +66,16 @@ export function useAccountAvatar() {
     if (!sessionReady.value) return defaultAvatar.value
 
     if (userAvatar.value?.startsWith('mxc://')) {
-      // 解析统一由 matrixMediaService.getMediaUrl → media/mxcUrl 的 resolveMxcToHttp 承担（SDK 的 mxcUrlToHttp 在 ProfileManager 上，此前误调导致静默失效）。
-      // 这里保留 try/catch 兜底：失败时返回 mxc 原值，naive-avatar 会降级到 placeholder。
+      // Proof 模式下经认证媒体缓存异步解析为 blob URL：首次未命中先返回默认头像，
+      // 拉取完成后由缓存修订号触发 computed 重算并替换为真实头像。
       try {
         return (
-          matrixMediaService.getMediaUrl(userAvatar.value, THUMBNAIL_SIZE_LARGE, THUMBNAIL_SIZE_LARGE) ||
-          userAvatar.value
+          matrixMediaService.getMediaDisplayUrl(userAvatar.value, THUMBNAIL_SIZE_LARGE, THUMBNAIL_SIZE_LARGE) ||
+          defaultAvatar.value
         )
       } catch (err) {
         logger.warn('Failed to resolve avatar mxc URL:', err)
-        return userAvatar.value
+        return defaultAvatar.value
       }
     }
     return userAvatar.value || defaultAvatar.value

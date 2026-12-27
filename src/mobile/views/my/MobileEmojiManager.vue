@@ -21,7 +21,11 @@
                     <div
                       class="w-40px h-40px rounded-full mr-12px flex items-center justify-center overflow-hidden"
                       :style="iconShellStyles.pack">
-                      <img v-if="pack.iconUrl" :src="pack.iconUrl" alt="" class="w-full h-full object-cover" />
+                      <img
+                        v-if="pack.iconUrl"
+                        :src="resolveEmojiMediaUrl(pack.iconUrl)"
+                        alt=""
+                        class="w-full h-full object-cover" />
                       <svg v-else class="w-20px h-20px color-[--tjg-color-beta-500]" aria-hidden="true">
                         <use href="#smiling-face" />
                       </svg>
@@ -95,7 +99,7 @@
                   <div
                     class="aspect-square flex items-center justify-center bg-[--tjg-surface-panel] rounded-8px overflow-hidden">
                     <img
-                      :src="emoji.url"
+                      :src="resolveEmojiMediaUrl(emoji.url)"
                       :alt="emoji.name"
                       loading="lazy"
                       decoding="async"
@@ -143,7 +147,16 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEmojiPackManager } from '@/composables/emoji/useEmojiPackManager'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { EmojiPack } from '@/services/matrix/messaging/MatrixEmojiService'
+
+function resolveEmojiMediaUrl(url?: string) {
+  if (!url) return ''
+  if (url.startsWith('/') || url.startsWith('blob:') || url.startsWith('data:') || url.startsWith('asset')) {
+    return url
+  }
+  return matrixMediaService.getMediaDisplayUrl(url, 96, 96) || ''
+}
 
 const { t } = useI18n()
 

@@ -23,7 +23,7 @@
           :class="{ 'detail-cover-editable': canManageSpace }"
           data-testid="space-avatar"
           @click="handleAvatarClick">
-          <img v-if="space.avatarUrl" :src="space.avatarUrl" :alt="space.name" />
+          <img v-if="space.avatarUrl" :src="AvatarUtils.getAvatarUrl(space.avatarUrl)" :alt="space.name" />
           <div v-else class="default-cover">
             <van-icon name="cluster-o" size="60" />
           </div>
@@ -87,6 +87,7 @@
 import { useI18n } from 'vue-i18n'
 import { useAvatarUpload } from '@/composables/user/useAvatarUpload'
 import type { SpaceInfo } from '@/services/matrix/room/MatrixSpaceService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import SpaceChildrenList from './SpaceChildrenList.vue'
 
 defineOptions({ name: 'SpaceDetailSheet' })

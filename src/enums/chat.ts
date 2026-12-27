@@ -142,7 +142,9 @@ export enum MittEnum {
   /** access token 已被服务端吊销（401 M_UNKNOWN_TOKEN），需要清理会话并回到登录页 */
   SESSION_AUTH_INVALID = 'sessionAuthInvalid',
   /** 客户端接入被拒绝（M_CLIENT_FORBIDDEN / M_CLIENT_ATTESTATION_REQUIRED），需要提示升级或环境不受支持 */
-  CLIENT_PROOF_REJECTED = 'clientProofRejected'
+  CLIENT_PROOF_REJECTED = 'clientProofRejected',
+  /** 设备密钥回退为软件存储（hardware backing 不可用），需要向用户展示降级提示 */
+  CLIENT_KEY_DEGRADED = 'clientKeyDegraded'
 }
 
 /**

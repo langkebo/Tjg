@@ -13,7 +13,7 @@
       class="room-card__avatar relative z-10 pointer-events-none shrink-0 flex items-center justify-center size-[40px] overflow-hidden rounded-[--tjg-radius-full] bg-[--tjg-surface-subtle]">
       <img
         v-if="item.avatarUrl"
-        :src="item.avatarUrl"
+        :src="AvatarUtils.getAvatarUrl(item.avatarUrl)"
         :alt="''"
         class="room-card__avatar-img w-full h-full object-cover"
         loading="lazy"
@@ -83,6 +83,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FederationBadge from '@/components/atomic/FederationBadge.vue'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 export interface RoomCardData {
   roomId: string

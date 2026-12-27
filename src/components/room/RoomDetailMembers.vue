@@ -58,7 +58,7 @@
               class="size-[28px] rounded-full overflow-hidden flex-center bg-[--tjg-surface-subtle] color-[--tjg-text-secondary] text-[length:var(--tjg-font-size-xs)] font-[--tjg-font-weight-medium]">
               <img
                 v-if="member.avatar"
-                :src="member.avatar"
+                :src="AvatarUtils.getAvatarUrl(member.avatar)"
                 :alt="''"
                 class="w-full h-full object-cover"
                 loading="lazy"
@@ -108,6 +108,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import PartialStateBanner from '@/components/common/PartialStateBanner.vue'
 import { OnlineEnum } from '@/enums'
 import type { MatrixRoomMember } from '@/stores/domains/chat/group/types'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 const props = defineProps<{
   members: MatrixRoomMember[]

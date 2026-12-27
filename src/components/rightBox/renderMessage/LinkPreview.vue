@@ -84,18 +84,16 @@ const domainName = computed(() => {
   }
 })
 
-// 将 Matrix 协议的 mxc:// 图片 URL 转换为 HTTP URL
+// 展示地址统一经认证媒体缓存（Proof 模式下为 blob URL；外部图片同样走 runtimeFetch）
 const avatarUrl = computed(() => {
   if (!props.body?.imageUrl) return ''
-
-  if (props.body.imageUrl.startsWith('mxc://')) {
-    return (
-      matrixMediaService.getMediaUrl(props.body.imageUrl, THUMBNAIL_SIZE_LINK_PREVIEW, THUMBNAIL_SIZE_LINK_PREVIEW) ||
-      ''
-    )
-  }
-
-  return props.body.imageUrl
+  return (
+    matrixMediaService.getMediaDisplayUrl(
+      props.body.imageUrl,
+      THUMBNAIL_SIZE_LINK_PREVIEW,
+      THUMBNAIL_SIZE_LINK_PREVIEW
+    ) || ''
+  )
 })
 
 const handleLinkClick = () => {

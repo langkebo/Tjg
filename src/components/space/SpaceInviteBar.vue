@@ -43,7 +43,11 @@
           :aria-label="user.displayName || user.userId"
           @click="handleInvite(user.userId)">
           <span class="space-invite-bar__avatar">
-            <img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="''" class="space-invite-bar__avatar-img" />
+            <img
+              v-if="user.avatarUrl"
+              :src="AvatarUtils.getAvatarUrl(user.avatarUrl)"
+              :alt="''"
+              class="space-invite-bar__avatar-img" />
             <span v-else>{{ getInitials(user.userId) }}</span>
           </span>
           <span class="space-invite-bar__info">
@@ -75,6 +79,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSpaceMembers } from '@/composables/space/useSpaceMembers'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { type UserDirectorySearchResult, userDirectoryService } from '@/services/matrix/user/MatrixUserDirectoryService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('SpaceInviteBar')

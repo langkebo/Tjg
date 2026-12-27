@@ -81,6 +81,21 @@ class ExamplePlugin: Plugin {
     }
   }
 
+  /// 删除设备身份硬件密钥（服务端吊销后重置安装身份）。
+  @objc public func deviceIdentityDeleteKey(_ invoke: Invoke) throws {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassKey,
+      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      kSecAttrApplicationTag as String: ExamplePlugin.deviceIdentityKeyTag,
+    ]
+    let status = SecItemDelete(query as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      invoke.reject("secure enclave device identity delete failed: OSStatus \(status)")
+      return
+    }
+    invoke.resolve(["ok": true])
+  }
+
   /// 采集应用证明凭证（DeviceCheck 设备令牌）。
   ///
   /// nonce 由 Rust 侧生成（DeviceCheck 令牌不绑定挑战），返回 base64 设备令牌，

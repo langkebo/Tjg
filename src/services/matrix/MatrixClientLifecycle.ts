@@ -14,7 +14,7 @@
  */
 import { useI18nGlobal } from '@/services/i18n'
 import { setupSystemResumeListener } from '@/services/matrix/matrixClientPlatform'
-import { resolveMxcToHttp } from '@/services/matrix/media/mxcUrl'
+import { resolveAuthenticatedMxcDisplayUrl } from '@/services/matrix/media/authMediaCache'
 import { createClient, type MatrixClient } from '@/services/matrix/sdk'
 import { PendingEventOrdering } from '@/services/matrix/sdkRuntimeConstants'
 import { AvatarUtils } from '@/utils/AvatarUtils'
@@ -119,7 +119,9 @@ export class MatrixClientLifecycle {
     // 该模块是叶子依赖，不会与 MatrixMediaService 形成循环引用。
     const client = connectionManager.getClient()
     if (client) {
-      AvatarUtils.setMxcResolver((mxcUrl, width, height) => resolveMxcToHttp(client, mxcUrl, width, height))
+      AvatarUtils.setMxcResolver((mxcUrl, width, height) =>
+        resolveAuthenticatedMxcDisplayUrl(client, mxcUrl, width, height)
+      )
     }
   }
 

@@ -12,12 +12,16 @@ export const desktopSessionEventStrategy: SessionEventStrategy = {
     void handleVideoCall(callerUid, callType)
   },
 
-  handleRemoteLoginExpired: async ({ remoteIp, logout }) => {
+  handleRemoteLoginExpired: async ({ remoteIp, reason, logout }) => {
     const home = await WebviewWindow.getByLabel('home')
     await home?.setFocus()
     const { sendWindowPayload } = useWindow()
     await sendWindowPayload('login', {
-      remoteLogin: { ip: remoteIp ?? '未知IP', timestamp: Date.now() }
+      remoteLogin: {
+        ip: remoteIp ?? '未知IP',
+        timestamp: Date.now(),
+        ...(reason ? { reason } : {})
+      }
     })
     await logout()
   }

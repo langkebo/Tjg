@@ -1,7 +1,12 @@
 <template>
   <section class="space-details-pane__overview" data-test="space-overview">
     <div class="space-details-pane__avatar-area">
-      <n-avatar v-if="space.avatarUrl" :size="96" :src="space.avatarUrl" round class="space-details-pane__avatar" />
+      <n-avatar
+        v-if="space.avatarUrl"
+        :size="96"
+        :src="AvatarUtils.getAvatarUrl(space.avatarUrl)"
+        round
+        class="space-details-pane__avatar" />
       <div v-else class="space-details-pane__avatar-fallback" :style="{ background: avatarColor }">
         {{ initials }}
       </div>
@@ -57,6 +62,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import InlineEdit from '@/components/atomic/InlineEdit.vue'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import type { SpaceListItem } from './SpaceListPane.vue'
 
 const props = defineProps<{

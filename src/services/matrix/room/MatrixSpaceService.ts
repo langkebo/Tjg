@@ -3,6 +3,7 @@ import { extractErrorReason, isHttpStatusError, isMatrixErrcode } from '@/common
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { matrixClientService } from '../MatrixClientService'
+import { matrixMediaService } from '../media/MatrixMediaService'
 import type {
   SpaceChild as SdkSpaceChild,
   SpaceManager as SdkSpaceManager,
@@ -276,7 +277,7 @@ class SpaceService extends BaseMatrixService {
     return members.map(({ user_id }) => {
       const member = room?.getMember(user_id) ?? null
       const mxcAvatar = member?.getMxcAvatarUrl?.()
-      const avatarUrl = (mxcAvatar ? client.mxcUrlToHttp(mxcAvatar, 96, 96, 'scale') : null) ?? mxcAvatar
+      const avatarUrl = (mxcAvatar ? matrixMediaService.getMediaUrl(mxcAvatar, 96, 96) : null) ?? mxcAvatar
       return {
         userId: user_id,
         displayName: member?.rawDisplayName || member?.name || user_id,

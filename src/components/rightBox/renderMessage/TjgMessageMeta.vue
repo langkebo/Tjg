@@ -36,7 +36,7 @@
           </template>
           <div class="receipts-list">
             <div v-for="receipt in receipts" :key="receipt.userId" class="receipt-item">
-              <n-avatar round :size="16" :src="receipt.avatarUrl" />
+              <n-avatar round :size="16" :src="AvatarUtils.getAvatarUrl(receipt.avatarUrl)" />
               <span>{{ receipt.displayName }}</span>
             </div>
           </div>
@@ -66,6 +66,7 @@ import { matrixClientService } from '@/services/matrix'
 import { matrixMessageRelationService } from '@/services/matrix/messaging/MatrixMessageRelationService'
 import { matrixMessageService } from '@/services/matrix/messaging/MatrixMessageService'
 import { matrixReadStateService } from '@/services/matrix/messaging/MatrixReadStateService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { formatChatTime } from '@/utils/ComputedTime'
 import MessageEditHistoryDialog from './MessageEditHistoryDialog.vue'
 

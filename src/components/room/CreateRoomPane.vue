@@ -42,7 +42,11 @@
           <span class="avatar-label">{{ t('room.create.avatar') }}</span>
           <div class="avatar-preview">
             <n-upload :max="1" accept="image/*" :custom-request="handleAvatarUpload" :show-file-list="false">
-              <n-avatar round :size="64" :src="formData.avatarUrl || defaultAvatar" class="cursor-pointer" />
+              <n-avatar
+                round
+                :size="64"
+                :src="AvatarUtils.getAvatarUrl(formData.avatarUrl || defaultAvatar)"
+                class="cursor-pointer" />
             </n-upload>
           </div>
         </n-form-item>
@@ -122,6 +126,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { matrixRoomActionFacade } from '@/services/matrix/room/RoomFacade'
 import { useRightViewDraftStore } from '@/stores/domains/widget/rightViewDraft'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('CreateRoomPane')

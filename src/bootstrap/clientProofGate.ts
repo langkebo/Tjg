@@ -10,7 +10,8 @@ import {
   getClientDeviceIdentity,
   isClientProofRuntimeBlocked,
   isClientProofStartupVerificationRequired,
-  recordClientProofBlocked
+  recordClientProofBlocked,
+  reportClientDeviceIdentityHealth
 } from '@/services/matrix/network/clientAuthProof'
 import { createLogger } from '@/utils/Logger'
 
@@ -66,6 +67,7 @@ export async function enforceClientProofIdentityGate(): Promise<boolean> {
   if (!isClientProofStartupVerificationRequired()) return false
   try {
     await getClientDeviceIdentity()
+    void reportClientDeviceIdentityHealth()
     return false
   } catch (err) {
     recordClientProofBlocked()

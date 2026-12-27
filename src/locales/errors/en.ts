@@ -16,8 +16,10 @@ export const errorMessagesEn: Record<string, string> = {
   M_CLIENT_PROOF_REQUIRED: 'Client identity verification failed, please try again',
   M_CLIENT_PROOF_REPLAY: 'Request verification expired, please try again',
   M_CLIENT_FORBIDDEN: 'Only the official desktop or mobile app is supported',
-  M_CLIENT_REVOKED: 'This device has been revoked, please log in again',
-  M_CLIENT_ATTESTATION_REQUIRED: 'Please update the app to continue',
+  M_CLIENT_REVOKED: 'This device has been revoked, please log in again and re-bind the device',
+  M_CLIENT_ATTESTATION_REQUIRED:
+    'App attestation is temporarily unavailable or the app is outdated, please try again later or update',
+  M_CLIENT_ATTESTATION_UNAVAILABLE: 'App attestation service is temporarily unavailable, please try again later',
   M_CLIENT_BINDING_MISMATCH: 'Session does not match this device, please log in again',
 
   // Rate limiting

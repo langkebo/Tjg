@@ -3,6 +3,7 @@ import { computed, type Ref } from 'vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { type SelectionRange, useCommon } from '@/composables/common/useCommon'
 import { MsgEnum } from '@/enums'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { useEmojiStore } from '@/stores/domains/chat/emoji'
 import { useHistoryStore } from '@/stores/domains/chat/history'
 import { createLogger } from '@/utils/Logger'
@@ -47,7 +48,8 @@ export function useFooterEmoji(
 
   const resolveRecentRenderUrl = (url: string) => {
     const matched = emojiStore.emojiList.find((item) => item.expressionUrl === url)
-    return matched?.localUrl || url
+    if (matched?.localUrl) return matched.localUrl
+    return matrixMediaService.getMediaDisplayUrl(url) || ''
   }
 
   const isEmojiUrlPayload = (value: unknown): value is EmojiUrlPayload =>

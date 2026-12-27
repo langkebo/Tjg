@@ -74,6 +74,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useVoIPCallFlow } from '@/composables/useVoIPCallFlow'
 import router from '@/router'
 import { profileService } from '@/services/matrix/user/MatrixProfileService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 import { classifyMediaError, type MediaErrorTarget, resolveMediaErrorText } from './mediaError'
 import RtcCallActionBar from './RtcCallActionBar.vue'
@@ -139,7 +140,9 @@ const isReconnecting = computed(() => callInfo.value?.state === 'reconnecting')
 const remoteProfile = ref<{ displayName?: string; avatarUrl?: string } | null>(null)
 
 const remoteUserId = computed(() => props.remoteUser?.userId || '')
-const remoteAvatarUrl = computed(() => props.remoteUser?.avatarUrl || remoteProfile.value?.avatarUrl || '')
+const remoteAvatarUrl = computed(() =>
+  AvatarUtils.getAvatarUrl(props.remoteUser?.avatarUrl || remoteProfile.value?.avatarUrl || '')
+)
 const peerDisplayName = computed(
   () => props.remoteUser?.displayName || remoteProfile.value?.displayName || remoteUserId.value || ''
 )

@@ -63,10 +63,12 @@ export interface LegacyVideoCallHandler {
 }
 
 /**
- * 账号在其他设备登录时的处理上下文。
+ * 账号在其他设备登录或客户端设备凭证失效时的处理上下文。
  */
 export interface RemoteLoginExpiredContext {
   remoteIp?: string
+  /** 会话失效原因：M_CLIENT_REVOKED 表示本机设备已被吊销，需要提示重新登录并重新绑定设备。 */
+  reason?: string
   logout: () => Promise<void>
   onLoggedOut: () => void
 }

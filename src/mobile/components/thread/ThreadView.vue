@@ -10,7 +10,12 @@
     <!-- 根消息 -->
     <div v-if="rootMessage" class="root-message">
       <div class="message-header">
-        <van-image :src="rootMessage.avatarUrl ?? ''" round width="40" height="40" fit="cover" />
+        <van-image
+          :src="AvatarUtils.getAvatarUrl(rootMessage.avatarUrl ?? '')"
+          round
+          width="40"
+          height="40"
+          fit="cover" />
         <div class="message-info">
           <div class="sender-name">{{ rootMessage.senderName }}</div>
           <div class="timestamp">{{ formatTime(rootMessage.timestamp) }}</div>
@@ -43,7 +48,7 @@
         <MobileAsyncState v-if="isEmpty" state="empty" :empty-text="t('thread.no_replies')" min-height="200px" />
         <div v-else class="message-list">
           <div v-for="msg in messages" :key="msg.eventId" class="thread-message">
-            <van-image :src="msg.avatarUrl ?? ''" round width="32" height="32" fit="cover" />
+            <van-image :src="AvatarUtils.getAvatarUrl(msg.avatarUrl ?? '')" round width="32" height="32" fit="cover" />
             <div class="message-body">
               <div class="message-header">
                 <span class="sender-name">{{ msg.senderName }}</span>
@@ -92,6 +97,7 @@ import { useRouter } from 'vue-router'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import type { Thread, ThreadDisplayMessage } from '@/services/matrix/messaging/MatrixThreadService'
 import { matrixThreadService } from '@/services/matrix/messaging/MatrixThreadService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('MobileThreadView')

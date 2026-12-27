@@ -69,6 +69,7 @@ const ERROR_I18N_KEYS = {
   M_CLIENT_FORBIDDEN: 'error.matrix.client_forbidden',
   M_CLIENT_REVOKED: 'error.matrix.client_revoked',
   M_CLIENT_ATTESTATION_REQUIRED: 'error.matrix.client_attestation_required',
+  M_CLIENT_ATTESTATION_UNAVAILABLE: 'error.matrix.client_attestation_unavailable',
   M_CLIENT_BINDING_MISMATCH: 'error.matrix.client_binding_mismatch',
   M_WEAK_PASSWORD: 'error.matrix.weak_password',
   FRIEND_ALREADY_EXISTS: 'error.matrix.friend_exists',
@@ -203,6 +204,12 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
     retryable: false,
     i18nKey: ERROR_I18N_KEYS.M_CLIENT_ATTESTATION_REQUIRED
   },
+  retryableRule(
+    'M_CLIENT_ATTESTATION_UNAVAILABLE',
+    503,
+    'client_proof',
+    ERROR_I18N_KEYS.M_CLIENT_ATTESTATION_UNAVAILABLE
+  ),
   {
     errcode: 'M_CLIENT_BINDING_MISMATCH',
     httpStatus: 403,

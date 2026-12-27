@@ -15,7 +15,7 @@
         <img
           v-else
           class="size-64px rounded-full object-cover"
-          :src="avatarUrl"
+          :src="AvatarUtils.getAvatarUrl(avatarUrl)"
           :alt="t('mobile_contact.avatar.user')"
           @error="($event.target as HTMLImageElement).src = '/logo.png'" />
       </div>
@@ -72,6 +72,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { UserInfoType, UserItem } from '@/services/types'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 type UserStateLike = Pick<STO.UserState, 'title' | 'url'> | null | undefined
 

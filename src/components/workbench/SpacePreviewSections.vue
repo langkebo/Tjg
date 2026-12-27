@@ -51,7 +51,7 @@
           :key="room.roomId"
           class="space-details-pane__room"
           @click="emit('enterRoom', room.roomId)">
-          <n-avatar v-if="room.avatarUrl" :size="32" :src="room.avatarUrl" round />
+          <n-avatar v-if="room.avatarUrl" :size="32" :src="AvatarUtils.getAvatarUrl(room.avatarUrl)" round />
           <div v-else class="space-details-pane__room-fallback">
             <svg class="size-14px" aria-hidden="true"><use href="#grid" /></svg>
           </div>
@@ -95,6 +95,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SpaceChildRoom } from '@/composables/space/useSpaceRooms'
 import type { SpaceMember } from '@/services/matrix/room/MatrixSpaceService'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 const props = withDefaults(
   defineProps<{

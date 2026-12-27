@@ -21,6 +21,7 @@ import { useI18nGlobal } from '@/services/i18n'
 import { isAuthRejectionError } from '@/services/matrix/auth/authErrors'
 import { sessionOrchestrator } from '@/services/matrix/auth/SessionOrchestrator'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
+import { ensureClientClockCalibrated } from '@/services/matrix/network/clientAuthProof'
 import type { UserInfoType } from '@/services/types'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { useSettingStore } from '@/stores/domains/settings/setting'
@@ -313,6 +314,8 @@ export const useLoginFlow = () => {
     }
 
     await ensureAppStateReady()
+    // 登录前主动校准客户端时钟偏移，避免设备时间偏差导致首个 Proof 请求先失败一次。
+    await ensureClientClockCalibrated(homeserverUrl.value)
 
     // 记录凭据供 MFA 二次提交复用；自动登录失败后 info.password 可能已被清空。
     if (account && password) lastCredential = { account, password }

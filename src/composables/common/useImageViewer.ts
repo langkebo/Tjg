@@ -229,18 +229,21 @@ export const useImageViewer = () => {
   }
 
   /**
-   * 把 mxc 媒体地址解析为可直接加载的 HTTP 地址。
-   * 非 mxc 输入原样返回；SDK 未就绪时回退原始地址。
+   * 把媒体地址解析为可加载的展示地址（Proof 模式下为 runtimeFetch 拉取的 blob URL）。
+   * 解析失败返回空串，绝不回退原始 mxc（WebView 无法加载）。
    */
-  const resolveHttpUrl = (url: string) => {
-    if (!url?.startsWith('mxc://')) {
-      return url
-    }
+  const resolveDisplayUrl = async (url: string): Promise<string> => {
+    if (!url) return ''
+    if (!url.startsWith('mxc://') && !/^https?:\/\//i.test(url)) return url
     try {
-      return matrixMediaService.getMediaUrl(url) || url
+      const resolver = matrixMediaService.ensureMediaDisplayUrl
+      if (typeof resolver === 'function') {
+        return (await resolver.call(matrixMediaService, url)) || ''
+      }
+      return matrixMediaService.getMediaUrl(url) || ''
     } catch (error) {
       logger.warn('解析图片展示地址失败:', error)
-      return url
+      return ''
     }
   }
 
@@ -261,8 +264,8 @@ export const useImageViewer = () => {
     const encryptedFile = getEncryptedFileRecord(body)
     return {
       url,
-      // 加密图的远端地址指向密文，绝不允许作为展示地址；未加密的 mxc 需解析为可加载的 HTTP 地址
-      displayUrl: encryptedFile ? '' : resolveHttpUrl(url),
+      // 加密图的远端地址指向密文，绝不允许作为展示地址；未加密图经认证媒体缓存解析为 blob URL
+      displayUrl: encryptedFile ? '' : await resolveDisplayUrl(url),
       localPath: localPath || '',
       mimeType: typeof body?.mimetype === 'string' ? body.mimetype : '',
       encryptedFile,

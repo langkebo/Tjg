@@ -1,23 +1,35 @@
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useMitt } from '@/composables/common/useMitt'
+import { MittEnum } from '@/enums'
 import {
+  __resetClientClockOffsetForTests,
   __resetClientProofWarningsForTests,
   applyClientProofHeaders,
   buildClientProofHeaderEntries,
   buildClientProofSigningInput,
   CLIENT_PROOF_ATTESTATION_HEADER,
   CLIENT_PROOF_HEADER_NAMES,
+  CLIENT_PROOF_KEY_BACKING_HEADER,
   CLIENT_PROOF_VERSION,
   ClientProofError,
+  calibrateClientClockFromResponse,
+  calibrateClientClockFromServer,
+  calibrateClientClockFromServerTime,
+  ensureClientClockCalibrated,
+  getClientClockOffsetMs,
+  getClientDeviceIdentityHealth,
   getClientProofAuditCounters,
   getClientProofMode,
   isClientProofEnabled,
   isClientProofEnforced,
+  reportClientDeviceIdentityHealth,
   resetClientProofAuditCounters
 } from '../clientAuthProof'
+import clientProofRoutes from '../clientProofRoutes.json'
 import { sha256Hex } from '../sha256Hex'
 import proofFixture from './fixtures/tjg-client-proof-v1-vectors.json'
 
@@ -109,6 +121,7 @@ describe('clientAuthProof', () => {
     vi.unstubAllGlobals()
     resetClientProofAuditCounters()
     __resetClientProofWarningsForTests()
+    __resetClientClockOffsetForTests()
   })
 
   afterEach(() => {
@@ -171,6 +184,76 @@ describe('clientAuthProof', () => {
     expect(headers['X-Tjg-Platform']).toBeTruthy()
     expect(headers['X-Tjg-App-Version']).toBeTruthy()
     expect(result?.body).toBe('{}')
+  })
+
+  it('signs anonymous guest probes with the public key and no bearer token', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValue(SIGNED_HEADERS)
+
+    const result = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/account/guest', {
+      method: 'GET'
+    })
+
+    expect(invokeMock).toHaveBeenCalledWith('sign_client_proof', {
+      method: 'GET',
+      path: '/_matrix/client/v3/account/guest',
+      token: null,
+      includePublicKey: true
+    })
+    const headers = result?.headers as Record<string, string>
+    expect(headers['X-Tjg-Public-Key']).toBe('eyJjcnYiOiJQLTI1NiJ9')
+  })
+
+  it('classifies every shared anonymous route fixture path as anonymous semantics', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValue(SIGNED_HEADERS)
+
+    for (const path of clientProofRoutes.anonymous_paths) {
+      invokeMock.mockClear()
+      await applyClientProofHeaders(`http://localhost:8008${path}`, { method: 'GET' })
+      expect(invokeMock, path).toHaveBeenCalledWith('sign_client_proof', {
+        method: 'GET',
+        path,
+        token: null,
+        includePublicKey: true
+      })
+    }
+  })
+
+  it('classifies non-anonymous fixture examples such as account/deactivate as access semantics', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValue({ ...SIGNED_HEADERS, publicKey: null })
+
+    for (const path of clientProofRoutes.non_anonymous_examples) {
+      invokeMock.mockClear()
+      const result = await applyClientProofHeaders(`http://localhost:8008${path}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer access-token' }
+      })
+      expect(invokeMock, path).toHaveBeenCalledWith('sign_client_proof', {
+        method: 'POST',
+        path,
+        token: 'access-token',
+        includePublicKey: false
+      })
+      const headers = result?.headers as Record<string, string>
+      expect(headers['X-Tjg-Public-Key'], path).toBeUndefined()
+    }
+  })
+
+  it('keeps the route fixture aligned with the synapse-rust contract fixture when present', () => {
+    const repoRoot = resolve(__dirname, '../../../../..')
+    const contractFixturePath = resolve(
+      repoRoot,
+      '../synapse-rust/docs/contracts/fixtures/tjg-client-proof-v1-routes.json'
+    )
+    if (!existsSync(contractFixturePath)) return
+    expect(readFileSync(contractFixturePath, 'utf8')).toBe(
+      readFileSync(resolve(__dirname, '../clientProofRoutes.json'), 'utf8')
+    )
   })
 
   it('signs authenticated requests with the bearer token and preserves query', async () => {
@@ -289,6 +372,61 @@ describe('clientAuthProof', () => {
       })
     ).rejects.toBeInstanceOf(ClientProofError)
     expect(invokeMock).not.toHaveBeenCalled()
+  })
+
+  it('persists degraded backing, broadcasts user warning and reports X-Tjg-Key-Backing on login/refresh', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value)
+      },
+      removeItem: (key: string) => {
+        storage.delete(key)
+      }
+    })
+    const emitSpy = vi.spyOn(useMitt, 'emit')
+    invokeMock.mockResolvedValueOnce({
+      installId: 'install-1',
+      keyId: 'key-1',
+      publicKey: 'pub',
+      algorithm: 'ES256',
+      proofVersion: '1',
+      backing: 'software',
+      degraded: true
+    })
+
+    const identity = await reportClientDeviceIdentityHealth()
+    expect(identity?.backing).toBe('software')
+    expect(getClientDeviceIdentityHealth()).toMatchObject({ backing: 'software', degraded: true })
+    const persisted = JSON.parse(storage.get('tjg.client-proof.device-identity-health:v1') ?? '{}')
+    expect(persisted).toMatchObject({ backing: 'software', degraded: true })
+    expect(emitSpy).toHaveBeenCalledWith(MittEnum.CLIENT_KEY_DEGRADED, { backing: 'software', degraded: true })
+
+    invokeMock.mockResolvedValue(SIGNED_HEADERS)
+    const login = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/login', {
+      method: 'POST',
+      body: '{}'
+    })
+    const loginHeaders = login?.headers as Record<string, string>
+    expect(loginHeaders[CLIENT_PROOF_KEY_BACKING_HEADER]).toBe('software')
+
+    const refresh = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: 'refresh-token' })
+    })
+    const refreshHeaders = refresh?.headers as Record<string, string>
+    expect(refreshHeaders[CLIENT_PROOF_KEY_BACKING_HEADER]).toBe('software')
+
+    const sync = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer access-token' }
+    })
+    const syncHeaders = sync?.headers as Record<string, string>
+    expect(syncHeaders[CLIENT_PROOF_KEY_BACKING_HEADER]).toBeUndefined()
+    emitSpy.mockRestore()
   })
 
   it('maps shared TJG-Client-Proof v1 contract fixture headers one-to-one', async () => {
@@ -456,6 +594,92 @@ describe('TJG-Client-Proof v1 contract vectors', () => {
   })
 })
 
+describe('TJG-Client-Proof v1 clock calibration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    __resetClientClockOffsetForTests()
+    __resetClientProofWarningsForTests()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    __resetClientClockOffsetForTests()
+  })
+
+  it('calibrates from Date or X-Tjg-Server-Time response headers', () => {
+    const dateServerMs = Date.now() + 60_000
+    expect(
+      calibrateClientClockFromResponse({
+        headers: new Headers({ date: new Date(dateServerMs).toUTCString() })
+      })
+    ).toBe(true)
+    expect(Math.abs(getClientClockOffsetMs() - 60_000)).toBeLessThan(2000)
+
+    __resetClientClockOffsetForTests()
+    const headerServerMs = Date.now() + 120_000
+    expect(
+      calibrateClientClockFromResponse({
+        headers: new Headers({ 'x-tjg-server-time': String(headerServerMs) })
+      })
+    ).toBe(true)
+    expect(Math.abs(getClientClockOffsetMs() - 120_000)).toBeLessThan(2000)
+  })
+
+  it('falls back to server_time_ms body when browser cannot read cross-origin Date', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    const serverMs = Date.now() + 120_000
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ versions: ['v1.11'], server_time_ms: serverMs }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    )
+    const calibrated = await calibrateClientClockFromServer('http://localhost:8008', fetchImpl as typeof fetch)
+    expect(calibrated).toBe(true)
+    expect(Math.abs(getClientClockOffsetMs() - 120_000)).toBeLessThan(2000)
+  })
+
+  it('calibrates proactively before login and signs with calibrated timestampMs', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    const serverMs = Date.now() + 180_000
+    let requestedUrl = ''
+    const fetchImpl = vi.fn(async (input: unknown, _init?: unknown) => {
+      requestedUrl = String(input)
+      return new Response('{}', {
+        status: 200,
+        headers: { 'x-tjg-server-time': String(serverMs) }
+      })
+    })
+    await ensureClientClockCalibrated('http://localhost:8008', fetchImpl as typeof fetch)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(requestedUrl).toBe('http://localhost:8008/_matrix/client/versions')
+
+    invokeMock.mockResolvedValue({ ...SIGNED_HEADERS, publicKey: null })
+    await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer x' }
+    })
+    const signCall = invokeMock.mock.calls.find(([cmd]) => cmd === 'sign_client_proof')
+    expect(signCall).toBeDefined()
+    if (!signCall) return
+    expect(signCall[1]).toMatchObject({
+      timestampMs: expect.any(Number)
+    })
+    expect((signCall[1] as { timestampMs: number }).timestampMs).toBeGreaterThan(Date.now() + 170_000)
+  })
+
+  it('applies explicit server-time calibrations only beyond the skew threshold', () => {
+    expect(calibrateClientClockFromServerTime(Date.now() + 1000)).toBe(false)
+    expect(calibrateClientClockFromServerTime(Date.now() + 90_000)).toBe(true)
+    expect(getClientClockOffsetMs()).toBeGreaterThan(80_000)
+  })
+})
+
 describe('TJG-Client-Proof v1 optional attestation (ninth signing line)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -542,6 +766,30 @@ describe('TJG-Client-Proof v1 optional attestation (ninth signing line)', () => 
     })
     const nextHeaders = withoutAttestation?.headers as Record<string, string>
     expect(nextHeaders[CLIENT_PROOF_ATTESTATION_HEADER]).toBeUndefined()
+  })
+
+  it('replaces case-variant stale proof headers without duplicate keys', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValueOnce({ ...SIGNED_HEADERS, publicKey: null, attestation: 'fresh-token' })
+    const result = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: {
+        Authorization: 'Bearer access-token',
+        'x-tjg-attestation': 'stale-token',
+        'x-tjg-public-key': 'stale-public-key',
+        'x-tjg-proof': 'v1.stale.signature',
+        'x-tjg-platform': 'windows'
+      }
+    })
+    const headers = result?.headers as Record<string, string>
+    const lowerKeys = Object.keys(headers).map((key) => key.toLowerCase())
+    expect(lowerKeys.filter((key) => key === 'x-tjg-attestation')).toHaveLength(1)
+    expect(lowerKeys.filter((key) => key === 'x-tjg-proof')).toHaveLength(1)
+    expect(lowerKeys).not.toContain('x-tjg-public-key')
+    expect(headers[CLIENT_PROOF_ATTESTATION_HEADER]).toBe('fresh-token')
+    expect(headers['X-Tjg-Proof']).toBe(SIGNED_HEADERS.proof)
+    expect(headers['X-Tjg-Platform']).toBe('windows')
   })
 })
 
@@ -642,7 +890,11 @@ describe('client proof audit counters and privacy boundary', () => {
         allowedProofCommands.add(match[1])
       }
     }
-    expect([...allowedProofCommands].sort()).toEqual(['get_client_device_identity', 'sign_client_proof'])
+    expect([...allowedProofCommands].sort()).toEqual([
+      'get_client_device_identity',
+      'reset_client_device_identity',
+      'sign_client_proof'
+    ])
 
     const allFrontendSources = listSourceFiles(resolve(repoRoot, 'src'))
     const privateKeyIpcCommands: string[] = []

@@ -33,7 +33,7 @@
         data-test="space-room-item"
         @click="emit('enterRoom', room.roomId)">
         <div v-if="room.avatarUrl" class="space-rooms-pane__avatar">
-          <img :src="room.avatarUrl" :alt="room.name" loading="lazy" decoding="async" />
+          <img :src="AvatarUtils.getAvatarUrl(room.avatarUrl)" :alt="room.name" loading="lazy" decoding="async" />
         </div>
         <div v-else class="space-rooms-pane__avatar space-rooms-pane__avatar--fallback">
           <svg class="size-14px" aria-hidden="true"><use href="#grid" /></svg>
@@ -84,6 +84,7 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import PartialStateBanner from '@/components/common/PartialStateBanner.vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSpaceRooms } from '@/composables/space/useSpaceRooms'
+import { AvatarUtils } from '@/utils/AvatarUtils'
 
 const props = defineProps<{
   spaceId: string

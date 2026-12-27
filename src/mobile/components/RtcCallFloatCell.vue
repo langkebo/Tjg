@@ -68,7 +68,7 @@ const topOffset = computed(() => {
 
 const isVisible = computed(() => currentCall.value !== null)
 
-const avatarUrl = computed(() => currentCall.value?.avatar ?? AvatarUtils.getAvatarUrl(''))
+const avatarUrl = computed(() => AvatarUtils.getAvatarUrl(currentCall.value?.avatar ?? ''))
 
 const displayName = computed(() => currentCall.value?.displayName || t('mobile_voice_video.unknown_user'))
 

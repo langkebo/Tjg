@@ -88,6 +88,12 @@ vi.mock('@/utils/PlatformConstants', () => ({
   isMobile: () => false
 }))
 
+vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
+  matrixMediaService: {
+    getMediaDisplayUrl: (url: string) => url
+  }
+}))
+
 vi.mock('../useEmojiLocalCache', () => ({
   useEmojiLocalCache: () => ({
     getEmojiRenderUrl: vi.fn(() => ''),

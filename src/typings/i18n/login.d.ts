@@ -244,6 +244,8 @@ export type Messages = {
     "unknown_ip": "未知IP",
     "title": "异地登录提醒",
     "description": "检测到你的账号在以下 IP 登录：{ip}。如非本人操作，请立即修改密码。",
+    "revoked_title": "设备已被吊销",
+    "revoked_description": "当前设备凭证已被吊销，已重置本机设备身份，请重新登录并重新绑定设备。",
     "ip_label": "登录 IP",
     "confirm": "我知道了"
   },
@@ -423,6 +425,8 @@ export type KeyPaths =
   | "login.remote_login.unknown_ip"
   | "login.remote_login.title"
   | "login.remote_login.description"
+  | "login.remote_login.revoked_title"
+  | "login.remote_login.revoked_description"
   | "login.remote_login.ip_label"
   | "login.remote_login.confirm"
   | "login.secret_chat.title"

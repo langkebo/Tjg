@@ -4,19 +4,16 @@ import { type BaseDirectory, exists, writeFile } from '@tauri-apps/plugin-fs'
 import pLimit from 'p-limit'
 import type { ComponentPublicInstance } from 'vue'
 import { type ComputedRef, computed, type Ref, ref, watch } from 'vue'
+import { fetchMediaArrayBuffer } from '@/services/matrix/media/authMediaCache'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { EmojiItem as EmojiListItem } from '@/services/types'
 import type { useEmojiStore } from '@/stores/domains/chat/emoji'
 import type { useUserStore } from '@/stores/domains/user/user'
-import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
 import { md5FromString } from '@/utils/Md5Util'
 import { detectRemoteFileType, getDownloadBaseDir, getDownloadBaseDirPath, getUserEmojiDir } from '@/utils/PathUtil'
 
 const logger = createLogger('EmojiLocalCache')
-
-type EmojiWorkerSuccessMessage = { url: string; success: true; buffer: ArrayBuffer }
-type EmojiWorkerErrorMessage = { url: string; success: false; error?: string }
-type EmojiWorkerMessage = EmojiWorkerSuccessMessage | EmojiWorkerErrorMessage
 
 type EmojiCacheEnvironment = {
   uid: string
@@ -49,20 +46,9 @@ export const useEmojiLocalCache = ({ isFavoritesView, emojiStore, userStore }: U
   const unobserveEmojiVisibility = (_target: Element) => {}
   const disconnectEmojiObserver = () => {}
 
-  const emojiWorkerUrl = new URL('@/workers/imageDownloader.ts', import.meta.url)
-  let emojiCacheWorker: Worker | null = null
   const downloadLimit = pLimit(3)
   // 水合阶段的文件名计算与 exists 探测是轻量 I/O，串行执行会随表情数量线性变慢，改用小并发批量推进
   const hydrateLimit = pLimit(6)
-
-  const getEmojiWorker = () => {
-    if (!isFavoritesView.value) return null
-    if (typeof window === 'undefined') return null
-    if (!emojiCacheWorker) {
-      emojiCacheWorker = new Worker(emojiWorkerUrl)
-    }
-    return emojiCacheWorker
-  }
 
   const inferExtFromUrl = (url: string) => {
     try {
@@ -155,35 +141,9 @@ export const useEmojiLocalCache = ({ isFavoritesView, emojiStore, userStore }: U
   }
 
   const downloadEmojiFile = async (url: string) => {
-    const worker = getEmojiWorker()
-    if (!worker) {
-      const buffer = await HttpClient.downloadBytes(url, { allowDynamicHost: true })
-      return new Uint8Array(buffer)
-    }
-
-    return await new Promise<Uint8Array>((resolve, reject) => {
-      const handleMessage = (event: MessageEvent<EmojiWorkerMessage>) => {
-        const data = event.data
-        if (!data || data.url !== url) return
-        cleanup()
-        if (data.success) {
-          resolve(new Uint8Array(data.buffer))
-        } else {
-          reject(new Error(data.error || '下载表情失败'))
-        }
-      }
-      const handleError = (event: ErrorEvent) => {
-        cleanup()
-        reject(new Error(event.message))
-      }
-      const cleanup = () => {
-        worker.removeEventListener('message', handleMessage)
-        worker.removeEventListener('error', handleError)
-      }
-      worker.addEventListener('message', handleMessage)
-      worker.addEventListener('error', handleError)
-      worker.postMessage({ url })
-    })
+    // 统一经认证媒体 helper（runtimeFetch + Bearer/Proof），禁止 Worker 内裸 fetch
+    const { buffer } = await fetchMediaArrayBuffer(url)
+    return new Uint8Array(buffer)
   }
 
   const cleanupLocalEmojiMap = (validIds: string[]) => {
@@ -337,7 +297,13 @@ export const useEmojiLocalCache = ({ isFavoritesView, emojiStore, userStore }: U
     }
     const localById = emojiLocalPathMap.value[item.id]
     if (localById) return localById
-    return item.expressionUrl
+    const raw = item.expressionUrl
+    if (!raw) return ''
+    if (raw.startsWith('mxc://') || /^https?:\/\//i.test(raw)) {
+      if (raw.includes('asset.localhost') || raw.startsWith('asset://')) return raw
+      return matrixMediaService.getMediaDisplayUrl(raw) || ''
+    }
+    return raw
   }
 
   const resolveCachedRenderUrl = (id: string | undefined, serverKey: string | undefined) => {
@@ -351,12 +317,7 @@ export const useEmojiLocalCache = ({ isFavoritesView, emojiStore, userStore }: U
     return undefined
   }
 
-  const terminateWorker = () => {
-    if (emojiCacheWorker) {
-      emojiCacheWorker.terminate()
-      emojiCacheWorker = null
-    }
-  }
+  const terminateWorker = () => {}
 
   // 只在 id / 地址真正变化时清理缓存：原实现用 deep 深遍历，且 getter 每次返回新数组，
   // 内容没变也会触发清理 + 重新水合

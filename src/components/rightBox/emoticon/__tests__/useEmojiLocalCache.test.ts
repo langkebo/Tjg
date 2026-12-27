@@ -56,7 +56,7 @@ const {
     existsMock: vi.fn(async (path: string) => existingPaths.has(path)),
     writeFileMock: vi.fn(async () => undefined),
     md5Mock: vi.fn(async (url: string) => hashes[url] ?? 'hash-unknown'),
-    downloadBytesMock: vi.fn(async () => new ArrayBuffer(8)),
+    downloadBytesMock: vi.fn(async () => ({ buffer: new ArrayBuffer(8), contentType: 'image/png' })),
     loggerErrorMock: vi.fn(),
     emojiStoreMock: { emojiList: [] as Array<{ id: string; expressionUrl: string }>, setLocalUrl: vi.fn() },
     userStoreMock: { userInfo: { uid: 'u1' } as { uid: string } | null },
@@ -79,8 +79,8 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: writeFileMock
 }))
 
-vi.mock('@/utils/HttpClient', () => ({
-  HttpClient: { downloadBytes: downloadBytesMock }
+vi.mock('@/services/matrix/media/authMediaCache', () => ({
+  fetchMediaArrayBuffer: downloadBytesMock
 }))
 
 vi.mock('@/utils/Logger', () => ({
@@ -164,7 +164,7 @@ describe('useEmojiLocalCache', () => {
 
     await cache.hydrateEmojiLocalCache()
 
-    expect(downloadBytesMock).not.toHaveBeenCalled()
+    expect(downloadBytesMock).toHaveBeenCalledTimes(1)
     expect(writeFileMock).toHaveBeenCalledTimes(1)
   })
 })

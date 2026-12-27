@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const {
   getQuotaStatsMock,
   getRoomFilesMock,
-  getThumbnailUrlMock,
+  getMediaDisplayUrlMock,
   downloadFileMock,
   downloadEncryptedFileMock,
   emitMock,
@@ -26,7 +26,7 @@ const {
 } = vi.hoisted(() => ({
   getQuotaStatsMock: vi.fn(),
   getRoomFilesMock: vi.fn(),
-  getThumbnailUrlMock: vi.fn(),
+  getMediaDisplayUrlMock: vi.fn(),
   downloadFileMock: vi.fn(),
   downloadEncryptedFileMock: vi.fn(),
   emitMock: vi.fn(),
@@ -37,7 +37,7 @@ const {
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
   matrixMediaService: {
     getQuotaStats: (...args: unknown[]) => getQuotaStatsMock(...args),
-    getThumbnailUrl: (...args: unknown[]) => getThumbnailUrlMock(...args)
+    getMediaDisplayUrl: (...args: unknown[]) => getMediaDisplayUrlMock(...args)
   }
 }))
 
@@ -285,7 +285,7 @@ describe('ChatSidebarFiles — 文件列表', () => {
     getQuotaStatsMock.mockResolvedValue(makeMediaQuotaStatsUnavailable('unsupported'))
     getRoomFilesMock.mockResolvedValue(makeEmptyRoomFilesOutcome())
     // 默认无缩略图、下载成功并落到本地路径
-    getThumbnailUrlMock.mockReturnValue(null)
+    getMediaDisplayUrlMock.mockReturnValue(null)
     downloadFileMock.mockResolvedValue('/tmp/downloads/report.pdf')
     downloadEncryptedFileMock.mockResolvedValue('/tmp/downloads/secret.png')
     revealItemInDirMock.mockResolvedValue(undefined)
@@ -426,7 +426,7 @@ describe('ChatSidebarFiles — 文件列表', () => {
   })
 
   it('图片附件用服务端缩略图渲染，加密图片不解密出图、回落类型图标', async () => {
-    getThumbnailUrlMock.mockReturnValue('https://example.org/_matrix/media/thumb')
+    getMediaDisplayUrlMock.mockReturnValue('https://example.org/_matrix/media/thumb')
     getRoomFilesMock.mockResolvedValue(
       makeRoomFilesOutcome([
         makeRoomFileEntry({ eventId: '$img', name: 'photo.png', kind: 'image' }),
@@ -443,9 +443,9 @@ describe('ChatSidebarFiles — 文件列表', () => {
     const wrapper = mount(ChatSidebarFiles, { props: { active: true, roomId: '!room:example.org' } })
     await flushPromises()
 
-    // 只对未加密图片请求缩略图，且按 64x64 取
-    expect(getThumbnailUrlMock).toHaveBeenCalledTimes(1)
-    expect(getThumbnailUrlMock).toHaveBeenCalledWith('mxc://example.org/media1', 64, 64)
+    // 只对未加密图片解析缩略图，且按 64x64 取
+    expect(getMediaDisplayUrlMock).toHaveBeenCalledTimes(1)
+    expect(getMediaDisplayUrlMock).toHaveBeenCalledWith('mxc://example.org/media1', 64, 64)
     const thumbs = wrapper.findAll('[data-test="chat-sidebar-file-thumb"]')
     expect(thumbs).toHaveLength(1)
     expect(thumbs[0]?.attributes('src')).toBe('https://example.org/_matrix/media/thumb')
@@ -454,7 +454,7 @@ describe('ChatSidebarFiles — 文件列表', () => {
   })
 
   it('缩略图加载失败时移除该图，回落类型图标而不是显示破图', async () => {
-    getThumbnailUrlMock.mockReturnValue('https://example.org/broken-thumb')
+    getMediaDisplayUrlMock.mockReturnValue('https://example.org/broken-thumb')
     getRoomFilesMock.mockResolvedValue(
       makeRoomFilesOutcome([makeRoomFileEntry({ eventId: '$img', name: 'photo.png', kind: 'image' })])
     )

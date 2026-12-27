@@ -125,6 +125,12 @@ vi.mock('@/services/matrix/media/MatrixVoiceService', () => ({
   }
 }))
 
+vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
+  matrixMediaService: {
+    ensureMediaDisplayUrl: (url: string) => Promise.resolve(url)
+  }
+}))
+
 vi.mock('@/stores/domains/settings/setting', () => ({
   useSettingStore: () => ({
     themeContent: ref(null)
