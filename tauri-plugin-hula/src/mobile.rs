@@ -31,6 +31,29 @@ impl<R: Runtime> Hula<R> {
             .map_err(Into::into)
     }
 
+    /// 获取或生成硬件绑定的设备身份密钥（Android Keystore / iOS Secure Enclave），
+    /// 返回 base64 编码的未压缩 P-256 公钥点（65 字节，0x04 前缀）。
+    pub fn device_identity_ensure_key(&self) -> crate::Result<String> {
+        let response: DeviceIdentityKeyResponse =
+            self.0.run_mobile_plugin("deviceIdentityEnsureKey", ())?;
+        response.public_key.ok_or_else(|| {
+            crate::Error::DeviceIdentity("missing publicKey in ensure key response".into())
+        })
+    }
+
+    /// 用硬件绑定密钥对 base64 编码的消息签名，返回 base64 编码的 DER ECDSA 签名。
+    pub fn device_identity_sign(&self, message: &str) -> crate::Result<String> {
+        let response: DeviceIdentitySignResponse = self.0.run_mobile_plugin(
+            "deviceIdentitySign",
+            DeviceIdentitySignRequest {
+                message: message.to_string(),
+            },
+        )?;
+        response.signature.ok_or_else(|| {
+            crate::Error::DeviceIdentity("missing signature in sign response".into())
+        })
+    }
+
     /// 取走原生侧待处理的系统通知点击事件（K-46）。
     ///
     /// 仅 Android 插件实现了 Intent 捕获；iOS 暂未接入，返回空载荷由前端忽略。

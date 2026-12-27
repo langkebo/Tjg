@@ -23,7 +23,12 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.Invoke
+import java.math.BigInteger
+import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -50,6 +55,12 @@ class KeystoreDecryptArgs {
   var payload: String? = null
 }
 
+/** 设备身份硬件密钥签名参数（message 为 base64 编码的待签名字节）。 */
+@InvokeArg
+class DeviceIdentitySignArgs {
+  var message: String? = null
+}
+
 @TauriPlugin
 class ExamplePlugin(private val activity: Activity): Plugin(activity) {
     private val implementation = Example()
@@ -60,6 +71,9 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val GCM_IV_BYTES = 12
+        private const val DEVICE_IDENTITY_KEY_ALIAS = "tjg-client-device-identity-v1"
+        private const val P256_COORDINATE_BYTES = 32
+        private const val P256_UNCOMPRESSED_POINT_BYTES = 65
 
         // 与 tauri-plugin-notification Android 端 TauriNotificationManager 中的 Intent extra 键保持一致
         private const val NOTIFICATION_ID_EXTRA = "NotificationId"
@@ -401,6 +415,108 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
         } catch (e: Exception) {
             invoke.reject("android keystore decrypt failed: ${e.message}")
         }
+    }
+
+    /**
+     * 获取或生成设备身份硬件密钥（Android Keystore EC P-256，私钥不可导出）。
+     *
+     * 返回 base64 编码的未压缩公钥点（0x04 || X || Y，共 65 字节），
+     * Rust 侧据此派生规范化 JWK 与 key_id；私钥永远不离开 Keystore。
+     */
+    @Command
+    @Synchronized
+    fun deviceIdentityEnsureKey(invoke: Invoke) {
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            var entry = keyStore.getEntry(DEVICE_IDENTITY_KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+            if (entry == null) {
+                val generator =
+                    KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE_PROVIDER)
+                generator.initialize(
+                    KeyGenParameterSpec.Builder(
+                        DEVICE_IDENTITY_KEY_ALIAS,
+                        KeyProperties.PURPOSE_SIGN
+                    )
+                        .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                        .setDigests(KeyProperties.DIGEST_SHA256)
+                        .setUserAuthenticationRequired(false)
+                        .build()
+                )
+                generator.generateKeyPair()
+                entry = keyStore.getEntry(DEVICE_IDENTITY_KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+                    ?: throw IllegalStateException("generated device identity key is missing")
+            }
+            val publicKey = entry.certificate.publicKey as? ECPublicKey
+                ?: throw IllegalStateException("device identity key is not an EC key")
+            val point = ByteArray(P256_UNCOMPRESSED_POINT_BYTES)
+            point[0] = 0x04
+            System.arraycopy(
+                fixedLengthUnsigned(publicKey.w.affineX, P256_COORDINATE_BYTES),
+                0,
+                point,
+                1,
+                P256_COORDINATE_BYTES
+            )
+            System.arraycopy(
+                fixedLengthUnsigned(publicKey.w.affineY, P256_COORDINATE_BYTES),
+                0,
+                point,
+                1 + P256_COORDINATE_BYTES,
+                P256_COORDINATE_BYTES
+            )
+            val ret = JSObject()
+            ret.put("publicKey", Base64.encodeToString(point, Base64.NO_WRAP))
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject("android keystore device identity key failed: ${e.message}")
+        }
+    }
+
+    /** 用 Android Keystore 中的设备身份私钥签名，返回 base64 编码的 DER ECDSA 签名。 */
+    @Command
+    @Synchronized
+    fun deviceIdentitySign(invoke: Invoke) {
+        val args = invoke.parseArgs(DeviceIdentitySignArgs::class.java)
+        val message = args.message
+        if (message == null) {
+            invoke.reject("message is required")
+            return
+        }
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            val privateKey =
+                (keyStore.getEntry(DEVICE_IDENTITY_KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry)
+                    ?.privateKey
+                    ?: throw IllegalStateException("device identity key not found")
+            val messageBytes = Base64.decode(message, Base64.NO_WRAP)
+            val signer = Signature.getInstance("SHA256withECDSA")
+            signer.initSign(privateKey)
+            signer.update(messageBytes)
+            val ret = JSObject()
+            ret.put("signature", Base64.encodeToString(signer.sign(), Base64.NO_WRAP))
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject("android keystore device identity sign failed: ${e.message}")
+        }
+    }
+
+    /** BigInteger 坐标转固定长度无符号大端字节（不足左侧补零，多余的仅允许符号零字节）。 */
+    private fun fixedLengthUnsigned(value: BigInteger, length: Int): ByteArray {
+        val raw = value.toByteArray()
+        if (raw.size == length) return raw
+        val out = ByteArray(length)
+        if (raw.size > length) {
+            val offset = raw.size - length
+            for (index in 0 until offset) {
+                if (raw[index].toInt() != 0) {
+                    throw IllegalStateException("device identity coordinate exceeds $length bytes")
+                }
+            }
+            System.arraycopy(raw, offset, out, 0, length)
+            return out
+        }
+        System.arraycopy(raw, 0, out, length - raw.size, raw.size)
+        return out
     }
 
     /** 取出（必要时生成）Keystore 中的 AES-256 密钥。 */

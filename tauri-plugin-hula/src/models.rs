@@ -33,6 +33,27 @@ pub struct KeystorePayloadResponse {
     pub payload: Option<String>,
 }
 
+/// 设备身份硬件密钥签名入参（base64 编码的待签名字节）。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIdentitySignRequest {
+    pub message: String,
+}
+
+/// 设备身份硬件密钥公钥响应（base64 编码的 65 字节未压缩 P-256 公钥点）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIdentityKeyResponse {
+    pub public_key: Option<String>,
+}
+
+/// 设备身份硬件密钥签名响应（base64 编码的 DER ECDSA 签名）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIdentitySignResponse {
+    pub signature: Option<String>,
+}
+
 /// 原生侧捕获的系统通知点击事件（Android，K-46）。
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

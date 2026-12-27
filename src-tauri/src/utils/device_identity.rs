@@ -1,8 +1,10 @@
 //! 客户端设备身份（TJG-Client-Proof v1）的本地密钥管理。
 //!
-//! 每个安装实例在首次使用时生成一把 ES256（P-256）密钥对，私钥仅保存在
-//! 系统安全存储（[`SecureStore`]），不经任何 IPC/日志返回前端；前端只拿到
-//! 公开身份视图（`install_id` / `key_id` / 公钥 JWK）与按请求生成的 Proof 头。
+//! 每个安装实例在首次使用时生成一把 ES256（P-256）密钥对。移动端（Android / iOS）
+//! 优先使用硬件绑定的不可导出密钥（Android Keystore / iOS Secure Enclave），私钥不
+//! 离开系统密钥库；桌面端与硬件不可用的场景使用软件密钥并保存在 [`SecureStore`]。
+//! 无论哪种后端，私钥都不经任何 IPC/日志返回前端；前端只拿到公开身份视图
+//! （`install_id` / `key_id` / 公钥 JWK）与按请求生成的 Proof 头。
 //!
 //! 协议契约见 `synapse-rust/docs/CLIENT_ACCESS_SECURITY_OPTIMIZATION_2026-12-27.md` §3.3。
 
@@ -16,8 +18,10 @@ use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use crate::utils::mobile_identity_key;
 use crate::utils::secure_store::SecureStore;
 
 /// 安全存储中的设备身份键名。不加入 IPC secret 白名单，前端无法读取私钥。
@@ -26,6 +30,14 @@ const STORAGE_KEY: &str = "tjg-client-device-identity:v1";
 const PROOF_VERSION: &str = "1";
 /// 匿名路径（登录/注册/邮箱验证/管理员注册）使用的 Token 哈希占位符。
 const ANONYMOUS_TOKEN_HASH: &str = "anonymous";
+/// 当前持久化的设备身份元数据版本（v1 仅含软件私钥，v2 区分软件/硬件后端）。
+const IDENTITY_VERSION: u8 = 2;
+const BACKING_SOFTWARE: &str = "software";
+const BACKING_HARDWARE: &str = "hardware";
+const P256_COORDINATE_BYTES: usize = 32;
+const P256_UNCOMPRESSED_POINT_BYTES: usize = 65;
+const UNCOMPRESSED_POINT_TAG: u8 = 0x04;
+const SIGNATURE_BYTES: usize = 64;
 
 /// 暴露给前端的设备公开身份（不含任何私钥材料）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,19 +66,61 @@ pub struct ClientProofHeaders {
     pub public_key: Option<String>,
 }
 
+/// 持久化的设备身份元数据。
+///
+/// - 软件后端：`private_key` 存在，`backing` 为 `software`（或旧版 v1 缺省）；
+/// - 硬件后端：`private_key` 缺省，`backing` 为 `hardware`，私钥只存在于系统密钥库。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredIdentity {
     version: u8,
     install_id: String,
     key_id: String,
+    /// 规范化的 P-256 公钥 JWK JSON（明文，非 base64url 包装）。
     public_key: String,
-    private_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backing: Option<String>,
 }
 
+/// 私钥持有方式抽象：软件密钥留在内存缓存；硬件密钥只保留“平台密钥”标记，
+/// 每次签名经本地插件调用 Android Keystore / iOS Secure Enclave。
+#[derive(Clone)]
+enum IdentitySigner {
+    Software(SigningKey),
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    Platform,
+}
+
+impl IdentitySigner {
+    fn sign(&self, input: &[u8]) -> Result<Vec<u8>, String> {
+        match self {
+            IdentitySigner::Software(signing_key) => {
+                let signature: Signature = signing_key.sign(input);
+                Ok(signature.to_bytes().to_vec())
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            IdentitySigner::Platform => {
+                let der = mobile_identity_key::sign(input)?;
+                der_to_fixed_ecdsa_signature(&der)
+            }
+        }
+    }
+
+    fn backing_label(&self) -> &'static str {
+        match self {
+            IdentitySigner::Software(_) => BACKING_SOFTWARE,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            IdentitySigner::Platform => BACKING_HARDWARE,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct LoadedIdentity {
     view: ClientDeviceIdentityView,
-    signing_key: SigningKey,
+    signer: IdentitySigner,
 }
 
 static IDENTITY: Mutex<Option<LoadedIdentity>> = Mutex::new(None);
@@ -94,19 +148,86 @@ fn sha256_hex(input: &str) -> String {
     out
 }
 
+/// 由 65 字节未压缩 P-256 公钥点生成规范化公钥 JWK（对象键按字典序排列）。
+fn canonical_public_jwk_from_point(point: &[u8]) -> Result<String, String> {
+    if point.len() != P256_UNCOMPRESSED_POINT_BYTES || point[0] != UNCOMPRESSED_POINT_TAG {
+        return Err("public key must be an uncompressed P-256 point".to_string());
+    }
+    let x = URL_SAFE_NO_PAD.encode(&point[1..1 + P256_COORDINATE_BYTES]);
+    let y = URL_SAFE_NO_PAD.encode(&point[1 + P256_COORDINATE_BYTES..]);
+    Ok(format!(
+        r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#
+    ))
+}
+
 /// 生成规范化公钥 JWK（对象键按字典序排列，与后端 `canonical_json` 一致）。
 fn canonical_public_jwk(verifying_key: &VerifyingKey) -> String {
     let point = verifying_key.to_sec1_point(false);
-    let bytes = point.as_bytes();
-    let x = URL_SAFE_NO_PAD.encode(&bytes[1..33]);
-    let y = URL_SAFE_NO_PAD.encode(&bytes[33..65]);
-    format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#)
+    canonical_public_jwk_from_point(point.as_bytes())
+        .expect("uncompressed P-256 point is always 65 bytes")
 }
 
 /// `key_id` = base64url(sha256(规范化 JWK) 前 16 字节)，无填充。
 fn key_id_for_jwk(canonical_jwk: &str) -> String {
     let digest = Sha256::digest(canonical_jwk.as_bytes());
     URL_SAFE_NO_PAD.encode(&digest[..16])
+}
+
+/// 解析公钥 JWK 并校验其为合法的 P-256 曲线点。
+fn parse_public_jwk(jwk: &str) -> Result<VerifyingKey, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(jwk).map_err(|_| "device public key is not valid JSON".to_string())?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "device public key JWK must be an object".to_string())?;
+    if object.get("kty").and_then(|v| v.as_str()) != Some("EC")
+        || object.get("crv").and_then(|v| v.as_str()) != Some("P-256")
+    {
+        return Err("device public key must be an EC P-256 JWK".to_string());
+    }
+    let x = object
+        .get("x")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "device public key missing x".to_string())?;
+    let y = object
+        .get("y")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "device public key missing y".to_string())?;
+    let x_bytes = URL_SAFE_NO_PAD
+        .decode(x.trim_end_matches('='))
+        .map_err(|_| "device public key x is not base64url".to_string())?;
+    let y_bytes = URL_SAFE_NO_PAD
+        .decode(y.trim_end_matches('='))
+        .map_err(|_| "device public key y is not base64url".to_string())?;
+    if x_bytes.len() != P256_COORDINATE_BYTES || y_bytes.len() != P256_COORDINATE_BYTES {
+        return Err("device public key coordinates must be 32 bytes".to_string());
+    }
+    let mut point = [0u8; P256_UNCOMPRESSED_POINT_BYTES];
+    point[0] = UNCOMPRESSED_POINT_TAG;
+    point[1..1 + P256_COORDINATE_BYTES].copy_from_slice(&x_bytes);
+    point[1 + P256_COORDINATE_BYTES..].copy_from_slice(&y_bytes);
+    VerifyingKey::from_sec1_bytes(&point)
+        .map_err(|_| "device public key is not a valid P-256 point".to_string())
+}
+
+/// 校验并返回规范化公钥 JWK（非规范格式或非法曲线点直接拒绝）。
+fn canonicalize_public_jwk(jwk: &str) -> Result<String, String> {
+    let verifying_key = parse_public_jwk(jwk)?;
+    let canonical = canonical_public_jwk(&verifying_key);
+    if canonical != jwk {
+        return Err("device public key is not canonical".to_string());
+    }
+    Ok(canonical)
+}
+
+fn build_view(install_id: &str, key_id: String, canonical_jwk: &str) -> ClientDeviceIdentityView {
+    ClientDeviceIdentityView {
+        install_id: install_id.to_string(),
+        key_id,
+        public_key: URL_SAFE_NO_PAD.encode(canonical_jwk.as_bytes()),
+        algorithm: "ES256".to_string(),
+        proof_version: PROOF_VERSION.to_string(),
+    }
 }
 
 fn generate_secret_scalar() -> Result<SigningKey, String> {
@@ -125,23 +246,22 @@ fn build_stored_identity(signing_key: &SigningKey) -> StoredIdentity {
     let public_key = canonical_public_jwk(signing_key.verifying_key());
     let key_id = key_id_for_jwk(&public_key);
     StoredIdentity {
-        version: 1,
+        version: IDENTITY_VERSION,
         install_id: uuid::Uuid::new_v4().to_string(),
         key_id,
         public_key,
-        private_key: URL_SAFE_NO_PAD.encode(signing_key.to_bytes()),
+        private_key: Some(URL_SAFE_NO_PAD.encode(signing_key.to_bytes())),
+        backing: Some(BACKING_SOFTWARE.to_string()),
     }
 }
 
-fn parse_stored_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, String> {
-    if stored.version != 1 {
-        return Err(format!(
-            "unsupported device identity version: {}",
-            stored.version
-        ));
-    }
+fn parse_software_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, String> {
+    let private_key = stored
+        .private_key
+        .as_deref()
+        .ok_or_else(|| "software device identity is missing private key".to_string())?;
     let private_bytes = URL_SAFE_NO_PAD
-        .decode(stored.private_key.trim_end_matches('='))
+        .decode(private_key.trim_end_matches('='))
         .map_err(|_| "device private key is not base64url".to_string())?;
     let signing_key = SigningKey::from_slice(&private_bytes)
         .map_err(|_| "device private key is invalid".to_string())?;
@@ -151,21 +271,124 @@ fn parse_stored_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, Stri
         return Err("stored device identity public key mismatch".to_string());
     }
     Ok(LoadedIdentity {
-        view: ClientDeviceIdentityView {
-            install_id: stored.install_id.clone(),
-            key_id,
-            public_key: URL_SAFE_NO_PAD.encode(public_key.as_bytes()),
-            algorithm: "ES256".to_string(),
-            proof_version: PROOF_VERSION.to_string(),
-        },
-        signing_key,
+        view: build_view(&stored.install_id, key_id, &public_key),
+        signer: IdentitySigner::Software(signing_key),
     })
+}
+
+/// 校验硬件后端元数据：公钥必须是规范化且在曲线上的 P-256 JWK，`key_id` 与公钥一致。
+fn validate_hardware_metadata(stored: &StoredIdentity) -> Result<(String, String), String> {
+    let canonical = canonicalize_public_jwk(&stored.public_key)?;
+    let key_id = key_id_for_jwk(&canonical);
+    if key_id != stored.key_id {
+        return Err("stored hardware device identity key id mismatch".to_string());
+    }
+    Ok((canonical, key_id))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn parse_hardware_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, String> {
+    let (canonical, key_id) = validate_hardware_metadata(stored)?;
+    let (platform_jwk, platform_key_id) = ensure_platform_key()?;
+    if platform_jwk != canonical || platform_key_id != key_id {
+        return Err("platform device identity key does not match stored metadata".to_string());
+    }
+    Ok(LoadedIdentity {
+        view: build_view(&stored.install_id, key_id, &canonical),
+        signer: IdentitySigner::Platform,
+    })
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn parse_hardware_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, String> {
+    validate_hardware_metadata(stored)?;
+    Err("hardware-backed device identity is not supported on this platform".to_string())
+}
+
+fn parse_stored_identity(stored: &StoredIdentity) -> Result<LoadedIdentity, String> {
+    if stored.version != 1 && stored.version != IDENTITY_VERSION {
+        return Err(format!(
+            "unsupported device identity version: {}",
+            stored.version
+        ));
+    }
+    match (stored.backing.as_deref(), stored.private_key.as_deref()) {
+        (None | Some(BACKING_SOFTWARE), Some(_)) => parse_software_identity(stored),
+        (Some(BACKING_HARDWARE), None) if stored.version == IDENTITY_VERSION => {
+            parse_hardware_identity(stored)
+        }
+        _ => Err("stored device identity backing is invalid".to_string()),
+    }
 }
 
 fn persist_identity(stored: &StoredIdentity) -> Result<(), String> {
     let serialized =
         serde_json::to_string(stored).map_err(|e| format!("serialize device identity: {e}"))?;
     SecureStore::set(STORAGE_KEY, &serialized).map_err(|e| format!("persist device identity: {e}"))
+}
+
+/// 向移动端原生插件获取/生成硬件绑定密钥，返回（规范化 JWK, key_id）。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn ensure_platform_key() -> Result<(String, String), String> {
+    let point = mobile_identity_key::ensure_key()?;
+    let jwk = canonical_public_jwk_from_point(&point)?;
+    let key_id = key_id_for_jwk(&jwk);
+    Ok((jwk, key_id))
+}
+
+/// 用硬件密钥做一次签名自检，确保 DER 签名可被对应公钥验证。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn probe_platform_signature(jwk: &str) -> Result<(), String> {
+    use p256::ecdsa::signature::Verifier;
+    let verifying_key = parse_public_jwk(jwk)?;
+    let probe = b"tjg-client-device-identity-self-check";
+    let der = mobile_identity_key::sign(probe)?;
+    let raw = der_to_fixed_ecdsa_signature(&der)?;
+    let signature = Signature::from_slice(&raw)
+        .map_err(|_| "platform device identity signature encoding invalid".to_string())?;
+    verifying_key
+        .verify(probe, &signature)
+        .map_err(|_| "platform device identity signature verification failed".to_string())
+}
+
+fn generate_and_persist_identity() -> Result<LoadedIdentity, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        match ensure_platform_key() {
+            Ok((jwk, key_id)) => match probe_platform_signature(&jwk) {
+                Ok(()) => {
+                    let stored = StoredIdentity {
+                        version: IDENTITY_VERSION,
+                        install_id: uuid::Uuid::new_v4().to_string(),
+                        key_id,
+                        public_key: jwk,
+                        private_key: None,
+                        backing: Some(BACKING_HARDWARE.to_string()),
+                    };
+                    persist_identity(&stored)?;
+                    info!("generated hardware-backed client device identity");
+                    return parse_stored_identity(&stored);
+                }
+                Err(error) => {
+                    warn!(
+                        %error,
+                        "platform hardware device identity key failed self-check, falling back to software key"
+                    );
+                }
+            },
+            Err(error) => {
+                warn!(
+                    %error,
+                    "platform hardware device identity key unavailable, falling back to software key"
+                );
+            }
+        }
+    }
+    let signing_key = generate_secret_scalar()?;
+    let stored = build_stored_identity(&signing_key);
+    persist_identity(&stored)?;
+    info!("generated software-backed client device identity");
+    parse_stored_identity(&stored)
 }
 
 fn load_identity() -> Result<LoadedIdentity, String> {
@@ -176,6 +399,7 @@ fn load_identity() -> Result<LoadedIdentity, String> {
                     debug!(
                         install_id = %identity.view.install_id,
                         key_id = %identity.view.key_id,
+                        backing = identity.signer.backing_label(),
                         "loaded client device identity"
                     );
                     return Ok(identity);
@@ -192,27 +416,17 @@ fn load_identity() -> Result<LoadedIdentity, String> {
             debug!("no client device identity stored, generating a new one");
         }
     }
-    let signing_key = generate_secret_scalar()?;
-    let stored = build_stored_identity(&signing_key);
-    persist_identity(&stored)?;
-    parse_stored_identity(&stored)
+    generate_and_persist_identity()
 }
 
 fn ensure_identity() -> Result<LoadedIdentity, String> {
     let mut guard = lock_identity();
     if let Some(identity) = guard.as_ref() {
-        return Ok(LoadedIdentity {
-            view: identity.view.clone(),
-            signing_key: identity.signing_key.clone(),
-        });
+        return Ok(identity.clone());
     }
     let identity = load_identity()?;
-    let cloned = LoadedIdentity {
-        view: identity.view.clone(),
-        signing_key: identity.signing_key.clone(),
-    };
-    *guard = Some(identity);
-    Ok(cloned)
+    *guard = Some(identity.clone());
+    Ok(identity)
 }
 
 /// 返回当前安装实例的公开设备身份。
@@ -226,8 +440,88 @@ fn nonce_bytes() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// 解析 DER 编码的 ECDSA-SHA256 签名并转为固定 64 字节 `r || s`（JWS 风格）。
+fn der_to_fixed_ecdsa_signature(der: &[u8]) -> Result<Vec<u8>, String> {
+    let (tag, sequence, end) = read_der_tlv(der, 0)?;
+    if tag != 0x30 {
+        return Err("ECDSA signature is not a DER sequence".to_string());
+    }
+    if end != der.len() {
+        return Err("trailing bytes after DER signature".to_string());
+    }
+    let (r_tag, r_bytes, r_end) = read_der_tlv(sequence, 0)?;
+    if r_tag != 0x02 {
+        return Err("ECDSA signature r is not a DER integer".to_string());
+    }
+    let (s_tag, s_bytes, s_end) = read_der_tlv(sequence, r_end)?;
+    if s_tag != 0x02 {
+        return Err("ECDSA signature s is not a DER integer".to_string());
+    }
+    if s_end != sequence.len() {
+        return Err("trailing bytes after ECDSA signature integers".to_string());
+    }
+    let r = decode_der_integer(r_bytes)?;
+    let s = decode_der_integer(s_bytes)?;
+    let mut raw = Vec::with_capacity(SIGNATURE_BYTES);
+    raw.extend_from_slice(&r);
+    raw.extend_from_slice(&s);
+    Ok(raw)
+}
+
+fn read_der_tlv(input: &[u8], offset: usize) -> Result<(u8, &[u8], usize), String> {
+    if offset + 2 > input.len() {
+        return Err("truncated DER header".to_string());
+    }
+    let tag = input[offset];
+    let first_len = input[offset + 1];
+    let (len, header_len) = if first_len & 0x80 == 0 {
+        (usize::from(first_len), 2usize)
+    } else {
+        let count = usize::from(first_len & 0x7f);
+        if count == 0 || count > 2 || offset + 2 + count > input.len() {
+            return Err("invalid DER length".to_string());
+        }
+        let mut len = 0usize;
+        for index in 0..count {
+            len = (len << 8) | usize::from(input[offset + 2 + index]);
+        }
+        (len, 2 + count)
+    };
+    let start = offset + header_len;
+    let end = start
+        .checked_add(len)
+        .ok_or_else(|| "invalid DER length".to_string())?;
+    if end > input.len() {
+        return Err("truncated DER value".to_string());
+    }
+    Ok((tag, &input[start..end], end))
+}
+
+fn decode_der_integer(raw: &[u8]) -> Result<[u8; P256_COORDINATE_BYTES], String> {
+    if raw.is_empty() {
+        return Err("empty DER integer".to_string());
+    }
+    if raw[0] & 0x80 != 0 {
+        return Err("negative DER integer".to_string());
+    }
+    if raw.len() > 1 && raw[0] == 0x00 && raw[1] & 0x80 == 0 {
+        return Err("non-minimal DER integer".to_string());
+    }
+    let bytes = if raw.len() > 1 && raw[0] == 0x00 {
+        &raw[1..]
+    } else {
+        raw
+    };
+    if bytes.len() > P256_COORDINATE_BYTES {
+        return Err("ECDSA scalar exceeds 32 bytes".to_string());
+    }
+    let mut out = [0u8; P256_COORDINATE_BYTES];
+    out[P256_COORDINATE_BYTES - bytes.len()..].copy_from_slice(bytes);
+    Ok(out)
+}
+
 fn build_signed_proof(
-    signing_key: &SigningKey,
+    signer: &IdentitySigner,
     install_id: &str,
     key_id: &str,
     method: &str,
@@ -252,8 +546,11 @@ fn build_signed_proof(
     let signing_input = format!(
         "v1\n{install_id}\n{key_id}\n{timestamp_ms}\n{nonce}\n{method_upper}\n{path}\n{token_hash}"
     );
-    let signature: Signature = signing_key.sign(signing_input.as_bytes());
-    let signature_b64 = URL_SAFE_NO_PAD.encode(signature.to_bytes());
+    let signature_bytes = signer.sign(signing_input.as_bytes())?;
+    if signature_bytes.len() != SIGNATURE_BYTES {
+        return Err("device signature must be 64 bytes".to_string());
+    }
+    let signature_b64 = URL_SAFE_NO_PAD.encode(&signature_bytes);
     Ok(format!("v1.{payload_b64}.{signature_b64}"))
 }
 
@@ -284,7 +581,7 @@ pub fn sign_proof(
     let timestamp_ms = now_ms();
     let nonce = nonce_bytes();
     let proof = build_signed_proof(
-        &identity.signing_key,
+        &identity.signer,
         &identity.view.install_id,
         &identity.view.key_id,
         method,
@@ -319,6 +616,47 @@ mod tests {
         SigningKey::from_slice(&bytes).expect("valid scalar")
     }
 
+    fn jwk_coordinates(signing_key: &SigningKey) -> (String, String) {
+        let point = signing_key.verifying_key().to_sec1_point(false);
+        let bytes = point.as_bytes();
+        (
+            URL_SAFE_NO_PAD.encode(&bytes[1..33]),
+            URL_SAFE_NO_PAD.encode(&bytes[33..65]),
+        )
+    }
+
+    fn der_integer(raw: &[u8]) -> Vec<u8> {
+        let start = raw.iter().position(|&byte| byte != 0).unwrap_or(raw.len());
+        let trimmed: &[u8] = if start == raw.len() {
+            &[0u8][..]
+        } else {
+            &raw[start..]
+        };
+        let mut out = vec![0x02];
+        if trimmed[0] & 0x80 != 0 {
+            out.push((trimmed.len() + 1) as u8);
+            out.push(0x00);
+        } else {
+            out.push(trimmed.len() as u8);
+        }
+        out.extend_from_slice(trimmed);
+        out
+    }
+
+    fn der_signature_from_raw(raw: &[u8]) -> Vec<u8> {
+        let mut body = der_integer(&raw[..32]);
+        body.extend_from_slice(&der_integer(&raw[32..]));
+        let mut out = vec![0x30];
+        if body.len() < 0x80 {
+            out.push(body.len() as u8);
+        } else {
+            out.push(0x81);
+            out.push(body.len() as u8);
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
     #[test]
     fn canonical_jwk_is_sorted_and_key_id_matches_fingerprint() {
         let signing_key = fixed_signing_key();
@@ -328,6 +666,18 @@ mod tests {
         assert_eq!(key_id.len(), 22);
         let digest = Sha256::digest(jwk.as_bytes());
         assert_eq!(key_id, URL_SAFE_NO_PAD.encode(&digest[..16]));
+    }
+
+    #[test]
+    fn canonical_jwk_from_point_matches_verifying_key() {
+        let signing_key = fixed_signing_key();
+        let point = signing_key.verifying_key().to_sec1_point(false);
+        assert_eq!(point.as_bytes().len(), P256_UNCOMPRESSED_POINT_BYTES);
+        assert_eq!(
+            canonical_public_jwk_from_point(point.as_bytes()).expect("valid point"),
+            canonical_public_jwk(signing_key.verifying_key())
+        );
+        assert!(canonical_public_jwk_from_point(&[0x04]).is_err());
     }
 
     #[test]
@@ -348,6 +698,64 @@ mod tests {
     }
 
     #[test]
+    fn legacy_v1_software_metadata_still_loads() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        let legacy = serde_json::json!({
+            "version": 1,
+            "installId": "legacy-install",
+            "keyId": key_id_for_jwk(&jwk),
+            "publicKey": jwk,
+            "privateKey": URL_SAFE_NO_PAD.encode(signing_key.to_bytes()),
+        });
+        let stored: StoredIdentity = serde_json::from_value(legacy).expect("legacy json");
+        let identity = parse_stored_identity(&stored).expect("legacy identity");
+        assert_eq!(identity.view.install_id, "legacy-install");
+        assert_eq!(identity.signer.backing_label(), BACKING_SOFTWARE);
+    }
+
+    #[test]
+    fn hardware_metadata_validation_rejects_tampered_key_id_and_non_canonical_jwk() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        let valid = StoredIdentity {
+            version: IDENTITY_VERSION,
+            install_id: "hardware-install".to_string(),
+            key_id: key_id_for_jwk(&jwk),
+            public_key: jwk.clone(),
+            private_key: None,
+            backing: Some(BACKING_HARDWARE.to_string()),
+        };
+        assert!(validate_hardware_metadata(&valid).is_ok());
+
+        let mut tampered = valid.clone();
+        tampered.key_id = "wrong-key-id".to_string();
+        assert!(validate_hardware_metadata(&tampered).is_err());
+
+        let (x, y) = jwk_coordinates(&signing_key);
+        let mut non_canonical = valid.clone();
+        non_canonical.public_key = format!(r#"{{"kty":"EC","crv":"P-256","x":"{x}","y":"{y}"}}"#);
+        assert!(validate_hardware_metadata(&non_canonical).is_err());
+    }
+
+    #[test]
+    fn hardware_metadata_is_rejected_on_non_mobile_platforms() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        let stored = StoredIdentity {
+            version: IDENTITY_VERSION,
+            install_id: "hardware-install".to_string(),
+            key_id: key_id_for_jwk(&jwk),
+            public_key: jwk,
+            private_key: None,
+            backing: Some(BACKING_HARDWARE.to_string()),
+        };
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
+            assert!(parse_stored_identity(&stored).is_err());
+        }
+    }
+
+    #[test]
     fn signed_proof_verifies_with_public_key() {
         let signing_key = fixed_signing_key();
         let jwk = canonical_public_jwk(signing_key.verifying_key());
@@ -355,8 +763,9 @@ mod tests {
         let install_id = "install-test";
         let token_hash = sha256_hex("access-token");
         let nonce = "nonce-1234567890abcdef";
+        let signer = IdentitySigner::Software(signing_key.clone());
         let proof = build_signed_proof(
-            &signing_key,
+            &signer,
             install_id,
             &key_id,
             "get",
@@ -396,6 +805,80 @@ mod tests {
             .verifying_key()
             .verify(signing_input.as_bytes(), &signature)
             .expect("signature must verify");
+    }
+
+    #[test]
+    fn der_signature_roundtrips_to_fixed_raw_encoding() {
+        let signing_key = fixed_signing_key();
+        let signature: Signature = signing_key.sign(b"tjg-device-identity-der");
+        let raw = signature.to_bytes();
+        assert_eq!(raw.len(), SIGNATURE_BYTES);
+        let der = der_signature_from_raw(&raw);
+        assert_eq!(
+            der_to_fixed_ecdsa_signature(&der).expect("convert DER"),
+            raw.to_vec()
+        );
+    }
+
+    #[test]
+    fn der_signature_handles_high_bit_leading_zero() {
+        let mut raw = [0u8; SIGNATURE_BYTES];
+        raw[0] = 0x80;
+        raw[1..32].copy_from_slice(&[0x11; 31]);
+        raw[32] = 0x7f;
+        raw[33..].copy_from_slice(&[0x22; 31]);
+        let der = der_signature_from_raw(&raw);
+        // r 首字节最高位为 1，DER 必须补 0x00：0x02 0x21 0x00 0x80 ...
+        assert_eq!(&der[2..5], &[0x02, 0x21, 0x00]);
+        assert_eq!(
+            der_to_fixed_ecdsa_signature(&der).expect("convert DER"),
+            raw.to_vec()
+        );
+    }
+
+    #[test]
+    fn der_signature_rejects_malformed_encodings() {
+        assert!(der_to_fixed_ecdsa_signature(&[]).is_err());
+        assert!(
+            der_to_fixed_ecdsa_signature(&[0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01])
+                .is_err()
+        );
+        // 尾部多余字节
+        let mut trailing = der_signature_from_raw(&[1u8; SIGNATURE_BYTES]);
+        trailing.push(0x00);
+        assert!(der_to_fixed_ecdsa_signature(&trailing).is_err());
+        // 非最小整数编码：0x00 0x7f 应为 0x7f
+        assert!(
+            der_to_fixed_ecdsa_signature(&[
+                0x30, 0x08, 0x02, 0x02, 0x00, 0x7f, 0x02, 0x02, 0x00, 0x7f
+            ])
+            .is_err()
+        );
+        // 负整数
+        assert!(
+            der_to_fixed_ecdsa_signature(&[0x30, 0x06, 0x02, 0x01, 0x80, 0x02, 0x01, 0x01])
+                .is_err()
+        );
+        // 标量超过 32 字节
+        let mut oversized = vec![0x30, 0x48, 0x02, 0x21, 0x01];
+        oversized.extend_from_slice(&[0x11; 32]);
+        oversized.extend_from_slice(&[0x02, 0x21, 0x01]);
+        oversized.extend_from_slice(&[0x22; 32]);
+        assert!(der_to_fixed_ecdsa_signature(&oversized).is_err());
+    }
+
+    #[test]
+    fn canonicalize_public_jwk_rejects_non_canonical_or_off_curve() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        assert_eq!(canonicalize_public_jwk(&jwk).expect("valid"), jwk);
+
+        let (x, y) = jwk_coordinates(&signing_key);
+        let reordered = format!(r#"{{"kty":"EC","crv":"P-256","x":"{x}","y":"{y}"}}"#);
+        assert!(canonicalize_public_jwk(&reordered).is_err());
+
+        let off_curve = r#"{"crv":"P-256","kty":"EC","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","y":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
+        assert!(canonicalize_public_jwk(off_curve).is_err());
     }
 
     #[test]

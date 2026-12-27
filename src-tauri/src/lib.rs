@@ -664,6 +664,10 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
     #[cfg(target_os = "android")]
     crate::utils::android_keystore::init(app_handle.clone());
 
+    // 设备身份硬件密钥后端：Android Keystore / iOS Secure Enclave（经 tauri-plugin-hula）。
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    crate::utils::mobile_identity_key::init(app_handle.clone());
+
     #[cfg(desktop)]
     setup_logout_listener(app_handle.clone());
 

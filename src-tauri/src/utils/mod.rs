@@ -8,6 +8,8 @@ pub mod keychain_policy;
 pub mod linux_runtime_guard;
 #[cfg(target_os = "macos")]
 pub mod macos_runtime_guard;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod mobile_identity_key;
 pub mod secure_store;
 pub mod sql_debug;
 #[cfg(test)]

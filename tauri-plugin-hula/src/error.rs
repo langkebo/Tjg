@@ -11,6 +11,8 @@ pub enum Error {
     PluginInvoke(#[from] tauri::plugin::mobile::PluginInvokeError),
     #[error("Android keystore error: {0}")]
     Keystore(String),
+    #[error("device identity key error: {0}")]
+    DeviceIdentity(String),
 }
 
 impl Serialize for Error {
