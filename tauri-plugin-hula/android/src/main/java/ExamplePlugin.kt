@@ -23,6 +23,8 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.Invoke
+import com.google.android.play.core.integrity.IntegrityManagerFactory
+import com.google.android.play.core.integrity.IntegrityTokenRequest
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -59,6 +61,12 @@ class KeystoreDecryptArgs {
 @InvokeArg
 class DeviceIdentitySignArgs {
   var message: String? = null
+}
+
+/** 应用证明采集参数（nonce 为 base64url 编码的一次性挑战）。 */
+@InvokeArg
+class ClientAttestationArgs {
+  var nonce: String? = null
 }
 
 @TauriPlugin
@@ -517,6 +525,57 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
         }
         System.arraycopy(raw, 0, out, length - raw.size, raw.size)
         return out
+    }
+
+    /**
+     * 采集应用证明凭证（Play Integrity 经典 API 完整性令牌）。
+     *
+     * nonce 为 Rust 侧本次挑战（base64url）；云项目号读取自应用资源
+     * `play_integrity_cloud_project_number`，未配置时拒绝，由 Rust 侧降级为 8 行签名。
+     */
+    @Command
+    fun clientAttestation(invoke: Invoke) {
+        val args = invoke.parseArgs(ClientAttestationArgs::class.java)
+        val nonce = args.nonce?.trim()
+        if (nonce.isNullOrEmpty()) {
+            invoke.reject("nonce is required")
+            return
+        }
+        val projectNumber = readPlayIntegrityProjectNumber()
+        if (projectNumber <= 0L) {
+            invoke.reject("play integrity cloud project number is not configured")
+            return
+        }
+        try {
+            val manager = IntegrityManagerFactory.create(activity.applicationContext)
+            val request = IntegrityTokenRequest.builder()
+                .setCloudProjectNumber(projectNumber)
+                .setNonce(nonce)
+                .build()
+            manager.requestIntegrityToken(request)
+                .addOnSuccessListener { tokenResponse ->
+                    val ret = JSObject()
+                    ret.put("attestation", tokenResponse.token())
+                    invoke.resolve(ret)
+                }
+                .addOnFailureListener { error ->
+                    invoke.reject("play integrity attestation failed: ${error.message}")
+                }
+        } catch (e: Exception) {
+            invoke.reject("play integrity attestation failed: ${e.message}")
+        }
+    }
+
+    /** 读取应用资源中的 Play Integrity 云项目号；未配置或非法返回 0。 */
+    private fun readPlayIntegrityProjectNumber(): Long {
+        val context = activity.applicationContext
+        val resourceId = context.resources.getIdentifier(
+            "play_integrity_cloud_project_number",
+            "string",
+            context.packageName
+        )
+        if (resourceId == 0) return 0L
+        return context.getString(resourceId).trim().toLongOrNull() ?: 0L
     }
 
     /** 取出（必要时生成）Keystore 中的 AES-256 密钥。 */

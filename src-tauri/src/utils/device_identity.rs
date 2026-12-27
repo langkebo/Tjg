@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::{debug, info, warn};
 
+use crate::utils::client_attestation;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::utils::mobile_identity_key;
 use crate::utils::secure_store::SecureStore;
@@ -64,6 +65,9 @@ pub struct ClientProofHeaders {
     pub proof: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
+    /// `X-Tjg-Attestation`（平台应用证明凭证；桌面端或不可用时缺省）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<String>,
 }
 
 /// 持久化的设备身份元数据。
@@ -529,6 +533,7 @@ fn build_signed_proof(
     token_hash: &str,
     timestamp_ms: i64,
     nonce: &str,
+    attestation: Option<&str>,
 ) -> Result<String, String> {
     let method_upper = method.to_ascii_uppercase();
     let payload = serde_json::json!({
@@ -543,9 +548,14 @@ fn build_signed_proof(
     let payload_bytes =
         serde_json::to_vec(&payload).map_err(|e| format!("serialize proof payload: {e}"))?;
     let payload_b64 = URL_SAFE_NO_PAD.encode(payload_bytes);
-    let signing_input = format!(
+    let mut signing_input = format!(
         "v1\n{install_id}\n{key_id}\n{timestamp_ms}\n{nonce}\n{method_upper}\n{path}\n{token_hash}"
     );
+    // 契约：携带非空 X-Tjg-Attestation 时追加第 9 行 sha256_hex(attestation.trim())；未携带保持 8 行兼容。
+    if let Some(attestation) = attestation.map(str::trim).filter(|value| !value.is_empty()) {
+        signing_input.push('\n');
+        signing_input.push_str(&sha256_hex(attestation));
+    }
     let signature_bytes = signer.sign(signing_input.as_bytes())?;
     if signature_bytes.len() != SIGNATURE_BYTES {
         return Err("device signature must be 64 bytes".to_string());
@@ -580,6 +590,7 @@ pub fn sign_proof(
     };
     let timestamp_ms = now_ms();
     let nonce = nonce_bytes();
+    let attestation = client_attestation::collect();
     let proof = build_signed_proof(
         &identity.signer,
         &identity.view.install_id,
@@ -589,6 +600,7 @@ pub fn sign_proof(
         &token_hash,
         timestamp_ms,
         &nonce,
+        attestation.as_deref(),
     )?;
     Ok(ClientProofHeaders {
         proof_version: PROOF_VERSION.to_string(),
@@ -599,6 +611,7 @@ pub fn sign_proof(
         token_hash,
         proof,
         public_key: include_public_key.then_some(identity.view.public_key),
+        attestation,
     })
 }
 
@@ -773,6 +786,7 @@ mod tests {
             &token_hash,
             1_700_000_000_000,
             nonce,
+            None,
         )
         .expect("build proof");
 
@@ -805,6 +819,76 @@ mod tests {
             .verifying_key()
             .verify(signing_input.as_bytes(), &signature)
             .expect("signature must verify");
+    }
+
+    #[test]
+    fn signed_proof_with_attestation_appends_trimmed_digest_as_ninth_line() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        let key_id = key_id_for_jwk(&jwk);
+        let install_id = "install-attested";
+        let token_hash = sha256_hex("access-token");
+        let nonce = "nonce-attestation-0001";
+        let signer = IdentitySigner::Software(signing_key.clone());
+        let proof = build_signed_proof(
+            &signer,
+            install_id,
+            &key_id,
+            "POST",
+            "/_matrix/client/v3/sync",
+            &token_hash,
+            1_700_000_000_000,
+            nonce,
+            Some("  platform-attestation-token  "),
+        )
+        .expect("build proof");
+
+        let signature_b64 = proof.split('.').nth(2).expect("signature");
+        let signature_bytes = URL_SAFE_NO_PAD
+            .decode(signature_b64)
+            .expect("decode signature");
+        let signature = Signature::from_slice(&signature_bytes).expect("signature encoding");
+        let signing_input = format!(
+            "v1\n{install_id}\n{key_id}\n1700000000000\n{nonce}\nPOST\n/_matrix/client/v3/sync\n{token_hash}\n{}",
+            sha256_hex("platform-attestation-token")
+        );
+        signing_key
+            .verifying_key()
+            .verify(signing_input.as_bytes(), &signature)
+            .expect("signature with attestation digest must verify");
+    }
+
+    #[test]
+    fn signed_proof_treats_blank_attestation_as_absent() {
+        let signing_key = fixed_signing_key();
+        let jwk = canonical_public_jwk(signing_key.verifying_key());
+        let key_id = key_id_for_jwk(&jwk);
+        let signer = IdentitySigner::Software(signing_key.clone());
+        let proof = build_signed_proof(
+            &signer,
+            "install-plain",
+            &key_id,
+            "GET",
+            "/_matrix/client/v3/sync",
+            "anonymous",
+            1_700_000_000_000,
+            "nonce-plain-0001",
+            Some("   "),
+        )
+        .expect("build proof");
+
+        let signature_b64 = proof.split('.').nth(2).expect("signature");
+        let signature_bytes = URL_SAFE_NO_PAD
+            .decode(signature_b64)
+            .expect("decode signature");
+        let signature = Signature::from_slice(&signature_bytes).expect("signature encoding");
+        let signing_input = format!(
+            "v1\ninstall-plain\n{key_id}\n1700000000000\nnonce-plain-0001\nGET\n/_matrix/client/v3/sync\nanonymous"
+        );
+        signing_key
+            .verifying_key()
+            .verify(signing_input.as_bytes(), &signature)
+            .expect("blank attestation must keep 8-line signing input");
     }
 
     #[test]

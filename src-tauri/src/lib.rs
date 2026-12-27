@@ -668,6 +668,10 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
     #[cfg(any(target_os = "android", target_os = "ios"))]
     crate::utils::mobile_identity_key::init(app_handle.clone());
 
+    // 应用证明凭证采集后端：Android Play Integrity / iOS DeviceCheck（经 tauri-plugin-hula）。
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    crate::utils::mobile_client_attestation::init(app_handle.clone());
+
     #[cfg(desktop)]
     setup_logout_listener(app_handle.clone());
 

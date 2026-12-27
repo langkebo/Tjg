@@ -54,6 +54,21 @@ impl<R: Runtime> Hula<R> {
         })
     }
 
+    /// 采集平台应用证明凭证（Android Play Integrity / iOS DeviceCheck）。
+    ///
+    /// 返回平台签发的凭证原文，由上层放入 `X-Tjg-Attestation` 并纳入 Proof 第 9 行签名摘要。
+    pub fn client_attestation(&self, nonce: &str) -> crate::Result<String> {
+        let response: ClientAttestationResponse = self.0.run_mobile_plugin(
+            "clientAttestation",
+            ClientAttestationRequest {
+                nonce: nonce.to_string(),
+            },
+        )?;
+        response.attestation.ok_or_else(|| {
+            crate::Error::ClientAttestation("missing attestation in response".into())
+        })
+    }
+
     /// 取走原生侧待处理的系统通知点击事件（K-46）。
     ///
     /// 仅 Android 插件实现了 Intent 捕获；iOS 暂未接入，返回空载荷由前端忽略。

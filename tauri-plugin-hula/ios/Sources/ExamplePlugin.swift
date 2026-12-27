@@ -1,4 +1,5 @@
 import Foundation
+import DeviceCheck
 import Security
 import Tauri
 
@@ -8,6 +9,10 @@ class PingArgs: Decodable {
 
 class DeviceIdentitySignArgs: Decodable {
   let message: String?
+}
+
+class ClientAttestationArgs: Decodable {
+  let nonce: String?
 }
 
 class ExamplePlugin: Plugin {
@@ -73,6 +78,27 @@ class ExamplePlugin: Plugin {
       invoke.resolve(["signature": signature.base64EncodedString()])
     } catch {
       invoke.reject("secure enclave device identity sign failed: \(error.localizedDescription)")
+    }
+  }
+
+  /// 采集应用证明凭证（DeviceCheck 设备令牌）。
+  ///
+  /// nonce 由 Rust 侧生成（DeviceCheck 令牌不绑定挑战），返回 base64 设备令牌，
+  /// 由 Rust 侧纳入 Proof 第 9 行摘要；平台不支持时拒绝，由 Rust 侧降级为 8 行签名。
+  @objc public func clientAttestation(_ invoke: Invoke) throws {
+    let _ = try invoke.parseArgs(ClientAttestationArgs.self)
+    guard DCDevice.current.isSupported else {
+      invoke.reject("devicecheck is not supported on this device")
+      return
+    }
+    DCDevice.current.generateToken { data, error in
+      guard let data = data else {
+        invoke.reject(
+          "devicecheck attestation failed: "
+            + (error?.localizedDescription ?? "unknown error"))
+        return
+      }
+      invoke.resolve(["attestation": data.base64EncodedString()])
     }
   }
 

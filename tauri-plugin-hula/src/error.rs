@@ -13,6 +13,8 @@ pub enum Error {
     Keystore(String),
     #[error("device identity key error: {0}")]
     DeviceIdentity(String),
+    #[error("client attestation error: {0}")]
+    ClientAttestation(String),
 }
 
 impl Serialize for Error {

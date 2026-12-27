@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 pub mod android_keystore;
+pub mod client_attestation;
 pub mod config_loader;
 pub mod crypto;
 pub mod device_identity;
@@ -8,6 +9,8 @@ pub mod keychain_policy;
 pub mod linux_runtime_guard;
 #[cfg(target_os = "macos")]
 pub mod macos_runtime_guard;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod mobile_client_attestation;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod mobile_identity_key;
 pub mod secure_store;

@@ -54,6 +54,20 @@ pub struct DeviceIdentitySignResponse {
     pub signature: Option<String>,
 }
 
+/// 客户端应用证明采集入参（nonce 为 base64url 编码的一次性挑战）。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientAttestationRequest {
+    pub nonce: String,
+}
+
+/// 客户端应用证明采集响应（平台凭证原文，放入 `X-Tjg-Attestation`）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientAttestationResponse {
+    pub attestation: Option<String>,
+}
+
 /// 原生侧捕获的系统通知点击事件（Android，K-46）。
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
