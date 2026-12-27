@@ -11,12 +11,18 @@
  *   NODE_TLS_REJECT_UNAUTHORIZED=0 BASE_URL=https://matrix.test node ...   # 自签证书
  *   node scripts/integration/contract-smoke.mjs --proof-mode=audit          # 后端 client_access=audit
  *   node scripts/integration/contract-smoke.mjs --proof-mode=enforce        # 后端 client_access=app_only
+ *   node scripts/integration/contract-smoke.mjs --env-tier=staging --allow-non-local --proof-mode=audit
  *
  * 安全约束：
  *   - 默认只允许 localhost / 127.0.0.1 / *.test / *.localhost / 私有网段等本地或测试目标，
  *     指向其它域名（默认视作生产域名）会直接退出（码 2）；
  *   - 如确认是隔离的 staging 环境，必须显式追加 `--allow-non-local`（或设置
- *     `TJG_SMOKE_ALLOW_NON_LOCAL=1`）。
+ *     `TJG_SMOKE_ALLOW_NON_LOCAL=1`）；
+ *   - `--env-tier=prod`（或 `VITE_HULA_ENV=prod`）无条件拒绝运行；
+ *   - 控制台输出与 OUT_JSON 报告均经过脱敏，不打印 access_token / refresh_token / Proof 值。
+ *
+ * 结构化报告（OUT_JSON 写入）包含：环境档位、discovery、capabilities、登录/注册 flows、
+ * Client-Proof 断言、错误码样本与 backend-matrix-errors.json 契约比对、逐条断言 results。
  *
  * `--proof-mode` 与服务端 `client_access.mode` 对应关系：
  *   off      （默认）服务端 matrix_open，不注入 Proof，不做 Proof 断言；
@@ -34,9 +40,13 @@
  */
 
 import { createHash, generateKeyPairSync, randomBytes, sign as signBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const PROOF_MODE_VALUES = new Set(['off', 'audit', 'enforce'])
+export const HULA_ENV_TIERS = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
+const ERROR_CONTRACT_SOURCE = 'tests/fixtures/backend-matrix-errors.json'
+const ERROR_CONTRACT_URL = new URL('../../tests/fixtures/backend-matrix-errors.json', import.meta.url)
 const SMOKE_ANONYMOUS_PATHS = new Set([
   '/_matrix/client/v3/login',
   '/_matrix/client/v3/register',
@@ -47,12 +57,12 @@ const SMOKE_ANONYMOUS_PATHS = new Set([
 ])
 
 /**
- * 解析 CLI 参数（`--proof-mode` / `--allow-non-local` / `--help`）。
+ * 解析 CLI 参数（`--proof-mode` / `--env-tier` / `--allow-non-local` / `--help`）。
  * @param {string[]} argv 不含 node 与脚本路径的参数列表
- * @returns {{ proofMode: 'off' | 'audit' | 'enforce', allowNonLocal: boolean, help: boolean }}
+ * @returns {{ proofMode: 'off' | 'audit' | 'enforce', envTier: string | undefined, allowNonLocal: boolean, help: boolean }}
  */
 export function parseSmokeArgs(argv) {
-  const options = { proofMode: 'off', allowNonLocal: false, help: false }
+  const options = { proofMode: 'off', envTier: undefined, allowNonLocal: false, help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--proof-mode') {
@@ -62,18 +72,44 @@ export function parseSmokeArgs(argv) {
       index += 1
     } else if (arg.startsWith('--proof-mode=')) {
       options.proofMode = arg.slice('--proof-mode='.length)
+    } else if (arg === '--env-tier') {
+      const value = argv[index + 1]
+      if (value === undefined) throw new Error(`--env-tier 缺少取值（${HULA_ENV_TIERS.join('|')}）`)
+      options.envTier = value
+      index += 1
+    } else if (arg.startsWith('--env-tier=')) {
+      options.envTier = arg.slice('--env-tier='.length)
     } else if (arg === '--allow-non-local') {
       options.allowNonLocal = true
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
     } else {
-      throw new Error(`未知参数 ${arg}，仅支持 --proof-mode=<off|audit|enforce> / --allow-non-local / --help`)
+      throw new Error(
+        `未知参数 ${arg}，仅支持 --proof-mode=<off|audit|enforce> / --env-tier=<tier> / --allow-non-local / --help`
+      )
     }
   }
   if (!PROOF_MODE_VALUES.has(options.proofMode)) {
     throw new Error(`非法 --proof-mode=${options.proofMode}，可选值: off|audit|enforce`)
   }
+  if (options.envTier !== undefined && !HULA_ENV_TIERS.includes(options.envTier)) {
+    throw new Error(`非法 --env-tier=${options.envTier}，可选值: ${HULA_ENV_TIERS.join('|')}`)
+  }
   return options
+}
+
+/**
+ * 确定本次冒烟的环境档位：显式 `--env-tier` 优先，其次 `VITE_HULA_ENV`，缺省 dev-local。
+ * @param {string | undefined} explicitTier CLI 显式档位
+ * @param {string | undefined} envValue 环境变量 VITE_HULA_ENV
+ * @returns {string} 环境档位
+ */
+export function resolveEnvTier(explicitTier, envValue = process.env.VITE_HULA_ENV) {
+  const tier = String(explicitTier ?? envValue ?? '').trim() || 'dev-local'
+  if (!HULA_ENV_TIERS.includes(tier)) {
+    throw new Error(`非法环境档位 ${tier}（来自 --env-tier 或 VITE_HULA_ENV），可选值: ${HULA_ENV_TIERS.join('|')}`)
+  }
+  return tier
 }
 
 /**
@@ -98,10 +134,16 @@ export function isLocalOrTestTarget(baseUrl) {
 
 /**
  * 默认拒绝指向非本地/非测试目标（视作生产域名），除非显式允许。
+ * 另外，环境档位为 prod 时无条件拒绝运行。
  * @param {string} baseUrl homeserver 基址
- * @param {{ allowNonLocal?: boolean }} [options] 显式放行开关
+ * @param {{ allowNonLocal?: boolean, envTier?: string }} [options] 显式放行开关与环境档位
  */
-export function assertTargetAllowed(baseUrl, { allowNonLocal = false } = {}) {
+export function assertTargetAllowed(baseUrl, { allowNonLocal = false, envTier } = {}) {
+  if (envTier === 'prod') {
+    throw new Error(
+      '拒绝在 prod 档位运行契约冒烟（会注册临时账号并写入测试数据）；联调请使用 --env-tier=staging 或更低档位'
+    )
+  }
   if (isLocalOrTestTarget(baseUrl)) return
   if (allowNonLocal) return
   let host = baseUrl
@@ -116,9 +158,163 @@ export function assertTargetAllowed(baseUrl, { allowNonLocal = false } = {}) {
   )
 }
 
+const SENSITIVE_SMOKE_KEY_PATTERN =
+  /^(?:password|passwd|pwd|pass|secret|proof|signature|nonce|authorization|cookie|credentials?|otp|otp_code|mfa|mfa_code|captcha|captcha_token|x[-_]tjg[-_]proof|x[-_]tjg[-_]token[-_]hash)$|(?:token|token_hash|tokens|session|session_id|session_key|key_id)$/i
+const SMOKE_PROOF_TOKEN_PATTERN = /\bv1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
+const SMOKE_BEARER_PATTERN = /\b(Bearer\s+)[A-Za-z0-9_\-.~+/=]+/gi
+const SMOKE_MATRIX_TOKEN_PATTERN = /\b(?:syt_[A-Za-z0-9_\-.]{8,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g
+const SMOKE_INLINE_SECRET_PATTERN =
+  /("?(?:access_token|refresh_token|id_access_token|password|proof|signature|nonce|session)"?\s*[:=]\s*"?)[^"',\s}]+/gi
+
+/**
+ * 脱敏一段文本：Proof v1 令牌、Bearer 头、Matrix access token、内联凭证字段。
+ * @param {string} value 原始文本
+ * @returns {string} 脱敏后的文本
+ */
+export function redactSmokeText(value) {
+  return String(value)
+    .replace(SMOKE_PROOF_TOKEN_PATTERN, 'v1.[REDACTED]')
+    .replace(SMOKE_BEARER_PATTERN, '$1[REDACTED]')
+    .replace(SMOKE_MATRIX_TOKEN_PATTERN, '[REDACTED]')
+    .replace(SMOKE_INLINE_SECRET_PATTERN, '$1[REDACTED]')
+}
+
+/**
+ * 递归脱敏报告值：敏感键名整值替换为 [REDACTED]，字符串按 {@link redactSmokeText} 处理。
+ * @template T
+ * @param {T} value 待脱敏值
+ * @param {number} [depth] 递归深度
+ * @returns {T} 脱敏后的副本
+ */
+export function sanitizeSmokeValue(value, depth = 0) {
+  if (depth > 6) return '[DEPTH_LIMIT]'
+  if (value === null || value === undefined) return value
+  if (typeof value === 'string') return redactSmokeText(value)
+  if (typeof value === 'number' || typeof value === 'boolean') return value
+  if (Array.isArray(value)) return value.map((item) => sanitizeSmokeValue(item, depth + 1))
+  if (typeof value === 'object') {
+    const sanitized = {}
+    for (const [key, item] of Object.entries(value)) {
+      sanitized[key] = SENSITIVE_SMOKE_KEY_PATTERN.test(key) ? '[REDACTED]' : sanitizeSmokeValue(item, depth + 1)
+    }
+    return sanitized
+  }
+  return String(value)
+}
+
+/**
+ * 从 `GET /_matrix/client/v3/login` 响应提取登录流程类型（去重）。
+ * @param {unknown} body 响应 JSON
+ * @returns {string[]} 登录流程 type 列表
+ */
+export function extractLoginFlowTypes(body) {
+  const flows = Array.isArray(body?.flows) ? body.flows : []
+  const types = flows.map((flow) => (flow && typeof flow === 'object' ? flow.type : undefined))
+  return [...new Set(types.filter((type) => typeof type === 'string'))]
+}
+
+/**
+ * 从 `POST /_matrix/client/v3/register` 的 UIA 401 响应提取注册流程阶段。
+ * @param {unknown} body 响应 JSON
+ * @returns {Array<{ type?: string, stages: string[] }>} 注册流程列表
+ */
+export function extractRegistrationFlows(body) {
+  const flows = Array.isArray(body?.flows) ? body.flows : []
+  return flows
+    .filter((flow) => flow && typeof flow === 'object')
+    .map((flow) => ({
+      ...(typeof flow.type === 'string' ? { type: flow.type } : {}),
+      stages: Array.isArray(flow.stages) ? flow.stages.filter((stage) => typeof stage === 'string') : []
+    }))
+    .filter((flow) => flow.type !== undefined || flow.stages.length > 0)
+}
+
+/**
+ * 汇总逐条断言结果。
+ * @param {Array<Record<string, unknown>>} results 断言列表
+ */
+export function summarizeResults(results) {
+  const list = Array.isArray(results) ? results : []
+  const failedEntries = list.filter((entry) => !entry.pass && !entry.knownIssue)
+  return {
+    total: list.length,
+    passed: list.filter((entry) => entry.pass).length,
+    failed: failedEntries.length,
+    knownIssues: list.filter((entry) => !entry.pass && entry.knownIssue).length,
+    highFailed: failedEntries.filter((entry) => entry.severity === 'high').length
+  }
+}
+
+/**
+ * 将观察到的错误码样本与 backend-matrix-errors.json 契约比对。
+ * @param {Array<{ label: string, status: number, errcode: string }>} samples 错误码样本
+ * @param {Iterable<string>} [contractErrcodes] 契约内的 errcode 集合
+ */
+export function summarizeErrorCodeSamples(samples, contractErrcodes = []) {
+  const known = new Set(Array.from(contractErrcodes))
+  const enriched = (Array.isArray(samples) ? samples : []).map((sample) => ({
+    ...sample,
+    inContract: typeof sample?.errcode === 'string' && known.has(sample.errcode)
+  }))
+  const unknownObserved = [
+    ...new Set(enriched.filter((sample) => sample.errcode && !sample.inContract).map((sample) => sample.errcode))
+  ]
+  return { samples: enriched, unknownObserved }
+}
+
+/**
+ * 组装结构化冒烟报告（统一脱敏）。
+ * @param {Record<string, unknown>} input 报告字段
+ */
+export function buildSmokeReport({
+  baseUrl,
+  runId,
+  envTier,
+  proofMode,
+  discovery = null,
+  capabilities = null,
+  authFlows = null,
+  clientProof = null,
+  errorCodeSamples = [],
+  contract = null,
+  results = [],
+  generatedAt = new Date().toISOString()
+}) {
+  return sanitizeSmokeValue({
+    baseUrl,
+    runId,
+    generatedAt,
+    envTier,
+    proofMode,
+    summary: summarizeResults(results),
+    discovery,
+    capabilities,
+    authFlows,
+    clientProof,
+    errorCodeSamples,
+    contract,
+    results
+  })
+}
+
+function loadErrorCodeContract() {
+  try {
+    const parsed = JSON.parse(readFileSync(ERROR_CONTRACT_URL, 'utf8'))
+    const entries = Array.isArray(parsed?.errors) ? parsed.errors : []
+    const errcodes = entries.map((entry) => entry?.errcode).filter((code) => typeof code === 'string')
+    return { source: ERROR_CONTRACT_SOURCE, errcodes, error: null }
+  } catch (error) {
+    return {
+      source: ERROR_CONTRACT_SOURCE,
+      errcodes: [],
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
 function printSmokeUsage() {
-  console.log(`用法: node scripts/integration/contract-smoke.mjs [--proof-mode=off|audit|enforce] [--allow-non-local]
-  BASE_URL 默认 https://matrix.test；默认拒绝非本地/非测试域名（视作生产域名）`)
+  console.log(`用法: node scripts/integration/contract-smoke.mjs [--proof-mode=off|audit|enforce] [--env-tier=${HULA_ENV_TIERS.join('|')}] [--allow-non-local]
+  BASE_URL 默认 https://matrix.test；默认拒绝非本地/非测试域名（视作生产域名），prod 档位无条件拒绝`)
 }
 
 function base64url(input) {
@@ -280,9 +476,17 @@ const RUN_ID = process.env.RUN_ID || `smoke${Date.now().toString(36)}`
 const ADMIN_TOKEN = process.env.TJG_ADMIN_TOKEN || ''
 
 const results = []
+const errorCodeSamples = []
 let currentSection = ''
 let activeProofMode = 'off'
 let proofSigner = null
+
+function recordErrorCodeSample(label, response) {
+  const errcode = response?.json?.errcode
+  if (typeof errcode === 'string' && errcode.length > 0) {
+    errorCodeSamples.push({ label, status: response.status, errcode })
+  }
+}
 
 function section(name) {
   currentSection = name
@@ -294,12 +498,42 @@ function section(name) {
  * `knownIssue`：已登记、当前构建仍未修的问题。失败时不计入失败数（避免门禁长期红），
  * 但在报告里单列，便于跟踪。修复后该断言自然转 PASS。
  */
+function formatSmokeValue(value) {
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value) ?? String(value)
+  } catch {
+    return String(value)
+  }
+}
+
 function check({ name, owner = 'contract', severity = 'medium', expected, actual, pass, note, knownIssue }) {
-  const entry = { section: currentSection, name, owner, severity, expected, actual, pass, note }
+  const safeName = redactSmokeText(name)
+  const safeExpected = sanitizeSmokeValue(expected)
+  const safeActual = sanitizeSmokeValue(actual)
+  const safeNote = note === undefined ? undefined : redactSmokeText(note)
+  const entry = {
+    section: currentSection,
+    name: safeName,
+    owner,
+    severity,
+    expected: safeExpected,
+    actual: safeActual,
+    pass,
+    note: safeNote
+  }
   if (knownIssue) entry.knownIssue = knownIssue
   results.push(entry)
   const icon = pass ? 'PASS' : knownIssue ? 'KNOWN' : 'FAIL'
-  console.log(`  [${icon}] ${name}${pass ? '' : `\n        期望: ${expected}\n        实际: ${actual}`}`)
+  console.log(
+    `  [${icon}] ${safeName}${
+      pass
+        ? ''
+        : `\n        归属: ${owner} / 严重级: ${severity}\n        期望: ${formatSmokeValue(safeExpected)}\n        实际: ${formatSmokeValue(safeActual)}${
+            safeNote ? `\n        说明: ${safeNote}` : ''
+          }`
+    }`
+  )
 }
 
 /** 期望相等 */
@@ -382,7 +616,7 @@ async function register(username) {
   const r = await req('POST', '/_matrix/client/v3/register', {
     body: { username, password, auth: { type: 'm.login.dummy' } }
   })
-  if (r.status !== 200) throw new Error(`register ${username} failed: ${r.status} ${r.text.slice(0, 200)}`)
+  if (r.status !== 200) throw new Error(`register ${username} failed: ${r.status} ${redactSmokeText(r.text).slice(0, 200)}`)
   return { username, password, ...r.json }
 }
 
@@ -396,30 +630,48 @@ async function main(argv = process.argv.slice(2)) {
     printSmokeUsage()
     return
   }
+  const envTier = resolveEnvTier(options.envTier)
   const allowNonLocal = options.allowNonLocal || process.env.TJG_SMOKE_ALLOW_NON_LOCAL === '1'
-  assertTargetAllowed(BASE_URL, { allowNonLocal })
+  assertTargetAllowed(BASE_URL, { allowNonLocal, envTier })
   activeProofMode = options.proofMode
   proofSigner = activeProofMode === 'off' ? null : createClientProofSigner()
 
-  console.log(`\n=== Tjg 联调冒烟 @ ${BASE_URL} (run=${RUN_ID}, proof=${activeProofMode}) ===\n`)
+  console.log(`\n=== Tjg 联调冒烟 @ ${BASE_URL} (run=${RUN_ID}, env=${envTier}, proof=${activeProofMode}) ===\n`)
+
+  const discovery = {
+    versionsStatus: null,
+    versions: [],
+    versionsUnstableFeatures: [],
+    wellKnownStatus: null
+  }
+  const capabilitiesReport = { status: null, unstableFeatures: [], friends: null, probed: false }
+  const authFlows = { login: null, register: null }
 
   // ── A. 环境与客户端发现 ──────────────────────────────────────────────
   section('A 环境 / 客户端发现')
   const versions = await req('GET', '/_matrix/client/versions')
+  discovery.versionsStatus = versions.status
+  discovery.versions = Array.isArray(versions.json?.versions) ? versions.json.versions : []
+  discovery.versionsUnstableFeatures = Object.keys(versions.json?.unstable_features || {}).sort()
   expectEq({ name: 'GET versions 返回 200', expected: 200, actualExtract: () => versions.status, severity: 'high' })
   // 前端 MatrixCapabilityService 同时读 versions 与 /capabilities 的 unstable_features，
   // 本仓后端只在 /capabilities 声明 io.hula.friends（versions 里没有）。
   // enforce（app_only）下未登录/未绑定安装的 /capabilities 会被 Proof 中间件拦截，延后到注册后再探测。
   if (activeProofMode !== 'enforce') {
     const capabilities = await req('GET', '/_matrix/client/v3/capabilities', { token: undefined })
+    capabilitiesReport.status = capabilities.status
+    capabilitiesReport.unstableFeatures = Object.keys(capabilities.json?.unstable_features || {}).sort()
+    capabilitiesReport.friends = Boolean(capabilities.json?.unstable_features?.['io.hula.friends'])
+    capabilitiesReport.probed = true
     expectTrue({
       name: 'capabilities 声明 io.hula.friends（前端能力探测依据）',
-      actual: Boolean(capabilities.json?.unstable_features?.['io.hula.friends']),
+      actual: capabilitiesReport.friends,
       severity: 'medium',
       note: 'versions.unstable_features 未声明，只靠 /capabilities；若两者都缺会退化为 HEAD 探测'
     })
   }
   const wk = await req('GET', '/.well-known/matrix/client')
+  discovery.wellKnownStatus = wk.status
   check({
     name: 'GET /.well-known/matrix/client 可达',
     expected: '200 或 404（404 时前端用 VITE_HOMESERVER_URL）',
@@ -476,6 +728,7 @@ async function main(argv = process.argv.slice(2)) {
   })
 
   const noAuth = await req('GET', '/_matrix/client/v3/account/whoami', { proof: false })
+  recordErrorCodeSample('无 token 访问 whoami', noAuth)
   expectEq({ name: '无 token → 401', expected: 401, actualExtract: () => noAuth.status, severity: 'high' })
   check({
     name: '401 的 errcode 是否为 Matrix 规范码',
@@ -496,11 +749,13 @@ async function main(argv = process.argv.slice(2)) {
     token: 'not-a-real-token',
     proof: false
   })
+  recordErrorCodeSample('伪造 token 访问 whoami', badToken)
   expectEq({ name: '伪造 token → 401', expected: 401, actualExtract: () => badToken.status, severity: 'high' })
 
   const badLogin = await req('POST', '/_matrix/client/v3/login', {
     body: { type: 'm.login.password', identifier: { type: 'm.id.user', user: alice.username }, password: 'wrong-password' }
   })
+  recordErrorCodeSample('错误密码登录', badLogin)
   expectEq({ name: '错误密码 → 403', expected: 403, actualExtract: () => badLogin.status, severity: 'medium' })
 
   const A = alice.access_token
@@ -508,13 +763,59 @@ async function main(argv = process.argv.slice(2)) {
 
   if (activeProofMode === 'enforce') {
     const capabilities = await req('GET', '/_matrix/client/v3/capabilities', { token: A })
+    capabilitiesReport.status = capabilities.status
+    capabilitiesReport.unstableFeatures = Object.keys(capabilities.json?.unstable_features || {}).sort()
+    capabilitiesReport.friends = Boolean(capabilities.json?.unstable_features?.['io.hula.friends'])
+    capabilitiesReport.probed = true
     expectTrue({
       name: 'capabilities 声明 io.hula.friends（前端能力探测依据）',
-      actual: Boolean(capabilities.json?.unstable_features?.['io.hula.friends']),
+      actual: capabilitiesReport.friends,
       severity: 'medium',
       note: 'enforce 下注册绑定安装后才可带 Proof 探测 capabilities'
     })
   }
+
+  // ── B1. 登录 / 注册流程声明（前端动态流程探测依据）────────────────────
+  section('B1 登录 / 注册流程（flows）')
+  const loginFlowsRes = await req('GET', '/_matrix/client/v3/login')
+  recordErrorCodeSample('GET /login flows', loginFlowsRes)
+  const loginFlowTypes = extractLoginFlowTypes(loginFlowsRes.json)
+  expectEq({
+    name: 'GET /login 返回 200',
+    expected: 200,
+    actualExtract: () => loginFlowsRes.status,
+    severity: 'high'
+  })
+  check({
+    name: '登录流程包含前端支持的 m.login.password',
+    owner: 'backend',
+    severity: 'medium',
+    expected: 'flows 含 m.login.password',
+    actual: loginFlowTypes.join(',') || '(none)',
+    pass: loginFlowTypes.includes('m.login.password'),
+    note: 'Task 2：前端登录 / 注册流程改为由 /login 与 /register flows 动态驱动'
+  })
+  authFlows.login = { status: loginFlowsRes.status, flowTypes: loginFlowTypes }
+
+  const registerFlowsRes = await req('POST', '/_matrix/client/v3/register', { body: {} })
+  recordErrorCodeSample('POST /register UIA flows', registerFlowsRes)
+  const registrationFlows = extractRegistrationFlows(registerFlowsRes.json)
+  expectEq({
+    name: 'POST /register 空请求返回 401（UIA flows）',
+    expected: 401,
+    actualExtract: () => registerFlowsRes.status,
+    severity: 'medium',
+    note: '前端 getRegisterFlows() 依赖 401 响应里的 flows'
+  })
+  check({
+    name: '注册流程返回非空 flows（含 stages 或 type）',
+    owner: 'backend',
+    severity: 'medium',
+    expected: 'flows 非空，且每个流程含 stages 或 type',
+    actual: registrationFlows.length ? registrationFlows : '(none)',
+    pass: registrationFlows.length > 0
+  })
+  authFlows.register = { status: registerFlowsRes.status, flows: registrationFlows }
 
   if (activeProofMode !== 'off') {
     // ── B2. 客户端 Proof 契约（头集合 / 重放重试 / enforce 缺头 401）─────
@@ -542,6 +843,7 @@ async function main(argv = process.argv.slice(2)) {
         proof: false,
         headers: proofHeaders
       })
+      recordErrorCodeSample('Proof 重放', replayed)
       expectEq({
         name: '重放同一 Proof 被拒绝（403）',
         expected: 403,
@@ -564,6 +866,7 @@ async function main(argv = process.argv.slice(2)) {
       })
 
       const missingProof = await req('GET', whoamiPath, { token: A, proof: false })
+      recordErrorCodeSample('enforce 缺失 Proof', missingProof)
       expectEq({
         name: 'enforce 下缺失 Proof 返回 401',
         expected: 401,
@@ -684,6 +987,7 @@ async function main(argv = process.argv.slice(2)) {
   })
 
   const limit0 = await req('GET', '/_matrix/vendor/v1/friends?limit=0', { token: A })
+  recordErrorCodeSample('好友列表 limit=0', limit0)
   expectEq({ name: 'limit=0 → 400', expected: 400, actualExtract: () => limit0.status, severity: 'medium' })
   expectEq({
     name: 'limit 越界的 errcode',
@@ -694,6 +998,7 @@ async function main(argv = process.argv.slice(2)) {
   })
 
   const offset = await req('GET', '/_matrix/vendor/v1/friends?offset=10', { token: A })
+  recordErrorCodeSample('好友列表废弃 offset', offset)
   expectEq({ name: '废弃 offset → 400', expected: 400, actualExtract: () => offset.status, severity: 'low' })
   expectEq({
     name: '废弃 offset 的 errcode 应为参数类（M_INVALID_PARAM）',
@@ -722,6 +1027,7 @@ async function main(argv = process.argv.slice(2)) {
   })
 
   const searchEmpty = await req('GET', '/_matrix/vendor/v1/friends/search?q=', { token: A })
+  recordErrorCodeSample('好友搜索空 q', searchEmpty)
   expectEq({
     name: '空 q 搜索',
     owner: 'backend',
@@ -873,6 +1179,7 @@ async function main(argv = process.argv.slice(2)) {
   const notFound = await req('GET', `/_matrix/vendor/v1/friends/${encodeURIComponent('@nobody-' + RUN_ID + ':matrix.test')}/info`, {
     token: A
   })
+  recordErrorCodeSample('未知好友 info', notFound)
   expectEq({ name: '未知好友 info → 404', expected: 404, actualExtract: () => notFound.status, severity: 'medium' })
   expectEq({
     name: '404 errcode',
@@ -885,6 +1192,7 @@ async function main(argv = process.argv.slice(2)) {
     token: A,
     body: { passphrase: 'x' }
   })
+  recordErrorCodeSample('已下线备份密钥验证端点', gone)
   expectEq({ name: '410 端点状态码', expected: 410, actualExtract: () => gone.status, severity: 'low' })
   expectTrue({
     name: '410 响应保持 {errcode,error} 外壳（BE-9）',
@@ -986,29 +1294,98 @@ async function main(argv = process.argv.slice(2)) {
   const del = await req('DELETE', `/_matrix/vendor/v1/friends/${encodeURIComponent(bob.user_id)}`, { token: A })
   expectEq({ name: '删除好友 200', expected: 200, actualExtract: () => del.status, severity: 'low' })
 
+  // ── F. 错误码契约比对与结构化报告 ────────────────────────────────────
+  section('F 错误码契约 / 报告')
+  const contract = loadErrorCodeContract()
+  const errorCodeSummary = summarizeErrorCodeSamples(errorCodeSamples, contract.errcodes)
+  check({
+    name: '错误码样本均在 backend-matrix-errors.json 契约内',
+    owner: 'backend',
+    severity: 'medium',
+    expected: '0 个契约外 errcode',
+    actual: contract.error
+      ? `fixture 不可读: ${contract.error}`
+      : errorCodeSummary.samples.length === 0
+        ? '(无错误码样本)'
+        : errorCodeSummary.unknownObserved.length
+          ? `契约外: ${errorCodeSummary.unknownObserved.join(',')}`
+          : `全部命中（${errorCodeSummary.samples.length} 条样本 / 契约 ${contract.errcodes.length} 码）`,
+    pass: !contract.error && errorCodeSummary.samples.length > 0 && errorCodeSummary.unknownObserved.length === 0,
+    note: '契约 fixture: tests/fixtures/backend-matrix-errors.json'
+  })
+
   // ── 汇总 ────────────────────────────────────────────────────────────
   const known = results.filter((r) => !r.pass && r.knownIssue)
   const failed = results.filter((r) => !r.pass && !r.knownIssue)
   const highFailed = failed.filter((r) => r.severity === 'high')
+  const proofAssertions = results
+    .filter((entry) => entry.section.startsWith('B2 '))
+    .map(({ name, severity, pass, knownIssue }) => ({
+      name,
+      severity,
+      pass,
+      ...(knownIssue ? { knownIssue } : {})
+    }))
+  const report = buildSmokeReport({
+    baseUrl: BASE_URL,
+    runId: RUN_ID,
+    envTier,
+    proofMode: activeProofMode,
+    discovery,
+    capabilities: capabilitiesReport,
+    authFlows,
+    clientProof: {
+      mode: activeProofMode,
+      bound: proofSigner?.bound === true,
+      assertions: proofAssertions
+    },
+    errorCodeSamples: errorCodeSummary.samples,
+    contract: {
+      source: contract.source,
+      errcodeCount: contract.errcodes.length,
+      unknownObserved: errorCodeSummary.unknownObserved
+    },
+    results
+  })
   console.log(
-    `\n=== 结果：通过 ${results.filter((r) => r.pass).length}/${results.length}，失败 ${failed.length}，已知缺陷 ${known.length}（HIGH 失败 ${highFailed.length}）===`
+    `\n=== 结果：通过 ${report.summary.passed}/${report.summary.total}，失败 ${failed.length}，已知缺陷 ${known.length}（HIGH 失败 ${highFailed.length}）===`
+  )
+  console.log('\n结构化报告摘要：')
+  console.log(`- 环境档位: ${report.envTier} | proof=${report.proofMode} | 目标: ${report.baseUrl}`)
+  console.log(
+    `- 客户端发现: versions=${report.discovery?.versionsStatus} [${(report.discovery?.versions || []).join(', ')}]` +
+      `，unstable=${(report.discovery?.versionsUnstableFeatures || []).join(', ') || '(none)'}` +
+      `，well-known=${report.discovery?.wellKnownStatus}`
+  )
+  console.log(
+    `- 能力声明: status=${report.capabilities?.status ?? '(未探测)'}，io.hula.friends=${report.capabilities?.friends}`
+  )
+  console.log(`- 登录 flows: ${(report.authFlows?.login?.flowTypes || []).join(', ') || '(none)'}`)
+  console.log(
+    `- 注册 flows: ${(report.authFlows?.register?.flows || []).length} 个（status=${report.authFlows?.register?.status ?? '(none)'}）`
+  )
+  console.log(
+    `- Proof 断言: ${report.clientProof?.assertions?.length ?? 0} 条（mode=${report.clientProof?.mode}，bound=${report.clientProof?.bound}）`
+  )
+  console.log(
+    `- 错误码样本: ${report.errorCodeSamples?.length ?? 0} 条，契约外 ${report.contract?.unknownObserved?.length ?? 0} 条（契约 ${report.contract?.errcodeCount ?? 0} 码）`
   )
   if (known.length) {
     console.log('\n已知缺陷（已登记，未修）：')
-    for (const k of known) console.log(`- [${k.knownIssue}][${k.owner}] ${k.name}：${k.actual}`)
+    for (const k of known) console.log(`- [${k.knownIssue}][${k.owner}] ${k.name}：${formatSmokeValue(k.actual)}`)
   }
   if (failed.length) {
     console.log('\n失败清单：')
     for (const f of failed) {
       console.log(`- [${f.severity}][${f.owner}] ${f.section} / ${f.name}`)
-      console.log(`    期望: ${f.expected}`)
-      console.log(`    实际: ${f.actual}`)
+      console.log(`    期望: ${formatSmokeValue(f.expected)}`)
+      console.log(`    实际: ${formatSmokeValue(f.actual)}${f.note ? `\n    说明: ${f.note}` : ''}`)
     }
   }
   const out = process.env.OUT_JSON || ''
   if (out) {
     const fs = await import('node:fs')
-    fs.writeFileSync(out, JSON.stringify({ baseUrl: BASE_URL, runId: RUN_ID, results }, null, 2))
+    fs.writeFileSync(out, JSON.stringify(report, null, 2))
     console.log(`\nJSON 已写入 ${out}`)
   }
   process.exit(highFailed.length > 0 ? 1 : 0)
