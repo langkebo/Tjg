@@ -31,6 +31,8 @@ import {
  */
 describe('MatrixCapabilityService 能力状态机契约', () => {
   const snapshotMock = vi.fn()
+  /** /capabilities 快照夹具（开启好友列表实验特性） */
+  const friendsCapabilitySnapshot = { unstableFeatures: { 'io.hula.friends': true } }
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -90,9 +92,7 @@ describe('MatrixCapabilityService 能力状态机契约', () => {
   })
 
   it('失败后再次 refresh 可恢复 ready', async () => {
-    snapshotMock
-      .mockRejectedValueOnce(new Error('timeout'))
-      .mockResolvedValueOnce({ unstableFeatures: { 'io.hula.friends': true } })
+    snapshotMock.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(friendsCapabilitySnapshot)
     const store = useCapabilityStore()
 
     await store.refresh()
