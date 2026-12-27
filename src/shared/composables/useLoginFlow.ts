@@ -31,6 +31,7 @@ import { ensureAppStateReady } from '@/utils/AppStateReady'
 import { createLogger } from '@/utils/Logger'
 import { isDesktop } from '@/utils/PlatformConstants'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
+import { isHistoryFillInUseForSource, useLoginFlowSupport } from './loginFlowSupport'
 import { isMfaChallengeError } from './loginMfaGuard'
 
 export { isMfaChallengeError } from './loginMfaGuard'
@@ -111,18 +112,11 @@ export const useLoginFlow = () => {
    * 「账号 testuser2、昵称 testuser1」这类串号。因此只有表单账号与填充来源一致时才沿用这些资料。
    */
   const historyFillSource = ref<{ account: string; uid: string } | null>(null)
-
-  /** 账号归一化：去掉 `@` 前缀与 `:server` 后缀，忽略大小写后比较。 */
-  const normalizeAccount = (value?: string | null): string =>
-    (value ?? '').trim().replace(/^@/, '').split(':')[0].toLowerCase()
-
-  /** 当前表单账号是否仍与历史填充来源属于同一账号。 */
-  const isHistoryFillInUse = (account?: string | null): boolean => {
-    const source = historyFillSource.value
-    const typed = normalizeAccount(account)
-    if (!source || !typed) return false
-    return typed === normalizeAccount(source.account) || typed === normalizeAccount(source.uid)
-  }
+  const isHistoryFillInUse = (account?: string | null): boolean =>
+    isHistoryFillInUseForSource(historyFillSource.value, account)
+  const { passwordLoginSupported, passwordLoginNotice } = useLoginFlowSupport(() =>
+    t('login.flow.password_unsupported')
+  )
   const uiState = ref<'manual' | 'auto'>('manual')
   const homeserverUrl = ref(matrixEndpointConfig.homeserverUrl)
   const identityServerUrl = ref(matrixEndpointConfig.identityServerUrl)
@@ -285,6 +279,12 @@ export const useLoginFlow = () => {
     auto: boolean = settingStore.autoLoginEnabled,
     mfaCode?: string
   ) => {
+    if (!auto && !passwordLoginSupported.value) {
+      lastLoginError.value = passwordLoginNotice.value ?? t('login.flow.password_unsupported')
+      loginDisabled.value = true
+      showFeedback(lastLoginError.value, 'warning')
+      return
+    }
     beginLoginAttempt()
     const loginInfo = auto && userStore.userInfo ? (userStore.userInfo as UserInfoType) : info.value
     const account = loginInfo?.account
@@ -557,6 +557,8 @@ export const useLoginFlow = () => {
     lastLoginError,
     mfaRequired,
     mfaError,
+    passwordLoginSupported,
+    passwordLoginNotice,
     submitMfaCode,
     cancelMfa,
     info,

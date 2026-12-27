@@ -14,13 +14,14 @@ export type AuthFlowsScope = 'all' | 'login' | 'registration'
 const KNOWN_REGISTRATION_STAGES = new Set<string>([EMAIL_IDENTITY_STAGE, DUMMY_STAGE])
 
 /**
- * 渲染用登录 flow：仅保留客户端已知且支持的 flow，未知 flow 隐藏；
- * 服务端未声明或只声明了未知 flow 时回退密码登录兜底。
- * 登录页当前只实现密码登录，因此结果恒包含 `m.login.password`。
+ * 渲染用登录 flow：仅保留客户端已知且支持的 flow，未知 flow 隐藏。
+ * - 服务端未声明任何 flow（空数组：加载失败/未配置）时回退密码登录兜底；
+ * - 服务端明确声明了 flows 但不含 `m.login.password` 时返回空数组，
+ *   由登录页展示「该服务器不支持密码登录」并禁用提交。
  */
 export function resolveRenderableLoginFlowTypes(flowTypes: readonly string[]): string[] {
-  const supported = flowTypes.filter((type) => type === PASSWORD_LOGIN_FLOW)
-  return supported.length > 0 ? supported : [PASSWORD_LOGIN_FLOW]
+  if (flowTypes.length === 0) return [PASSWORD_LOGIN_FLOW]
+  return flowTypes.filter((type) => type === PASSWORD_LOGIN_FLOW)
 }
 
 /** 客户端可完成的注册流程：仅保留全部 stage 均已知的流程（含未知 stage 的流程整体隐藏） */

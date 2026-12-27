@@ -66,6 +66,9 @@ export type Messages = {
     "invalid_code": "动态验证码错误或已过期，请重新输入",
     "invalid_format": "请输入 6 位数字验证码"
   },
+  "flow": {
+    "password_unsupported": "该服务器不支持密码登录"
+  },
   "qr": {
     "overlay": {
       "success": "登录成功",
@@ -303,6 +306,7 @@ export type KeyPaths =
   | "login.mfa.cancel"
   | "login.mfa.invalid_code"
   | "login.mfa.invalid_format"
+  | "login.flow.password_unsupported"
   | "login.qr.overlay.success"
   | "login.qr.overlay.error"
   | "login.qr.overlay.auth"

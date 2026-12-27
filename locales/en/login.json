@@ -61,6 +61,9 @@
     "invalid_code": "Invalid or expired verification code. Please try again.",
     "invalid_format": "Enter the 6-digit verification code"
   },
+  "flow": {
+    "password_unsupported": "This server does not support password sign-in"
+  },
   "qr": {
     "overlay": {
       "success": "Login successful",

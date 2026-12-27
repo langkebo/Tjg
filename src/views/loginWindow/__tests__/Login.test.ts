@@ -117,6 +117,8 @@ vi.mock('@/shared/composables/useLoginFlow', () => ({
     loading: loginLoadingRef,
     loginText: loginTextRef,
     loginDisabled: loginDisabledRef,
+    passwordLoginSupported: ref(true),
+    passwordLoginNotice: ref<string | null>(null),
     info: ref({
       account: '',
       password: '',

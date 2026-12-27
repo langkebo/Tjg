@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   loginWithPassword: vi.fn(),
+  getLoginFlowTypes: vi.fn(async () => ['m.login.password']),
   stopClient: vi.fn(async () => {}),
   showFeedback: vi.fn(),
   push: vi.fn(),
@@ -45,6 +46,12 @@ vi.mock('@/services/backend', () => ({
 
 vi.mock('@/services/i18n', () => ({
   useI18nGlobal: () => ({ t: (key: string) => key })
+}))
+
+vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
+  MatrixAuthService: {
+    getLoginFlowTypes: h.getLoginFlowTypes
+  }
 }))
 
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
@@ -353,5 +360,63 @@ describe('useLoginFlow — 切换账号时不复用旧账号资料（P-28）', (
     const payload = h.loginWithPassword.mock.calls[0][0] as { account: string; displayName: string; avatar?: string }
     expect(payload.displayName).toBe('testuser1')
     expect(payload.avatar).toBe('mxc://avatar/testuser1')
+  })
+})
+
+describe('useLoginFlow — 服务端登录 flows 门禁', () => {
+  const flushFlows = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.getLoginFlowTypes.mockImplementation(async () => ['m.login.password'])
+  })
+
+  it('/login flows 请求失败 ⇒ 保留密码登录兜底', async () => {
+    h.getLoginFlowTypes.mockRejectedValueOnce(new Error('network down'))
+    const flow = useLoginFlow()
+    await flushFlows()
+
+    expect(flow.passwordLoginSupported.value).toBe(true)
+    expect(flow.passwordLoginNotice.value).toBeNull()
+
+    h.loginWithPassword.mockResolvedValueOnce(makeLoginResult('@alice:hs', 'token'))
+    fillManualForm(flow)
+    await flow.normalLogin('PC', true, false)
+
+    expect(h.loginWithPassword).toHaveBeenCalledTimes(1)
+    expect(flow.loginStatus.value).toBe('success')
+  })
+
+  it('服务端 flows 不含 m.login.password ⇒ 展示不支持并禁用提交', async () => {
+    h.getLoginFlowTypes.mockResolvedValueOnce(['m.login.sso', 'm.login.token'])
+    const flow = useLoginFlow()
+    await flushFlows()
+
+    expect(flow.passwordLoginSupported.value).toBe(false)
+    expect(flow.passwordLoginNotice.value).toBe('login.flow.password_unsupported')
+
+    fillManualForm(flow)
+    await flow.normalLogin('PC', true, false)
+
+    expect(h.loginWithPassword).not.toHaveBeenCalled()
+    expect(flow.loginDisabled.value).toBe(true)
+    expect(flow.lastLoginError.value).toBe('login.flow.password_unsupported')
+    expect(h.showFeedback).toHaveBeenCalledWith('login.flow.password_unsupported', 'warning')
+  })
+
+  it('服务端 flows 含 m.login.password ⇒ 正常允许密码登录', async () => {
+    h.getLoginFlowTypes.mockResolvedValueOnce(['m.login.password', 'm.login.sso'])
+    const flow = useLoginFlow()
+    await flushFlows()
+
+    expect(flow.passwordLoginSupported.value).toBe(true)
+    expect(flow.passwordLoginNotice.value).toBeNull()
+
+    h.loginWithPassword.mockResolvedValueOnce(makeLoginResult('@alice:hs', 'token'))
+    fillManualForm(flow)
+    await flow.normalLogin('PC', true, false)
+
+    expect(h.loginWithPassword).toHaveBeenCalledTimes(1)
+    expect(flow.loginStatus.value).toBe('success')
   })
 })

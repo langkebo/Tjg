@@ -16,6 +16,7 @@
           :login-text="loginText"
           :login-status="loginStatus"
           :last-login-error="lastLoginError"
+          :password-login-notice="passwordLoginNotice"
           @login="normalLogin('PC', true, false)"
           @retry="retryLogin"
           @open-service-agreement="openServiceAgreement"
@@ -114,6 +115,7 @@ const {
   loginDisabled,
   loginStatus,
   lastLoginError,
+  passwordLoginNotice,
   mfaRequired,
   mfaError,
   submitMfaCode,

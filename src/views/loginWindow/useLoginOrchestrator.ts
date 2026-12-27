@@ -43,6 +43,8 @@ export function useLoginOrchestrator() {
     loginDisabled,
     loginStatus,
     lastLoginError,
+    passwordLoginSupported,
+    passwordLoginNotice,
     mfaRequired,
     mfaError,
     submitMfaCode,
@@ -205,7 +207,13 @@ export function useLoginOrchestrator() {
       loginDisabled.value = !isOnline.value || !userStore.userInfo?.account
       return
     }
-    loginDisabled.value = !(loginInfo.value.account && loginInfo.value.password && protocol.value && isOnline.value)
+    loginDisabled.value = !(
+      loginInfo.value.account &&
+      loginInfo.value.password &&
+      protocol.value &&
+      isOnline.value &&
+      passwordLoginSupported.value
+    )
   })
 
   watch(
@@ -227,7 +235,7 @@ export function useLoginOrchestrator() {
   )
 
   watch(isOnline, (v) => {
-    loginDisabled.value = !v
+    loginDisabled.value = !v || (uiState.value !== 'auto' && !passwordLoginSupported.value)
     loginText.value = v ? t('login.button.login.default') : t('login.button.login.network_error')
   })
 
@@ -298,6 +306,7 @@ export function useLoginOrchestrator() {
     loginDisabled,
     loginStatus,
     lastLoginError,
+    passwordLoginNotice,
     mfaRequired,
     mfaError,
     submitMfaCode,

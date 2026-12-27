@@ -118,6 +118,13 @@
         </div>
       </div>
 
+      <p
+        v-if="passwordLoginNotice"
+        role="alert"
+        class="login-flow-notice text-12px lh-16px text-center color-[--tjg-color-danger-600] m-0">
+        {{ passwordLoginNotice }}
+      </p>
+
       <n-button
         :loading="loading"
         :disabled="loginDisabled"
@@ -152,6 +159,7 @@ const props = defineProps<{
   loginText: string
   loginStatus?: 'idle' | 'connecting' | 'success' | 'failed'
   lastLoginError?: string | null
+  passwordLoginNotice?: string | null
 }>()
 
 const emit = defineEmits<{

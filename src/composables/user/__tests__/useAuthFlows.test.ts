@@ -94,9 +94,9 @@ describe('useAuthFlows', () => {
     expect(loginFlowTypes.value).toEqual(['m.login.password', 'm.login.token'])
   })
 
-  it('未知登录 flow 被隐藏，但保留密码登录兜底', () => {
+  it('未知登录 flow 被隐藏；空声明保留密码兜底，明确不含密码时返回空', () => {
     expect(resolveRenderableLoginFlowTypes([])).toEqual([PASSWORD_LOGIN_FLOW])
-    expect(resolveRenderableLoginFlowTypes(['m.login.sso', 'm.login.token'])).toEqual([PASSWORD_LOGIN_FLOW])
+    expect(resolveRenderableLoginFlowTypes(['m.login.sso', 'm.login.token'])).toEqual([])
     expect(resolveRenderableLoginFlowTypes(['m.login.password', 'm.login.sso'])).toEqual([PASSWORD_LOGIN_FLOW])
   })
 

@@ -51,6 +51,7 @@
         :loading="loading"
         :login-text="loginText"
         :login-disabled="loginDisabled"
+        :password-login-notice="passwordLoginNotice"
         :active-tab="activeTab"
         @select-account="onSelectAccount"
         @delete-account="onDeleteAccount"
@@ -101,6 +102,8 @@ const {
   loading,
   loginText,
   loginDisabled,
+  passwordLoginSupported,
+  passwordLoginNotice,
   info: userInfo,
   homeserverUrl,
   selectAccount,
@@ -108,7 +111,12 @@ const {
 } = useLoginFlow()
 
 watchEffect(() => {
-  loginDisabled.value = !(userInfo.value.account && userInfo.value.password && protocol.value)
+  loginDisabled.value = !(
+    userInfo.value.account &&
+    userInfo.value.password &&
+    protocol.value &&
+    passwordLoginSupported.value
+  )
   if (!userInfo.value.account) {
     userInfo.value.avatar = '/logo.png'
   }

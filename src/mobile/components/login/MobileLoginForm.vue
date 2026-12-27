@@ -119,6 +119,13 @@
       </van-button>
     </div>
 
+    <p
+      v-if="passwordLoginNotice"
+      role="alert"
+      class="login-flow-notice text-12px lh-16px text-center color-[--tjg-color-danger-600] m-0">
+      {{ passwordLoginNotice }}
+    </p>
+
     <van-button
       data-testid="mobile-login-submit"
       native-type="submit"
@@ -179,6 +186,7 @@ const props = defineProps<{
   loading: boolean
   loginText: string
   loginDisabled: boolean
+  passwordLoginNotice?: string | null
   activeTab: 'login' | 'register'
 }>()
 
