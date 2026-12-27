@@ -13,6 +13,17 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// PATCH（本仓改过；`tauri android init` 会覆盖本文件，重跑后需补回）：
+// 正式包签名从 `src-tauri/gen/android/keystore.properties` 读取（该文件被 .gitignore 忽略，
+// 由本地或 CI 按 Tauri 官方 Android 签名流程注入，凭据不进入仓库）。文件缺失时保持未签名，
+// 不影响本地 debug 构建；发布流水线会在构建前强制写入并校验。
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     compileSdk = 36
     // 显式钉 NDK：Android 15+（16 KB 页）要求库的 LOAD 段按 0x4000 对齐，NDK r28 起默认满足。
@@ -30,6 +41,16 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("password")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("password")
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -44,6 +65,9 @@ android {
             }
         }
         getByName("release") {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
