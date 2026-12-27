@@ -120,6 +120,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      - name: Verify environment configuration
+        env:
+          NODE_ENV: production
+        run: pnpm verify:env
+
       - name: Generate frontend build (typings & assets)
         env:
           NODE_OPTIONS: --max-old-space-size=4096

@@ -28,9 +28,10 @@ function isLocalHttp(url) {
 
 /**
  * @param {Record<string, string|undefined>} bag
+ * @param {{productionBuild?: boolean}} [options]
  * @returns {EnvValidationResult}
  */
-export function validateEnv(bag) {
+export function validateEnv(bag, options = {}) {
   const issues = []
   const push = (severity, key, message) => issues.push({ severity, key, message })
 
@@ -40,7 +41,16 @@ export function validateEnv(bag) {
     push('error', issue.key, issue.message)
   }
 
-  const resolvedEnv = bag.VITE_HULA_ENV ?? 'dev-local'
+  // Fail-closed: a production build without an explicit VITE_HULA_ENV must be
+  // validated against the prod tier, otherwise a missing declaration would
+  // silently fall back to dev-local and bypass prod enforcement (proof/SDK/commit).
+  const declaredEnv = bag.VITE_HULA_ENV
+  const resolvedEnv =
+    typeof declaredEnv === 'string' && declaredEnv.trim() !== ''
+      ? declaredEnv
+      : options.productionBuild === true
+        ? 'prod'
+        : 'dev-local'
   if (!ALL_ENVS.includes(resolvedEnv)) {
     push('error', 'VITE_HULA_ENV', `must be one of ${ALL_ENVS.join(', ')}`)
   }

@@ -96,6 +96,28 @@ describe('validateEnv env tiers hardening', () => {
     expect(errorsFor(result, 'VITE_HULA_ENV').length).toBeGreaterThan(0)
   })
 
+  it('fails closed to prod when VITE_HULA_ENV is missing in a production build', () => {
+    const bag = completeBag('prod')
+    delete bag.VITE_HULA_ENV
+    bag.VITE_CLIENT_PROOF_MODE = 'audit'
+
+    const result = validateEnv(bag, { productionBuild: true })
+
+    expect(result.resolvedEnv).toBe('prod')
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_CLIENT_PROOF_MODE').length).toBeGreaterThan(0)
+  })
+
+  it('keeps dev-local fallback when VITE_HULA_ENV is missing outside production builds', () => {
+    const bag = completeBag('dev-local')
+    delete bag.VITE_HULA_ENV
+
+    const result = validateEnv(bag)
+
+    expect(result.resolvedEnv).toBe('dev-local')
+    expect(result.ok).toBe(true)
+  })
+
   it('validates VITE_CAPABILITY_TTL_MS as an integer within [1000, 86400000]', () => {
     expect(validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: '300000' }).ok).toBe(true)
     expect(validateEnv({ ...completeBag('dev-local'), VITE_CAPABILITY_TTL_MS: '1000' }).ok).toBe(true)

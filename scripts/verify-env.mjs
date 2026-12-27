@@ -51,15 +51,15 @@ function loadEnvChain(mode) {
 
 function main() {
   const mode = process.env.NODE_ENV || process.env.VITE_HULA_ENV || 'development'
+  const productionBuild = mode === 'production' || process.env.NODE_ENV === 'production'
   const bag = loadEnvChain(mode)
-  const hulaEnv = bag.VITE_HULA_ENV || 'dev-local'
-  const result = validateEnv(bag)
+  const result = validateEnv(bag, { productionBuild })
   const formatted = formatIssues(result)
   if (!result.ok) {
     process.stderr.write(`${formatted}\n`)
     process.exit(1)
   }
-  process.stdout.write(`${formatted} (env=${hulaEnv})\n`)
+  process.stdout.write(`${formatted} (env=${result.resolvedEnv})\n`)
 }
 
 main()
