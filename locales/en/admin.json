@@ -362,7 +362,8 @@
     "callbacks": "Callbacks",
     "push": "Push",
     "cleanup": "Data Cleanup",
-    "invitePolicy": "Invite Policy"
+    "invitePolicy": "Invite Policy",
+    "clientInstallations": "Client Installations"
   },
   "status": {
     "admin": "Admin",
@@ -1391,5 +1392,27 @@
     "blocklistSaved": "Blocklist saved",
     "allowlistSaved": "Allowlist saved",
     "saveFailed": "Failed to save list"
+  },
+  "clientInstallations": {
+    "title": "Client Installations",
+    "subtitle": "Manage client device installations and revocations (app_only / audit modes)",
+    "hint": "Installation records are created when device Proof registers. Revoking an installation blocks it from passing app_only checks until the device registers again.",
+    "userIdPlaceholder": "Filter by user ID, e.g. {'@'}alice:example.org",
+    "loadFailed": "Failed to load installations",
+    "colInstallId": "Installation ID",
+    "colUserId": "User ID",
+    "colPlatform": "Platform",
+    "colAppVersion": "App Version",
+    "colKeyId": "Key ID",
+    "colStatus": "Status",
+    "colLastSeenAt": "Last Seen",
+    "colCreatedAt": "Created At",
+    "statusActive": "Active",
+    "statusRevoked": "Revoked",
+    "revoke": "Revoke",
+    "revokeConfirm": "Revoke this installation? The device will need to register Proof again.",
+    "revokeSuccess": "Installation revoked",
+    "revokeFailed": "Failed to revoke installation",
+    "totalCount": "{count} total"
   }
 }

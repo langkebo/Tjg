@@ -136,6 +136,11 @@ export function useAdminNav() {
           icon: 'security'
         },
         {
+          path: '/admin/client-installations',
+          label: t('admin.nav.clientInstallations'),
+          icon: 'clientInstallations'
+        },
+        {
           path: '/admin/moderation',
           label: t('admin.nav.moderation'),
           icon: 'moderation'

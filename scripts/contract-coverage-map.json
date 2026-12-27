@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-22T12:37:23.455Z",
+  "generatedAt": "2026-12-27T06:00:09.575Z",
   "scanned": 366,
-  "callerFiles": 58,
+  "callerFiles": 56,
   "totalCalls": 147,
   "totalUrls": 0,
   "ledger": {
@@ -829,7 +829,7 @@
     },
     {
       "file": "src/services/matrix/MatrixSearchService.ts",
-      "callCount": 6,
+      "callCount": 7,
       "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],
@@ -876,25 +876,9 @@
       "unmatchedUrls": []
     },
     {
-      "file": "src/services/matrix/auth/MatrixAuthSaml.ts",
-      "callCount": 4,
-      "kinds": ["sdk"],
-      "urlCount": 0,
-      "ledgerRoutes": [],
-      "unmatchedUrls": []
-    },
-    {
       "file": "src/services/matrix/auth/MatrixAuthService.ts",
       "callCount": 7,
       "kinds": ["sdk", "http"],
-      "urlCount": 0,
-      "ledgerRoutes": [],
-      "unmatchedUrls": []
-    },
-    {
-      "file": "src/services/matrix/auth/MatrixOidcService.ts",
-      "callCount": 1,
-      "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],
       "unmatchedUrls": []
@@ -933,7 +917,7 @@
     },
     {
       "file": "src/services/matrix/crypto/CryptoHealthMonitor.ts",
-      "callCount": 6,
+      "callCount": 7,
       "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],
@@ -1069,7 +1053,7 @@
     },
     {
       "file": "src/services/matrix/messaging/MatrixReadStateService.ts",
-      "callCount": 6,
+      "callCount": 7,
       "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],
@@ -1125,7 +1109,7 @@
     },
     {
       "file": "src/services/matrix/privateChat/privateRoomRegistry.ts",
-      "callCount": 2,
+      "callCount": 3,
       "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],
@@ -1157,7 +1141,7 @@
     },
     {
       "file": "src/services/matrix/room/MatrixDirectMessageService.ts",
-      "callCount": 5,
+      "callCount": 6,
       "kinds": ["sdk"],
       "urlCount": 0,
       "ledgerRoutes": [],

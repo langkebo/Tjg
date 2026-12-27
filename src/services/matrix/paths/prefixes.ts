@@ -12,5 +12,7 @@ export const PREFIX_V3 = `${PREFIX_CLIENT}/v3`
 export const PREFIX_V4 = `${PREFIX_CLIENT}/v4`
 export const PREFIX_UNSTABLE = `${PREFIX_CLIENT}/unstable`
 export const PREFIX_VENDOR_V1 = `${MATRIX_ROOT}/vendor/v1`
+/** 后端管理 API 前缀（`/_synapse/admin/v1`） */
+export const PREFIX_ADMIN_V1 = '/_synapse/admin/v1'
 /** 服务端能力探测端点（无需鉴权） */
 export const CLIENT_VERSIONS = `${PREFIX_CLIENT}/versions`

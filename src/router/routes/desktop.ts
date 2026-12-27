@@ -341,6 +341,12 @@ export const getDesktopRoutes = (): Array<RouteRecordRaw> => [
         name: 'AdminInvitePolicy',
         component: () => import('@/views/admin/AdminInvitePolicy.vue'),
         meta: { title: '邀请策略', requiresAdmin: true }
+      },
+      {
+        path: '/admin/client-installations',
+        name: 'AdminClientInstallations',
+        component: () => import('@/views/admin/AdminClientInstallations.vue'),
+        meta: { title: '客户端安装', requiresAdmin: true }
       }
     ]
   },

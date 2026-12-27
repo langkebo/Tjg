@@ -17,6 +17,8 @@ export { useAdminBackgroundUpdates } from './useAdminBackgroundUpdates'
 export { useAdminCallbacks } from './useAdminCallbacks'
 export type { CleanupKind } from './useAdminCleanup'
 export { useAdminCleanup } from './useAdminCleanup'
+export type { ClientInstallationsQuery, UseAdminClientInstallationsResult } from './useAdminClientInstallations'
+export { useAdminClientInstallations } from './useAdminClientInstallations'
 
 export { useAdminExternalServices } from './useAdminExternalServices'
 export type { FederationBlacklistView, FederationDestination } from './useAdminFederation'

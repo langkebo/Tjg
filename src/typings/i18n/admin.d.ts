@@ -367,7 +367,8 @@ export type Messages = {
     "callbacks": "回调管理",
     "push": "推送管理",
     "cleanup": "数据清理",
-    "invitePolicy": "邀请策略"
+    "invitePolicy": "邀请策略",
+    "clientInstallations": "客户端安装"
   },
   "status": {
     "admin": "管理员",
@@ -1396,6 +1397,28 @@ export type Messages = {
     "blocklistSaved": "黑名单已保存",
     "allowlistSaved": "白名单已保存",
     "saveFailed": "名单保存失败"
+  },
+  "clientInstallations": {
+    "title": "客户端安装",
+    "subtitle": "管理客户端设备安装记录与吊销（app_only / audit 模式）",
+    "hint": "安装记录在设备 Proof 注册时写入；吊销后该安装实例无法继续通过 app_only 校验，需要重新注册。",
+    "userIdPlaceholder": "按用户 ID 过滤，例如 {'@'}alice:example.org",
+    "loadFailed": "安装列表读取失败",
+    "colInstallId": "安装 ID",
+    "colUserId": "用户 ID",
+    "colPlatform": "平台",
+    "colAppVersion": "应用版本",
+    "colKeyId": "密钥 ID",
+    "colStatus": "状态",
+    "colLastSeenAt": "最近活跃",
+    "colCreatedAt": "创建时间",
+    "statusActive": "活跃",
+    "statusRevoked": "已吊销",
+    "revoke": "吊销",
+    "revokeConfirm": "确定吊销该安装实例？吊销后该设备需要重新注册 Proof。",
+    "revokeSuccess": "已吊销安装实例",
+    "revokeFailed": "吊销失败",
+    "totalCount": "共 {count} 条"
   }
 }
 
@@ -1762,6 +1785,7 @@ export type KeyPaths =
   | "admin.nav.push"
   | "admin.nav.cleanup"
   | "admin.nav.invitePolicy"
+  | "admin.nav.clientInstallations"
   | "admin.status.admin"
   | "admin.status.user"
   | "admin.availability.loading.title"
@@ -2650,3 +2674,23 @@ export type KeyPaths =
   | "admin.invitePolicy.blocklistSaved"
   | "admin.invitePolicy.allowlistSaved"
   | "admin.invitePolicy.saveFailed"
+  | "admin.clientInstallations.title"
+  | "admin.clientInstallations.subtitle"
+  | "admin.clientInstallations.hint"
+  | "admin.clientInstallations.userIdPlaceholder"
+  | "admin.clientInstallations.loadFailed"
+  | "admin.clientInstallations.colInstallId"
+  | "admin.clientInstallations.colUserId"
+  | "admin.clientInstallations.colPlatform"
+  | "admin.clientInstallations.colAppVersion"
+  | "admin.clientInstallations.colKeyId"
+  | "admin.clientInstallations.colStatus"
+  | "admin.clientInstallations.colLastSeenAt"
+  | "admin.clientInstallations.colCreatedAt"
+  | "admin.clientInstallations.statusActive"
+  | "admin.clientInstallations.statusRevoked"
+  | "admin.clientInstallations.revoke"
+  | "admin.clientInstallations.revokeConfirm"
+  | "admin.clientInstallations.revokeSuccess"
+  | "admin.clientInstallations.revokeFailed"
+  | "admin.clientInstallations.totalCount"

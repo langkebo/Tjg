@@ -30,6 +30,13 @@ export type {
   CleanupTokensResponse
 } from './AdminCleanupService'
 export { adminCleanupService } from './AdminCleanupService'
+export type {
+  ClientInstallation,
+  ClientInstallationList,
+  ClientInstallationListParams,
+  ClientInstallationRevokeResult
+} from './AdminClientInstallationsService'
+export { adminClientInstallationsService } from './AdminClientInstallationsService'
 export { adminService }
 /** 联邦子服务实例：与 `adminService.federation` 同一对象，供 composable 直接消费。 */
 export const adminFederationService = adminService.federation
