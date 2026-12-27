@@ -6,6 +6,7 @@ import {
   loadPrivateRoomRegistry,
   restoreRoomToNormal
 } from '@/services/matrix/privateChat/privateRoomRegistry'
+import { useChatStore } from '@/stores/domains/chat/chat/message'
 import { type SessionItem, useSessionStore } from '@/stores/domains/chat/chat/session'
 import { useSecretChatSession } from '@/stores/domains/settings/secretChatSession'
 import { createLogger } from '@/utils/Logger'
@@ -23,6 +24,7 @@ const logger = createLogger('SecretChatSessions')
 export const useSecretChatSessions = () => {
   const { t } = useI18n()
   const sessionStore = useSessionStore()
+  const chatStore = useChatStore()
   const { sessionList } = storeToRefs(sessionStore)
 
   /**
@@ -32,11 +34,24 @@ export const useSecretChatSessions = () => {
   const { isUnlocked } = useSecretChatSession()
   const locked = computed(() => !isUnlocked.value)
 
+  /**
+   * 私密会话摘要只在解锁后的本页按最新消息实时派生（D-54）。
+   * 共享 `session.text` 对私密房间始终为空，避免锁定/未配置密码时泄漏明文摘要；
+   * 解锁后这里直接从已解密的消息存储读取最新一条，保证预览能显示最新消息。
+   */
+  const resolvePreviewText = (session: SessionItem): string => {
+    const last = chatStore.getLastMessageByRoomId(session.roomId)
+    const lastText = last?.message.body?.content || last?.message.body?.body || ''
+    return lastText || session.text || ''
+  }
+
   const hiddenSessions = computed(() => {
-    // 锁定态一律返回空数组：即使模板被改坏，也不可能把会话名泄漏出去
+    // 锁定态一律返回空数组：即使模板被改坏，也不可能把会话名/预览泄漏出去
     if (locked.value) return []
     // 数据源是房间级私密投影（不再依赖 session.hide —— 那只代表展示态）
-    return sessionList.value.filter((session: SessionItem) => isPrivateRoom(session.roomId))
+    return sessionList.value
+      .filter((session: SessionItem) => isPrivateRoom(session.roomId))
+      .map((session: SessionItem) => ({ ...session, text: resolvePreviewText(session) }))
   })
 
   const { refresh: refreshEncryption, isEncrypted } = usePrivateRoomEncryption()

@@ -10,8 +10,11 @@ const {
   sessionStoreMock,
   windowLabelRef,
   groupUserRef,
-  isPermissionGrantedMock
+  isPermissionGrantedMock,
+  privateRoomIdRef
 } = vi.hoisted(() => ({
+  // 可切换的私密房间投影，默认无（不影响既有用例）
+  privateRoomIdRef: { value: '' },
   globalStoreMock: {
     currentSessionRoomId: 'room-1',
     currentSession: null as null | { type?: number }
@@ -128,6 +131,14 @@ vi.mock('@/services/matrix/room/QueryService', () => ({
   }
 }))
 
+vi.mock('@/services/matrix/privateChat/privateRoomRegistry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/matrix/privateChat/privateRoomRegistry')>()
+  return {
+    ...actual,
+    isPrivateRoom: (roomId?: string | null) => Boolean(roomId) && roomId === privateRoomIdRef.value
+  }
+})
+
 vi.mock('@/services/matrix/room/RealtimeService', () => ({
   matrixRoomRealtimeService: {
     convertRoomToSession: vi.fn((room: { roomId: string; name?: string }) => ({
@@ -202,6 +213,8 @@ describe('ChatMessageStore', () => {
     vi.clearAllMocks()
     windowLabelRef.value = 'home'
     groupUserRef.value = null
+    privateRoomIdRef.value = ''
+    sessionStoreMock.getSession.mockReturnValue(undefined)
     globalStoreMock.currentSessionRoomId = 'room-1'
     globalStoreMock.currentSession = null
     timerWorkerMock.postMessage.mockClear()
@@ -296,6 +309,70 @@ describe('ChatMessageStore', () => {
     expect(store.chatMessageListByRoomId('room-1').map((item) => item.message.id)).toEqual(['10', '30'])
     expect(store.getMsgIndex('20')).toBe(-1)
     expect(store.getMsgIndex('30')).toBe(1)
+  })
+
+  it('should clear session preview when the burned-only message is deleted (D-52)', async () => {
+    const store = useChatStore()
+    const session = { roomId: 'room-1', type: RoomTypeEnum.SINGLE, text: 'burned-only-secret' }
+    sessionStoreMock.getSession.mockReturnValue(session as never)
+
+    await store.pushMsg(createMessage('20'))
+    sessionStoreMock.updateSession.mockClear()
+
+    store.deleteMsg('20', 'room-1')
+
+    expect(sessionStoreMock.updateSession).toHaveBeenCalledWith('room-1', { text: '' })
+  })
+
+  it('should roll back session preview to the previous message when the last message is deleted (D-52)', async () => {
+    const store = useChatStore()
+    const session = { roomId: 'room-1', type: RoomTypeEnum.SINGLE, text: 'burned-last-secret' }
+    sessionStoreMock.getSession.mockReturnValue(session as never)
+
+    await store.pushMsg(createMessage('10'))
+    await store.pushMsg(createMessage('20'))
+    sessionStoreMock.updateSession.mockClear()
+
+    store.deleteMsg('20', 'room-1')
+
+    expect(sessionStoreMock.updateSession).toHaveBeenCalledWith('room-1', { text: 'message-10' })
+  })
+
+  it('私密房间收到消息时不得把明文摘要写入共享会话列表（D-54）', async () => {
+    privateRoomIdRef.value = 'room-secret'
+    const store = useChatStore()
+    const session = { roomId: 'room-secret', type: RoomTypeEnum.SINGLE, text: '' }
+    sessionStoreMock.getSession.mockReturnValue(session as never)
+
+    await store.pushMsg(createMessage('30', 'room-secret'), {
+      isActiveChatView: false,
+      activeRoomId: 'room-1'
+    })
+
+    expect(sessionStoreMock.setUnreadCount).toHaveBeenCalledWith(
+      'room-secret',
+      1,
+      expect.objectContaining({ text: '' })
+    )
+    expect(sessionStoreMock.updateSession).not.toHaveBeenCalledWith(
+      'room-secret',
+      expect.objectContaining({ text: 'message-30' })
+    )
+  })
+
+  it('私密房间删除最后一条消息回退摘要时也不得回写明文（D-54）', async () => {
+    privateRoomIdRef.value = 'room-secret'
+    const store = useChatStore()
+    const session = { roomId: 'room-secret', type: RoomTypeEnum.SINGLE, text: '' }
+    sessionStoreMock.getSession.mockReturnValue(session as never)
+
+    await store.pushMsg(createMessage('10', 'room-secret'))
+    await store.pushMsg(createMessage('20', 'room-secret'))
+    sessionStoreMock.updateSession.mockClear()
+
+    store.deleteMsg('20', 'room-secret')
+
+    expect(sessionStoreMock.updateSession).toHaveBeenCalledWith('room-secret', { text: '' })
   })
 
   it('should hide locally deleted messages after reload/resync (D-34)', async () => {

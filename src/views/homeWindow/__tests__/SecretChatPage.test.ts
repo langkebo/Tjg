@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   isPrivateRoom: vi.fn(),
   loadRegistry: vi.fn(async () => {}),
   unmark: vi.fn(async () => {}),
+  getLastMessageByRoomId: vi.fn(),
   // 运行期会被替换成真正的 ref（见 beforeEach），这里只占位
   sessionList: null as unknown,
   leaveGuard: undefined as undefined | ((to: { name?: string }) => void)
@@ -43,6 +44,11 @@ vi.mock('@/stores/domains/chat/chat/session', () => ({
   useSessionStore: () => ({})
 }))
 
+// 私密会话预览由聊天消息 store 的最新消息派生（D-54），默认无消息时回退 session.text
+vi.mock('@/stores/domains/chat/chat/message', () => ({
+  useChatStore: () => ({ getLastMessageByRoomId: mocks.getLastMessageByRoomId })
+}))
+
 vi.mock('@/composables/secretChat/useSecretChatGate', () => ({
   openSecretChatUnlock: mocks.openUnlock
 }))
@@ -63,8 +69,8 @@ import {
 const PRIVATE_ROOM = '!private:server'
 const NORMAL_ROOM = '!normal:server'
 
-const makeSession = (roomId: string, name: string, unreadCount = 0) =>
-  ({ roomId, name, avatar: '', text: 'hi', unreadCount }) as never
+const makeSession = (roomId: string, name: string, unreadCount = 0, text = 'hi') =>
+  ({ roomId, name, avatar: '', text, unreadCount }) as never
 
 const mountPage = () =>
   mount(SecretChatPage, {
@@ -80,6 +86,7 @@ describe('SecretChatPage', () => {
     mocks.leaveGuard = undefined
     mocks.sessionList = ref([makeSession(PRIVATE_ROOM, 'Alice'), makeSession(NORMAL_ROOM, 'Bob')])
     mocks.isPrivateRoom.mockImplementation((roomId: string) => roomId === PRIVATE_ROOM)
+    mocks.getLastMessageByRoomId.mockReturnValue(undefined)
   })
 
   afterEach(() => {
@@ -112,6 +119,18 @@ describe('SecretChatPage', () => {
     expect(wrapper.find('[data-testid="secret-chat-locked"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Alice')
     expect(wrapper.text()).not.toContain('Bob')
+  })
+
+  it('解锁态预览按最新消息实时派生：共享 session.text 为空也能显示最新私密消息（D-54）', async () => {
+    unlockSecretChatSession()
+    mocks.sessionList = ref([makeSession(PRIVATE_ROOM, 'Alice', 0, '')])
+    mocks.getLastMessageByRoomId.mockReturnValue({
+      message: { body: { content: '最新私密消息' } }
+    })
+    const wrapper = mountPage()
+    await nextTick()
+
+    expect(wrapper.find('.session-preview').text()).toBe('最新私密消息')
   })
 
   it('页面停留期间被上锁（自动锁）→ 立刻切锁定态，会话名从 DOM 消失', async () => {

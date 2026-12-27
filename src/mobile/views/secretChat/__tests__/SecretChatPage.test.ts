@@ -64,6 +64,11 @@ vi.mock('@/stores/domains/chat/chat/session', () => ({
   useSessionStore: () => ({})
 }))
 
+// 私密会话预览由聊天消息 store 的最新消息派生（D-54），无消息时回退 session.text
+vi.mock('@/stores/domains/chat/chat/message', () => ({
+  useChatStore: () => ({ getLastMessageByRoomId: () => undefined })
+}))
+
 // 列表视图模型（`useSecretChatSessions`）用 storeToRefs 读会话列表；
 // 这里给出同一个 ref，让页面与用例共享一份数据。
 const storeRefs = vi.hoisted(() => ({ sessionList: null as unknown }))

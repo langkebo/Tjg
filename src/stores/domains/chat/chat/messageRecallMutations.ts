@@ -2,6 +2,7 @@ import { useMitt } from '@/composables/common/useMitt'
 import { MittEnum, MsgEnum, RoomTypeEnum } from '@/enums'
 import { createLogger } from '@/utils/Logger'
 import type { MessageMutationsDeps } from './messageMutationsDeps'
+import { resolveSessionPreviewText } from './sessionPreviewText'
 import type { MessageType } from './types'
 
 const logger = createLogger('ChatMessageMutations')
@@ -119,7 +120,9 @@ export const createMessageRecallMutations = (deps: MessageMutationsDeps) => {
     if (resolvedRoomId) {
       const sess = sessionStore.getSession(resolvedRoomId)
       if (sess && recallMessageBody) {
-        sessionStore.updateSession(resolvedRoomId, { text: recallMessageBody })
+        sessionStore.updateSession(resolvedRoomId, {
+          text: resolveSessionPreviewText(resolvedRoomId, recallMessageBody)
+        })
       }
       useMitt.emit(MittEnum.UPDATE_SESSION_LAST_MSG, { roomId: resolvedRoomId })
     }

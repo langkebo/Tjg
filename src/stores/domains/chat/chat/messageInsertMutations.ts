@@ -7,6 +7,7 @@ import type { MessageMutationsDeps } from './messageMutationsDeps'
 import { dispatchNewMessageNotification } from './messageNotificationDispatch'
 import { isNonUnreadMessageType, resolveNextUnreadCount } from './messageUnreadPolicy'
 import type { SessionItem } from './session'
+import { resolveSessionPreviewText } from './sessionPreviewText'
 import { type MessageType, ROOM_MESSAGE_CACHE_LIMIT } from './types'
 
 const logger = createLogger('ChatMessageMutations')
@@ -34,6 +35,7 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
     ensureSortedMessageState,
     setSortedMessageKeys,
     findMessageInsertIndex,
+    getLastMessageByRoomId,
     setMessageRoomIndex,
     deleteMessageRoomIndex,
     rebuildMessageRoomIndex,
@@ -131,7 +133,7 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
           : msg.message.body?.content || msg.message.body?.body || ''
 
       const updateData: Partial<SessionItem> = {
-        text: formattedText,
+        text: resolveSessionPreviewText(msg.message.roomId, formattedText),
         activeTime: Date.now()
       }
 
@@ -320,6 +322,13 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
     }
   }
 
+  const syncSessionPreviewAfterDelete = (roomId: string) => {
+    if (!roomId || !sessionStore.getSession(roomId)) return
+    const last = getLastMessageByRoomId(roomId)
+    const nextText = last?.message.body?.content || last?.message.body?.body || ''
+    sessionStore.updateSession(roomId, { text: resolveSessionPreviewText(roomId, nextText) })
+  }
+
   const deleteMsg = (msgId: string, roomId?: string) => {
     const currentRoomId = globalStore.currentSessionRoomId
     if (currentMessageMap.value && msgId in currentMessageMap.value) {
@@ -332,6 +341,7 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
           sortedMessageKeys[currentRoomId].filter((id) => id !== msgId)
         )
       }
+      syncSessionPreviewAfterDelete(currentRoomId)
       return
     }
 
@@ -351,6 +361,7 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
         sortedMessageKeys[targetRoomId].filter((id) => id !== msgId)
       )
     }
+    syncSessionPreviewAfterDelete(targetRoomId)
   }
 
   const clearRoomMessages = (roomId: string) => {
