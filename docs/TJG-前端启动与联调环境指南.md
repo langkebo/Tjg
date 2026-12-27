@@ -69,6 +69,38 @@ cp .env.example .env.local
 
 `.env.local` 已在 `.gitignore`，**不要提交**。
 
+### 环境档位与 staging 构建参数
+
+`VITE_HULA_ENV` 共六档：`dev-local`（缺省）/ `dev-shared` / `qa` / `staging` / `preprod` / `prod`，构建期由 `build/validateEnv.mjs`（`pnpm verify:env`）校验，运行期 `src/services/backend/config.ts` 同源消费（`prod` 下忽略 localStorage 的 homeserver 覆盖并告警一次；`discovery` 只接受 https 且非 localhost 的发现地址）。
+
+| 变量 | staging 取值 | 约束（`pnpm verify:env` 校验） |
+|---|---|---|
+| `VITE_HULA_ENV` | `staging` | 六档之一；未知值报错 |
+| `VITE_HOMESERVER_URL` | `https://<staging-host>` | 仅 `VITE_HULA_ENV=dev-local` 允许 `http://`，其余档位必须 https |
+| `VITE_APP_NAME` | 非空 | 必填 |
+| `VITE_MATRIX_SDK_MODE` | `next` | 缺省 `next`；`prod` 必须是 `next` |
+| `VITE_MATRIX_SDK_COMMIT` | `meta/sdk-pin.json#sdk_commit` | `qa` / `staging` / `preprod` / `prod` 必填（严格档位） |
+| `VITE_CLIENT_PROOF_MODE` | `audit`（灰度期）→ `enforce` | `off` / `audit` / `enforce`；`prod` 强制 `enforce` |
+| `VITE_CAPABILITY_TTL_MS`（可选） | 缺省 `300000` | 整数且范围 `[1000, 86400000]` |
+| `VITE_TELEMETRY_DSN` | staging 建议配置 | 严格档位缺省为 warn，`prod` 缺失为 error |
+| `VITE_TELEMETRY_SAMPLE_RATE`（可选） | `0`~`1` | 超出范围报错 |
+| `VITE_PROMETHEUS_ENDPOINT`（可选） | 仅按需配置 | 未配置时 `PerformanceReporter` 自动禁用 |
+
+staging 最小示例（写入未跟踪的 `.env.local` 或 CI 环境变量，**禁止提交**）：
+
+```bash
+VITE_HULA_ENV=staging
+VITE_HOMESERVER_URL=https://<staging-host>
+VITE_APP_NAME=Tjg
+VITE_MATRIX_SDK_MODE=next
+VITE_MATRIX_SDK_COMMIT=<meta/sdk-pin.json 的 sdk_commit>
+VITE_CLIENT_PROOF_MODE=audit
+```
+
+前置校验：`pnpm verify:env`。
+
+**签名 / 公证凭据注入**：只经环境变量或 CI secret 注入，仓库不存证书、keystore、`.p12`；模板为 `.env.macos-signing.example`（复制为 `.env.local` 填写），操作步骤与校验命令见 [TJG macOS 分发版签名 / 公证配置指南](./TJG-macOS-签名公证配置指南-2026-11-19.md)（关联 `.github/workflows/release.yml` 的 environment 保护与凭据缺失门禁）。
+
 **两种后端接入方式**：
 
 1. **直连**（最省事）：`VITE_HOMESERVER_URL="http://localhost:8008"`，dev 代理同源转发，无证书问题。
@@ -421,14 +453,25 @@ curl -s -X POST "$HS/_matrix/client/v3/register" -H 'Content-Type: application/j
 本仓已把这套流程封装为可重复执行的联调冒烟脚本（自动建 2~4 个临时账号并跑完整链路）：
 
 ```bash
-# 直连
+# 直连（本地/测试目标，默认档位 dev-local）
 BASE_URL=http://127.0.0.1:8008 node scripts/integration/contract-smoke.mjs
+
 # 经 nginx + 自签证书
 NODE_TLS_REJECT_UNAUTHORIZED=0 BASE_URL=https://matrix.test \
   OUT_JSON=/tmp/smoke.json node scripts/integration/contract-smoke.mjs
+
+# 隔离 staging（非本地目标必须显式 --allow-non-local，且非 prod 档位）
+NODE_TLS_REJECT_UNAUTHORIZED=0 \
+  BASE_URL=https://<staging-host> OUT_JSON=/tmp/smoke-staging.json \
+  node scripts/integration/contract-smoke.mjs \
+    --env-tier=staging --allow-non-local --proof-mode=audit
 ```
 
-退出码：`0` 无失败（允许已知缺陷）；`1` 有 HIGH 失败；`2` 脚本异常。
+- **目标保护**：默认只允许 localhost / 私有网段 / `*.test` / `*.localhost` 等本地或测试目标，其它域名视作生产域名直接拒绝（退出码 2）；`--allow-non-local`（或 `TJG_SMOKE_ALLOW_NON_LOCAL=1`）只应用于已确认隔离的 staging；`--env-tier=prod`（或 `VITE_HULA_ENV=prod`）**无条件拒绝**运行。
+- **Client-Proof**：`--proof-mode=off|audit|enforce` 对应前端 `VITE_CLIENT_PROOF_MODE` 的三阶段灰度，enforce 断言重放 403 / 缺失 Proof 401 / 重签重试 200。
+- **结构化报告**：`OUT_JSON` 写入含「环境档位、discovery、capabilities、登录/注册 flows、Client-Proof 断言、错误码样本与 `tests/fixtures/backend-matrix-errors.json` 契约比对、逐条 results」的 JSON；控制台按同样维度输出摘要。输出与报告统一脱敏，不打印 access_token / refresh_token / Proof 值。
+- **退出码**：`0` 无失败（允许已知缺陷）；`1` 有 HIGH 失败；`2` 脚本异常或参数/目标被拒。
+- staging 构建参数、后端交付物对照表与 enforce 灰度步骤见 [TJG 联调测试方案 §12.11](./TJG-联调测试方案-2026-11-18.md) 文末「前后端联调与安全收口（2026-12-27）」。安全测试脱敏与凭证边界清单见 [webview-security-tests.md](./security/webview-security-tests.md) 与 [sentry-privacy-spec.md](./security/sentry-privacy-spec.md)。
 
 ---
 
