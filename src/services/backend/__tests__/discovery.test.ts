@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MATRIX_HOMESERVER_STORAGE_KEY, MATRIX_IDENTITY_SERVER_STORAGE_KEY } from '../config'
-import { discoverAndSaveMatrixEndpoints, discoverMatrixEndpoints } from '../discovery'
+import { discoverAndSaveMatrixEndpoints, discoverMatrixEndpoints, isAllowedDiscoveredHomeserver } from '../discovery'
+
+const { warnMock, debugMock, errorMock } = vi.hoisted(() => ({
+  warnMock: vi.fn(),
+  debugMock: vi.fn(),
+  errorMock: vi.fn()
+}))
 
 const mockFetch = vi.fn()
 
@@ -8,9 +14,22 @@ vi.mock('@/services/matrix/network/runtimeFetch', () => ({
   getRuntimeAwareFetch: () => mockFetch
 }))
 
+vi.mock('@/utils/Logger', () => ({
+  createLogger: () => ({
+    warn: warnMock,
+    debug: debugMock,
+    error: errorMock,
+    info: vi.fn(),
+    trace: vi.fn()
+  })
+}))
+
 describe('matrix discovery', () => {
   beforeEach(() => {
     mockFetch.mockReset()
+    warnMock.mockReset()
+    debugMock.mockReset()
+    errorMock.mockReset()
   })
 
   afterEach(() => {
@@ -81,6 +100,64 @@ describe('matrix discovery', () => {
       source: 'derived_server_name',
       serverName: 'example.com'
     })
+  })
+
+  it('allows only https non-localhost discovered homeservers', () => {
+    expect(isAllowedDiscoveredHomeserver('https://hs.example.com', 'prod')).toBe(true)
+    expect(isAllowedDiscoveredHomeserver('https://hs.example.com', 'staging')).toBe(true)
+    expect(isAllowedDiscoveredHomeserver('https://hs.example.com', 'dev-local')).toBe(true)
+    expect(isAllowedDiscoveredHomeserver('http://hs.example.com', 'staging')).toBe(false)
+    expect(isAllowedDiscoveredHomeserver('http://localhost:8008', 'dev-local')).toBe(false)
+    expect(isAllowedDiscoveredHomeserver('https://localhost:8008', 'prod')).toBe(false)
+    expect(isAllowedDiscoveredHomeserver('https://127.0.0.1:8008', 'staging')).toBe(false)
+    expect(isAllowedDiscoveredHomeserver('https://[::1]:8008', 'dev-local')).toBe(false)
+    expect(isAllowedDiscoveredHomeserver('not-a-url', 'dev-local')).toBe(false)
+  })
+
+  it('rejects .well-known homeservers returned over http and falls back', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        'm.homeserver': {
+          base_url: 'http://hs.example.com'
+        }
+      })
+    })
+
+    const result = await discoverMatrixEndpoints('example.com', {
+      homeserverUrl: 'https://fallback.example.com'
+    })
+
+    expect(result).toEqual({
+      homeserverUrl: 'https://fallback.example.com',
+      identityServerUrl: '',
+      source: 'fallback',
+      serverName: 'example.com'
+    })
+    expect(warnMock).toHaveBeenCalledTimes(1)
+    expect(String(warnMock.mock.calls[0][0])).not.toContain('http://hs.example.com')
+  })
+
+  it('rejects .well-known homeservers pointing at localhost and derives from server name', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        'm.homeserver': {
+          base_url: 'https://localhost:8008'
+        }
+      })
+    })
+
+    const result = await discoverMatrixEndpoints('example.com')
+
+    expect(result).toEqual({
+      homeserverUrl: 'https://example.com',
+      identityServerUrl: '',
+      source: 'derived_server_name',
+      serverName: 'example.com'
+    })
+    expect(warnMock).toHaveBeenCalledTimes(1)
+    expect(String(warnMock.mock.calls[0][0])).not.toContain('https://localhost:8008')
   })
 
   it('persists discovered endpoints into local storage', async () => {

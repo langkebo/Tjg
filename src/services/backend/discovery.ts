@@ -2,10 +2,12 @@ import { getRuntimeAwareFetch } from '@/services/matrix/network/runtimeFetch'
 import { CLIENT_VERSIONS } from '@/services/matrix/paths'
 import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
+import type { HulaEnv } from '~/build/validateEnv'
 import {
   DEFAULT_MATRIX_IDENTITY_SERVER_URL,
   isValidHttpUrl,
   normalizeHttpUrl,
+  resolveHulaEnv,
   saveMatrixHomeserverUrl,
   saveMatrixIdentityServerUrl
 } from './config'
@@ -106,6 +108,43 @@ function normalizeOptionalHttpUrl(value: string | undefined): string {
   return isValidHttpUrl(normalizedUrl) ? normalizedUrl : ''
 }
 
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'])
+
+type DiscoveredHomeserverRejection = 'invalid_url' | 'non_https' | 'local_host' | 'credentials'
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/\.$/, '')
+  return LOOPBACK_HOSTNAMES.has(normalized) || normalized.startsWith('127.') || normalized.endsWith('.localhost')
+}
+
+function assessDiscoveredHomeserver(
+  url: string,
+  env: HulaEnv
+): { allowed: boolean; reason?: DiscoveredHomeserverRejection } {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return { allowed: false, reason: 'invalid_url' }
+  }
+  if (parsed.protocol !== 'https:') {
+    return { allowed: false, reason: 'non_https' }
+  }
+  if (isLoopbackHostname(parsed.hostname)) {
+    return { allowed: false, reason: 'local_host' }
+  }
+  // 生产档拒绝发现结果内嵌凭据，避免 .well-known 注入带凭据的地址
+  if (env === 'prod' && (parsed.username !== '' || parsed.password !== '')) {
+    return { allowed: false, reason: 'credentials' }
+  }
+  return { allowed: true }
+}
+
+/** 校验 .well-known 发现的 homeserver：必须是 https 且非 localhost。 */
+export function isAllowedDiscoveredHomeserver(url: string, env: HulaEnv): boolean {
+  return assessDiscoveredHomeserver(url, env).allowed
+}
+
 function buildFallbackConfig(
   serverName: string,
   fallbackConfig?: Partial<MatrixEndpointConfig>
@@ -139,12 +178,23 @@ function normalizeServerName(input: string): string {
     .replace(/\/.*$/, '')
 }
 
-function parseWellKnownEndpoint(document: WellKnownDocument, serverName: string): MatrixDiscoveryResult | null {
+function parseWellKnownEndpoint(
+  document: WellKnownDocument,
+  serverName: string,
+  env: HulaEnv
+): MatrixDiscoveryResult | null {
   const homeserverBaseUrl =
     typeof document['m.homeserver']?.base_url === 'string' ? document['m.homeserver']?.base_url : ''
 
   const normalizedHomeserverUrl = normalizeOptionalHttpUrl(homeserverBaseUrl)
   if (!normalizedHomeserverUrl) {
+    return null
+  }
+
+  const assessment = assessDiscoveredHomeserver(normalizedHomeserverUrl, env)
+  if (!assessment.allowed) {
+    const reason = assessment.reason ?? 'unknown'
+    logger.warn(`well-known homeserver 被拒绝，已回退默认端点 (reason=${reason}, env=${env})`)
     return null
   }
 
@@ -206,6 +256,7 @@ export async function discoverMatrixEndpoints(
 
   const serverName = normalizeServerName(trimmedInput)
   const fallbackResult = buildFallbackConfig(serverName, fallbackConfig)
+  const env = resolveHulaEnv()
 
   try {
     const response = await getRuntimeAwareFetch()(`https://${serverName}${MATRIX_WELL_KNOWN_PATH}`)
@@ -214,7 +265,7 @@ export async function discoverMatrixEndpoints(
     }
 
     const document = (await response.json()) as WellKnownDocument
-    return parseWellKnownEndpoint(document, serverName) ?? fallbackResult
+    return parseWellKnownEndpoint(document, serverName, env) ?? fallbackResult
   } catch (err) {
     logger.debug(`well-known 发现失败，回退默认端点 (${serverName}): ${err}`)
     return fallbackResult

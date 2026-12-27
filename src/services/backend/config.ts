@@ -1,10 +1,12 @@
 import { hasTauriRuntime } from '@/utils/AppHarness'
+import { createLogger } from '@/utils/Logger'
 import {
   MATRIX_HOMESERVER_STORAGE_KEY,
   MATRIX_IDENTITY_SERVER_STORAGE_KEY,
   MATRIX_SESSION_HOMESERVER_STORAGE_KEY,
   MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY
 } from '@/utils/storageKeys'
+import type { HulaEnv } from '~/build/validateEnv'
 import type { MatrixEndpointConfig, StorageLike } from './types'
 
 export {
@@ -120,11 +122,64 @@ function shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl: string, defaultHo
   }
 }
 
+const logger = createLogger('BackendConfig')
+const HULA_ENVS: readonly HulaEnv[] = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
+let warnedProdOverrideIgnored = false
+
+function isHulaEnv(value: string): value is HulaEnv {
+  return (HULA_ENVS as readonly string[]).includes(value)
+}
+
+/**
+ * 解析当前运行档位：优先读取构建期 `VITE_HULA_ENV`；
+ * 未声明档位的构建产物保守按 prod 处理，开发/测试默认 dev-local。
+ */
+export function resolveHulaEnv(): HulaEnv {
+  const raw = String(import.meta.env.VITE_HULA_ENV ?? '').trim()
+  if (isHulaEnv(raw)) {
+    return raw
+  }
+  return import.meta.env.PROD ? 'prod' : 'dev-local'
+}
+
+function warnProdOverrideIgnoredOnce(): void {
+  if (warnedProdOverrideIgnored) {
+    return
+  }
+  warnedProdOverrideIgnored = true
+  logger.warn('生产档忽略 localStorage 中的 homeserver 覆盖，已回退构建期默认地址')
+}
+
+function readStoredHomeserverOverride(targetStorage: StorageLike | undefined, storageKey: string): string | null {
+  const stored = targetStorage?.getItem(storageKey)?.trim()
+  if (!stored) {
+    return null
+  }
+  if (resolveHulaEnv() === 'prod') {
+    warnProdOverrideIgnoredOnce()
+    return null
+  }
+  return stored
+}
+
+/**
+ * 运行时 homeserver 覆盖开关：仅非生产档允许读取 localStorage 覆盖；
+ * 生产档返回 null 并告警一次，确保生产环境只使用构建期注入的 homeserver。
+ */
+export function resolveHomeserverOverride(storage?: StorageLike): string | null {
+  return readStoredHomeserverOverride(getStorage(storage), MATRIX_HOMESERVER_STORAGE_KEY)
+}
+
+/** 测试用：重置生产档忽略运行时覆盖的告警节流状态。 */
+export function __resetHomeserverOverrideWarningsForTests(): void {
+  warnedProdOverrideIgnored = false
+}
+
 /** 从存储读取端点配置，迁移旧版地址后回退默认值 */
 export function resolveMatrixEndpointConfig(storage?: StorageLike): MatrixEndpointConfig {
   const targetStorage = getStorage(storage)
   const defaults = getDefaultMatrixEndpointConfig()
-  const storedHomeserverUrl = targetStorage?.getItem(MATRIX_HOMESERVER_STORAGE_KEY)?.trim()
+  const storedHomeserverUrl = readStoredHomeserverOverride(targetStorage, MATRIX_HOMESERVER_STORAGE_KEY)
 
   if (storedHomeserverUrl && shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl, defaults.homeserverUrl)) {
     targetStorage?.removeItem(MATRIX_HOMESERVER_STORAGE_KEY)
@@ -214,7 +269,7 @@ export function resolveMatrixRuntimeEndpointConfig(storage?: StorageLike): Matri
 export function resolveMatrixSessionEndpointConfig(storage?: StorageLike): MatrixEndpointConfig {
   const targetStorage = getStorage(storage)
   const runtimeConfig = resolveMatrixRuntimeEndpointConfig(storage)
-  const sessionHomeserverUrl = targetStorage?.getItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)?.trim()
+  const sessionHomeserverUrl = readStoredHomeserverOverride(targetStorage, MATRIX_SESSION_HOMESERVER_STORAGE_KEY)
   const sessionIdentityServerUrl = targetStorage?.getItem(MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY)?.trim()
 
   if (!sessionHomeserverUrl) {

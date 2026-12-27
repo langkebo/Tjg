@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { type HulaEnv, validateEnv } from '~/build/validateEnv'
+
+const repoRoot = resolve(__dirname, '..', '..')
+
+const ALL_ENVS: HulaEnv[] = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
+const NON_LOCAL_ENVS: HulaEnv[] = ['dev-shared', 'qa', 'staging', 'preprod', 'prod']
+
+function completeBag(env: HulaEnv): Record<string, string> {
+  return {
+    VITE_HULA_ENV: env,
+    VITE_APP_NAME: 'TJG',
+    VITE_HOMESERVER_URL: env === 'dev-local' ? 'http://localhost:8008' : 'https://matrix.example.com',
+    VITE_MATRIX_SDK_MODE: 'next',
+    VITE_MATRIX_SDK_COMMIT: '0123456789abcdef0123456789abcdef01234567',
+    VITE_TELEMETRY_DSN: 'https://telemetry.example.com',
+    VITE_CLIENT_PROOF_MODE: 'enforce'
+  }
+}
+
+function errorsFor(result: ReturnType<typeof validateEnv>, key: string): string[] {
+  return result.issues.filter((issue) => issue.key === key && issue.severity === 'error').map((issue) => issue.message)
+}
+
+describe('validateEnv env tiers hardening', () => {
+  it.each(ALL_ENVS)('accepts a complete %s bag', (env) => {
+    const result = validateEnv(completeBag(env))
+
+    expect(result.resolvedEnv).toBe(env)
+    expect(result.ok).toBe(true)
+    expect(errorsFor(result, 'VITE_HULA_ENV')).toEqual([])
+  })
+
+  it.each(NON_LOCAL_ENVS)('rejects http://localhost homeserver in %s', (env) => {
+    const result = validateEnv({ ...completeBag(env), VITE_HOMESERVER_URL: 'http://localhost:8008' })
+
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_HOMESERVER_URL').length).toBeGreaterThan(0)
+  })
+
+  it('rejects plain http homeserver in staging', () => {
+    const result = validateEnv({ ...completeBag('staging'), VITE_HOMESERVER_URL: 'http://matrix.example.com' })
+
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_HOMESERVER_URL').length).toBeGreaterThan(0)
+  })
+
+  it('rejects non-https homeserver in prod', () => {
+    for (const homeserver of ['http://matrix.example.com', 'http://localhost:8008']) {
+      const result = validateEnv({ ...completeBag('prod'), VITE_HOMESERVER_URL: homeserver })
+
+      expect(result.ok).toBe(false)
+      expect(errorsFor(result, 'VITE_HOMESERVER_URL').length).toBeGreaterThan(0)
+    }
+  })
+
+  it('requires VITE_CLIENT_PROOF_MODE=enforce in prod', () => {
+    for (const proofMode of ['off', 'audit', undefined]) {
+      const bag = completeBag('prod')
+      if (proofMode === undefined) {
+        delete bag.VITE_CLIENT_PROOF_MODE
+      } else {
+        bag.VITE_CLIENT_PROOF_MODE = proofMode
+      }
+
+      const result = validateEnv(bag)
+
+      expect(result.ok).toBe(false)
+      expect(errorsFor(result, 'VITE_CLIENT_PROOF_MODE').length).toBeGreaterThan(0)
+    }
+  })
+
+  it('still rejects non-next SDK mode in prod', () => {
+    const result = validateEnv({ ...completeBag('prod'), VITE_MATRIX_SDK_MODE: 'hybrid' })
+
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_MATRIX_SDK_MODE').length).toBeGreaterThan(0)
+  })
+
+  it('treats staging as a strict env that requires VITE_MATRIX_SDK_COMMIT', () => {
+    const bag = completeBag('staging')
+    delete bag.VITE_MATRIX_SDK_COMMIT
+
+    const result = validateEnv(bag)
+
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_MATRIX_SDK_COMMIT')[0]).toContain('VITE_HULA_ENV=staging')
+  })
+
+  it('keeps unknown VITE_HULA_ENV rejected', () => {
+    const result = validateEnv({ ...completeBag('dev-local'), VITE_HULA_ENV: 'sandbox' })
+
+    expect(result.ok).toBe(false)
+    expect(errorsFor(result, 'VITE_HULA_ENV').length).toBeGreaterThan(0)
+  })
+
+  it('documents the staging tier and prod enforce example in .env.example', () => {
+    const content = readFileSync(resolve(repoRoot, '.env.example'), 'utf8')
+
+    expect(content).toMatch(/VITE_HULA_ENV/)
+    expect(content).toContain('staging')
+    expect(content).toMatch(/VITE_CLIENT_PROOF_MODE=enforce/)
+  })
+})

@@ -7,7 +7,7 @@
 // @ts-expect-error — .mjs sibling, no declaration file
 import * as impl from './validateEnv.mjs'
 
-export type HulaEnv = 'dev-local' | 'dev-shared' | 'qa' | 'preprod' | 'prod'
+export type HulaEnv = 'dev-local' | 'dev-shared' | 'qa' | 'staging' | 'preprod' | 'prod'
 export type SdkMode = 'legacy' | 'hybrid' | 'next'
 
 export interface EnvValidationIssue {

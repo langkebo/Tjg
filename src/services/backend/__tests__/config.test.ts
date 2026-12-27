@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  __resetHomeserverOverrideWarningsForTests,
   clearMatrixSessionEndpointConfig,
   getDefaultMatrixEndpointConfig,
   isValidHttpUrl,
@@ -8,6 +9,7 @@ import {
   MATRIX_SESSION_HOMESERVER_STORAGE_KEY,
   MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY,
   normalizeHttpUrl,
+  resolveHomeserverOverride,
   resolveMatrixEndpointConfig,
   resolveMatrixRuntimeEndpointConfig,
   resolveMatrixRuntimeHomeserverUrl,
@@ -17,6 +19,20 @@ import {
   saveMatrixSessionEndpointConfig
 } from '../config'
 import type { StorageLike } from '../types'
+
+const { warnMock } = vi.hoisted(() => ({
+  warnMock: vi.fn()
+}))
+
+vi.mock('@/utils/Logger', () => ({
+  createLogger: () => ({
+    warn: warnMock,
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    trace: vi.fn()
+  })
+}))
 
 function createStorage(initialState: Record<string, string> = {}): StorageLike {
   const state = new Map(Object.entries(initialState))
@@ -64,6 +80,16 @@ function withMockWindowLocation<T>(callback: () => T): T {
 }
 
 describe('backend config', () => {
+  beforeEach(() => {
+    warnMock.mockReset()
+    __resetHomeserverOverrideWarningsForTests()
+    vi.unstubAllEnvs()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('normalizes bare hosts into http urls', () => {
     expect(normalizeHttpUrl('matrix.example.com')).toBe('http://matrix.example.com')
     expect(normalizeHttpUrl(' https://matrix.example.com ')).toBe('https://matrix.example.com')
@@ -176,6 +202,46 @@ describe('backend config', () => {
     })
     expect(storage.getItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)).toBeNull()
     expect(storage.getItem(MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY)).toBeNull()
+  })
+
+  it('returns the stored homeserver override outside prod', () => {
+    vi.stubEnv('VITE_HULA_ENV', 'staging')
+    const storage = createStorage({
+      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://matrix.override.example.com'
+    })
+
+    expect(resolveHomeserverOverride(storage)).toBe('https://matrix.override.example.com')
+    expect(warnMock).not.toHaveBeenCalled()
+  })
+
+  it('returns null when no homeserver override is stored', () => {
+    expect(resolveHomeserverOverride(createStorage())).toBeNull()
+  })
+
+  it('ignores localStorage homeserver overrides in prod and warns only once', () => {
+    vi.stubEnv('VITE_HULA_ENV', 'prod')
+    const storage = createStorage({
+      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://attacker.example.com'
+    })
+
+    expect(resolveHomeserverOverride(storage)).toBeNull()
+    expect(resolveHomeserverOverride(storage)).toBeNull()
+    expect(warnMock).toHaveBeenCalledTimes(1)
+    expect(String(warnMock.mock.calls[0][0])).not.toContain('attacker.example.com')
+  })
+
+  it('ignores stored homeserver overrides in prod endpoint resolution', () => {
+    vi.stubEnv('VITE_HULA_ENV', 'prod')
+    const storage = createStorage({
+      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://attacker.example.com',
+      [MATRIX_SESSION_HOMESERVER_STORAGE_KEY]: 'https://session.attacker.example.com'
+    })
+
+    expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe(getDefaultMatrixEndpointConfig().homeserverUrl)
+    expect(resolveMatrixSessionEndpointConfig(storage).homeserverUrl).toBe(
+      getDefaultMatrixEndpointConfig().homeserverUrl
+    )
+    expect(warnMock).toHaveBeenCalledTimes(1)
   })
 
   it('persists and clears session-bound endpoint config', () => {

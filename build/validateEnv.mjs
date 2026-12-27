@@ -5,7 +5,7 @@
  * the Vite plugin (via the .ts re-export) can share the same rules. Spec:
  * plan §16.3.2.
  *
- * @typedef {'dev-local'|'dev-shared'|'qa'|'preprod'|'prod'} HulaEnv
+ * @typedef {'dev-local'|'dev-shared'|'qa'|'staging'|'preprod'|'prod'} HulaEnv
  * @typedef {'legacy'|'hybrid'|'next'} SdkMode
  * @typedef {{severity:'error'|'warn', key:string, message:string}} EnvValidationIssue
  * @typedef {{issues:EnvValidationIssue[], ok:boolean, resolvedEnv:HulaEnv}} EnvValidationResult
@@ -13,7 +13,7 @@
 
 import { validatePublicEnvKeys } from './publicEnvPolicy.mjs'
 
-const ALL_ENVS = ['dev-local', 'dev-shared', 'qa', 'preprod', 'prod']
+const ALL_ENVS = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
 const SDK_MODES = ['legacy', 'hybrid', 'next']
 
 function isStrictHttps(url) {
@@ -62,7 +62,7 @@ export function validateEnv(bag) {
     push('error', 'VITE_MATRIX_SDK_MODE', `prod releases must run in 'next' mode (got '${sdkMode}')`)
   }
 
-  const strictEnvs = ['qa', 'preprod', 'prod']
+  const strictEnvs = ['qa', 'staging', 'preprod', 'prod']
   if (strictEnvs.includes(resolvedEnv)) {
     if (!bag.VITE_MATRIX_SDK_COMMIT) {
       push('error', 'VITE_MATRIX_SDK_COMMIT', `required when VITE_HULA_ENV=${resolvedEnv}`)
@@ -108,6 +108,12 @@ export function validateEnv(bag) {
   const proofMode = bag.VITE_CLIENT_PROOF_MODE
   if (proofMode !== undefined && proofMode !== '' && proofMode !== 'off' && proofMode !== 'audit' && proofMode !== 'enforce') {
     push('error', 'VITE_CLIENT_PROOF_MODE', `must be 'off', 'audit' or 'enforce' (got '${proofMode}')`)
+  } else if (resolvedEnv === 'prod' && proofMode !== 'enforce') {
+    push(
+      'error',
+      'VITE_CLIENT_PROOF_MODE',
+      `prod releases must run in 'enforce' mode (got '${proofMode || 'unset'}')`,
+    )
   }
 
   return {

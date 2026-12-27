@@ -6,6 +6,7 @@ export {
   isValidHttpUrl,
   MATRIX_DEFAULT_HOMESERVER_EXAMPLE,
   normalizeHttpUrl,
+  resolveHomeserverOverride,
   resolveMatrixEndpointConfig,
   resolveMatrixRuntimeEndpointConfig,
   resolveMatrixRuntimeHomeserverUrl,
@@ -13,5 +14,5 @@ export {
   saveMatrixIdentityServerUrl,
   saveMatrixSessionEndpointConfig
 } from './config'
-export { discoverAndSaveMatrixEndpoints, probeMatrixHomeserver } from './discovery'
+export { discoverAndSaveMatrixEndpoints, isAllowedDiscoveredHomeserver, probeMatrixHomeserver } from './discovery'
 export { matrixExtensionEndpoints } from './endpoints'

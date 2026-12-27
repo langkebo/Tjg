@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_HOMESERVER_URL: string
   /** Matrix Identity Server 地址 */
   readonly VITE_IDENTITY_SERVER_URL?: string
+  /** 环境档位：dev-local（默认）/ dev-shared / qa / staging / preprod / prod */
+  readonly VITE_HULA_ENV?: string
   /** 客户端访问门禁 Proof 模式：off（默认）/ audit / enforce */
   readonly VITE_CLIENT_PROOF_MODE?: string
   /** giteeToken */
