@@ -80,6 +80,18 @@ export interface ClientProofSigningInputParts {
   tokenHash: string
 }
 
+/**
+ * 客户端 Proof 审计计数（仅内存、只读展示，不含 proof/signature/token 原文）。
+ *
+ * 口径：
+ * - `injected`：成功附加契约 Proof 头的请求次数；
+ * - `failed`：Proof 签名 IPC 失败的次数（不含未进入签名阶段的门禁）；
+ * - `replayRetried`：响应 `M_CLIENT_PROOF_REQUIRED` / `M_CLIENT_PROOF_REPLAY` 触发的一次重签重试；
+ * - `blocked`：enforce 阻断次数（缺 Tauri 运行时、缺 refresh_token、签名失败、重试仍为 Proof
+ *   类错误、启动门禁命中）。enforce 下签名失败属于“一次失败 + 一次阻断”，会在 `failed`
+ *   与 `blocked` 各计一次；`runtime_unavailable` / `refresh_token_missing` 未发起签名，
+ *   只计 `blocked`。
+ */
 export interface ClientProofAuditCounters {
   injected: number
   failed: number
@@ -163,7 +175,7 @@ export function recordClientProofInjected(): void {
   auditCounters.injected += 1
 }
 
-/** 记录一次 Proof 签名/身份获取失败（不记录 proof/signature 原文）。 */
+/** 记录一次 Proof 签名 IPC 失败（未进入签名阶段的门禁不计入此数）。 */
 export function recordClientProofFailed(): void {
   auditCounters.failed += 1
 }
@@ -173,7 +185,7 @@ export function recordClientProofReplayRetried(): void {
   auditCounters.replayRetried += 1
 }
 
-/** 记录一次 enforce/启动门禁阻断（缺运行时、签名失败、重试耗尽等）。 */
+/** 记录一次 enforce/启动门禁阻断（缺运行时、缺 refresh_token、签名失败、Proof 类重试失败）。 */
 export function recordClientProofBlocked(): void {
   auditCounters.blocked += 1
 }

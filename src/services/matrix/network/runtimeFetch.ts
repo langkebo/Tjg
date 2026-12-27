@@ -702,7 +702,9 @@ function createClientProofRetryExhaustedError(errcode: string, status: number): 
 /**
  * 客户端 Proof 响应处理（仅 `VITE_CLIENT_PROOF_MODE != off` 时生效）：
  * - `M_CLIENT_PROOF_REQUIRED` / `M_CLIENT_PROOF_REPLAY`：重新签名（新 nonce/ts）后重试一次；
- *   enforce 下重试仍失败则抛出映射后的 {@link AppError}，audit 保持不阻断；
+ *   enforce 下重试仍为 Proof 类错误（`CLIENT_PROOF_RETRY_ERRCODES` / `CLIENT_PROOF_REJECT_ERRCODES`）
+ *   才抛出映射后的 {@link AppError} 并计 `blocked`，其它错误码（如 `M_UNKNOWN_TOKEN`、
+ *   `M_LIMIT_EXCEEDED`）直接返回重试响应，交由 SDK 与限流/会话处理链；
  * - `enforce` 下 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：触发统一登出；
  * - `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：记录告警并交由调用方展示错误。
  */
@@ -722,8 +724,10 @@ function wrapWithClientProofHandling(fetchFn: typeof globalThis.fetch): typeof g
       const retryErrcode = await readMatrixErrcode(retried)
       if (retryErrcode && mode === 'enforce') {
         handleClientProofFailure(retryErrcode, url, accessToken)
-        recordClientProofBlocked()
-        throw toAppError(createClientProofRetryExhaustedError(retryErrcode, retried.status))
+        if (CLIENT_PROOF_RETRY_ERRCODES.has(retryErrcode) || CLIENT_PROOF_REJECT_ERRCODES.has(retryErrcode)) {
+          recordClientProofBlocked()
+          throw toAppError(createClientProofRetryExhaustedError(retryErrcode, retried.status))
+        }
       }
       return retried
     }

@@ -66,6 +66,8 @@ export function parseSmokeArgs(argv) {
       options.allowNonLocal = true
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
+    } else {
+      throw new Error(`未知参数 ${arg}，仅支持 --proof-mode=<off|audit|enforce> / --allow-non-local / --help`)
     }
   }
   if (!PROOF_MODE_VALUES.has(options.proofMode)) {
@@ -524,41 +526,11 @@ async function main(argv = process.argv.slice(2)) {
       token: A,
       includePublicKey: false
     })
-    const expectedHeaderNames = [
-      'X-Tjg-Proof-Version',
-      'X-Tjg-Install-Id',
-      'X-Tjg-Key-Id',
-      'X-Tjg-Timestamp',
-      'X-Tjg-Nonce',
-      'X-Tjg-Token-Hash',
-      'X-Tjg-Proof'
-    ]
-    const actualHeaderNames = Object.keys(proofHeaders)
-    const missingHeaderNames = expectedHeaderNames.filter(
-      (name) => typeof proofHeaders[name] !== 'string' || proofHeaders[name].length === 0
-    )
-    check({
-      name: '客户端 Proof 头集合齐全且顺序固定',
-      owner: 'frontend',
-      severity: 'high',
-      expected: expectedHeaderNames.join(','),
-      actual: missingHeaderNames.length
-        ? `missing=${missingHeaderNames.join(',')}`
-        : actualHeaderNames.join(','),
-      pass:
-        missingHeaderNames.length === 0 &&
-        actualHeaderNames.join(',') === expectedHeaderNames.join(',')
-    })
-    expectEq({
-      name: 'X-Tjg-Proof-Version 为 1',
-      expected: '1',
-      actualExtract: () => proofHeaders['X-Tjg-Proof-Version'],
-      severity: 'high'
-    })
-
+    // 头集合与顺序由契约单测（tests/unit/contractSmokeProof.test.ts）守护，
+    // 此处只断言服务端接受完整的契约头集合并放行请求。
     const withProof = await req('GET', whoamiPath, { token: A, proof: false, headers: proofHeaders })
     expectEq({
-      name: '携带合法 Proof 的 whoami 返回 200',
+      name: '携带完整 Proof 头集合的 whoami 返回 200',
       expected: 200,
       actualExtract: () => withProof.status,
       severity: 'high'

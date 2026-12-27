@@ -4,7 +4,7 @@
  * 覆盖：--proof-mode 参数解析、默认拒绝非本地/非测试目标、签名头集合与顺序、
  * 共享 fixture 的 canonical JWK / key_id / 签名载荷一致性、proof 签名 64 字节 r||s。
  */
-import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto'
+import { createPublicKey, verify as verifySignature } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   assertTargetAllowed,
@@ -12,7 +12,8 @@ import {
   canonicalizePublicJwk,
   createClientProofSigner,
   deriveKeyId,
-  parseSmokeArgs
+  parseSmokeArgs,
+  sha256Hex
 } from '../../scripts/integration/contract-smoke.mjs'
 import proofFixture from '../../src/services/matrix/network/__tests__/fixtures/tjg-client-proof-v1-vectors.json'
 
@@ -37,10 +38,6 @@ const fixture = proofFixture as unknown as {
   }>
 }
 
-function sha256Hex(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex')
-}
-
 describe('contract-smoke proof helpers', () => {
   it('parses --proof-mode and rejects unknown modes', () => {
     expect(parseSmokeArgs([])).toMatchObject({ proofMode: 'off', allowNonLocal: false, help: false })
@@ -50,6 +47,12 @@ describe('contract-smoke proof helpers', () => {
       allowNonLocal: true
     })
     expect(() => parseSmokeArgs(['--proof-mode=production'])).toThrow(/proof-mode/)
+  })
+
+  it('rejects unknown arguments instead of silently falling back to off', () => {
+    expect(() => parseSmokeArgs(['--proof-mde=enforce'])).toThrow(/未知参数/)
+    expect(() => parseSmokeArgs(['--unknown'])).toThrow(/未知参数/)
+    expect(() => parseSmokeArgs(['--proof-mode=audit', '--allow-non-local', 'extra'])).toThrow(/未知参数/)
   })
 
   it('refuses non-local targets by default and allows explicit override', () => {

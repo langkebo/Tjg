@@ -246,6 +246,44 @@ describe('runtimeFetch client proof integration', () => {
     })
   })
 
+  it('returns the retry response without blocking when the retry fails with M_UNKNOWN_TOKEN', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(jsonErrorResponse(401, 'M_UNKNOWN_TOKEN'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(401)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 0 })
+  })
+
+  it('returns the retry response without blocking when the retry is rate limited', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(jsonErrorResponse(429, 'M_LIMIT_EXCEEDED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(429)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 0 })
+  })
+
   it('records replay retries in audit mode without blocking the retried response', async () => {
     vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
     mockSignedHeaders()
