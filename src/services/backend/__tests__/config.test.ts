@@ -244,6 +244,14 @@ describe('backend config', () => {
     expect(warnMock).toHaveBeenCalledTimes(1)
   })
 
+  it('does not persist the homeserver override in prod', () => {
+    vi.stubEnv('VITE_HULA_ENV', 'prod')
+    const storage = createStorage()
+
+    expect(saveMatrixHomeserverUrl('matrix.internal', storage)).toBe('http://matrix.internal')
+    expect(storage.getItem(MATRIX_HOMESERVER_STORAGE_KEY)).toBeNull()
+  })
+
   it('persists and clears session-bound endpoint config', () => {
     const storage = createStorage()
 

@@ -288,10 +288,12 @@ export function resolveMatrixSessionEndpointConfig(storage?: StorageLike): Matri
   }
 }
 
-/** 归一化并保存 homeserver URL */
+/** 归一化并保存 homeserver URL；生产档忽略运行时覆盖，不写入 localStorage */
 export function saveMatrixHomeserverUrl(url: string, storage?: StorageLike): string {
   const normalizedUrl = normalizeHttpUrl(url)
-  getStorage(storage)?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
+  if (resolveHulaEnv() !== 'prod') {
+    getStorage(storage)?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
+  }
   return normalizedUrl
 }
 
