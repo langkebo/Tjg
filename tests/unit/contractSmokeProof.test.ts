@@ -229,6 +229,24 @@ describe('contract-smoke env tier and structured report helpers', () => {
     expect(serialized).not.toContain('v1.payload.signature')
   })
 
+  it('strips URL userinfo from redacted text such as error messages and baseUrl', () => {
+    expect(redactSmokeText('request to https://alice:s3cret@matrix.test/_matrix failed')).toBe(
+      'request to https://matrix.test/_matrix failed'
+    )
+    expect(redactSmokeText('https://token-only@example.com/path')).toBe('https://example.com/path')
+    expect(redactSmokeText('leave file:///tmp/out and mailto:ops@example.com untouched')).toBe(
+      'leave file:///tmp/out and mailto:ops@example.com untouched'
+    )
+
+    const report = buildSmokeReport({
+      baseUrl: 'https://alice:s3cret@matrix.test',
+      runId: 'run-1',
+      envTier: 'dev-local',
+      proofMode: 'off'
+    }) as Record<string, unknown>
+    expect(report.baseUrl).toBe('https://matrix.test')
+  })
+
   it('extracts login flow types and registration UIA flows', () => {
     expect(
       extractLoginFlowTypes({

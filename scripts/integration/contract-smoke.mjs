@@ -160,6 +160,7 @@ export function assertTargetAllowed(baseUrl, { allowNonLocal = false, envTier } 
 
 const SENSITIVE_SMOKE_KEY_PATTERN =
   /^(?:password|passwd|pwd|pass|secret|proof|signature|nonce|authorization|cookie|credentials?|otp|otp_code|mfa|mfa_code|captcha|captcha_token|x[-_]tjg[-_]proof|x[-_]tjg[-_]token[-_]hash)$|(?:token|token_hash|tokens|session|session_id|session_key|key_id)$/i
+const SMOKE_URL_USERINFO_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi
 const SMOKE_PROOF_TOKEN_PATTERN = /\bv1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
 const SMOKE_BEARER_PATTERN = /\b(Bearer\s+)[A-Za-z0-9_\-.~+/=]+/gi
 const SMOKE_MATRIX_TOKEN_PATTERN = /\b(?:syt_[A-Za-z0-9_\-.]{8,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g
@@ -167,12 +168,13 @@ const SMOKE_INLINE_SECRET_PATTERN =
   /("?(?:access_token|refresh_token|id_access_token|password|proof|signature|nonce|session)"?\s*[:=]\s*"?)[^"',\s}]+/gi
 
 /**
- * 脱敏一段文本：Proof v1 令牌、Bearer 头、Matrix access token、内联凭证字段。
+ * 脱敏一段文本：URL userinfo、Proof v1 令牌、Bearer 头、Matrix access token、内联凭证字段。
  * @param {string} value 原始文本
  * @returns {string} 脱敏后的文本
  */
 export function redactSmokeText(value) {
   return String(value)
+    .replace(SMOKE_URL_USERINFO_PATTERN, '$1')
     .replace(SMOKE_PROOF_TOKEN_PATTERN, 'v1.[REDACTED]')
     .replace(SMOKE_BEARER_PATTERN, '$1[REDACTED]')
     .replace(SMOKE_MATRIX_TOKEN_PATTERN, '[REDACTED]')
@@ -636,7 +638,9 @@ async function main(argv = process.argv.slice(2)) {
   activeProofMode = options.proofMode
   proofSigner = activeProofMode === 'off' ? null : createClientProofSigner()
 
-  console.log(`\n=== Tjg 联调冒烟 @ ${BASE_URL} (run=${RUN_ID}, env=${envTier}, proof=${activeProofMode}) ===\n`)
+  console.log(
+    `\n=== Tjg 联调冒烟 @ ${redactSmokeText(BASE_URL)} (run=${RUN_ID}, env=${envTier}, proof=${activeProofMode}) ===\n`
+  )
 
   const discovery = {
     versionsStatus: null,
@@ -1394,7 +1398,7 @@ async function main(argv = process.argv.slice(2)) {
 const isDirectRun = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isDirectRun) {
   main().catch((err) => {
-    console.error('smoke 脚本异常终止:', err)
+    console.error('smoke 脚本异常终止:', redactSmokeText(String(err)))
     process.exit(2)
   })
 }
