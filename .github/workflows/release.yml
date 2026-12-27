@@ -35,7 +35,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           UPGRADE_LINK_ACCESS_KEY: ${{ secrets.UPGRADE_LINK_ACCESS_KEY }}
-          UPGRADE_LINK_TAURI_KEY: ${{ secrets.UPGRADE_LINK_TAURI_KEY }}
+          UPGRADE_LINK_ACCESS_SECRET: ${{ secrets.UPGRADE_LINK_ACCESS_SECRET }}
+          UPGRADE_LINK_APP_KEY: ${{ secrets.UPGRADE_LINK_APP_KEY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -65,7 +66,8 @@ jobs:
             TAURI_SIGNING_PRIVATE_KEY \
             TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
             UPGRADE_LINK_ACCESS_KEY \
-            UPGRADE_LINK_TAURI_KEY \
+            UPGRADE_LINK_ACCESS_SECRET \
+            UPGRADE_LINK_APP_KEY \
             APPLE_CERTIFICATE \
             APPLE_CERTIFICATE_PASSWORD \
             APPLE_SIGNING_IDENTITY \
@@ -591,12 +593,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send a request to UpgradeLink
-        # TODO: 上游 v5 tag 已删除（当前仅 main/3.0.2，输入为 protocol/endpoint/access_key/...）。
-        # 固定到 v5 线最后一个输入匹配的提交（action.yml 为 source-url/access-key/tauri-key/github-token，
-        # 同期 README 仍推荐 @v5）；待维护者确认 UpgradeLink 官方 v5 SHA 或迁移到 3.0.2 输入。
-        uses: toolsetlink/upgradelink-action@244d43af684bfd3384d2e96578c85e50345cd118
+        # 上游已无 v5 tag（README 仍推荐 @v5，实际对应 3.0.2 输入协议 protocol/endpoint/access_key/access_secret/config）。
+        # 固定到官方 3.0.2 发布提交（annotated tag 3.0.2 解引用后的 commit SHA），避免旧版明文 HTTP 端点与已废弃输入。
+        uses: toolsetlink/upgradelink-action@5d1d2fdafb4372bd0b527909639f3ea786e8856d # 3.0.2
         with:
-          source-url: 'https://gitee.com/llangkebo/hula//releases/download/${{ github.ref_name }}/latest.json'
-          access-key: ${{ secrets.UPGRADE_LINK_ACCESS_KEY }} # ACCESS_KEY  密钥key
-          tauri-key: ${{ secrets.UPGRADE_LINK_TAURI_KEY }} # TAURI_KEY tauri 应用唯一标识
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          protocol: 'HTTPS'
+          endpoint: 'api.upgrade.toolsetlink.com'
+          access_key: ${{ secrets.UPGRADE_LINK_ACCESS_KEY }} # ACCESS_KEY 访问密钥
+          access_secret: ${{ secrets.UPGRADE_LINK_ACCESS_SECRET }} # ACCESS_SECRET 访问密钥
+          config: |
+            {
+              "app_type": "tauri",
+              "request": {
+                "app_key": "${{ secrets.UPGRADE_LINK_APP_KEY }}",
+                "latest_json_url": "https://gitee.com/llangkebo/hula//releases/download/${{ github.ref_name }}/latest.json"
+              }
+            }
