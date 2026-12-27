@@ -37,6 +37,44 @@ export interface MatrixErrorRule {
   i18nKey: string
 }
 
+/**
+ * i18n key 字面量注册表（键注册表位置）。
+ *
+ * 翻译键集中声明为对象字面量属性值，供 `pnpm check:i18n-dead-keys` 识别引用；
+ * 规则表统一通过 `ERROR_I18N_KEYS.*` 引用，避免把键直接作为辅助函数实参而被误判为孤儿 key。
+ */
+const ERROR_I18N_KEYS = {
+  DEFAULT_BAD_REQUEST: 'error.matrix.bad_request',
+  DEFAULT_NOT_FOUND: 'error.matrix.not_found',
+  M_FORBIDDEN: 'error.matrix.forbidden',
+  M_UNKNOWN_TOKEN: 'error.matrix.unknown_token',
+  M_MISSING_TOKEN: 'error.matrix.missing_token',
+  M_LIMIT_EXCEEDED: 'error.matrix.rate_limited',
+  M_USER_DEACTIVATED: 'error.matrix.user_deactivated',
+  M_USER_IN_USE: 'error.matrix.user_in_use',
+  M_INVALID_USERNAME: 'error.matrix.invalid_username',
+  M_ROOM_IN_USE: 'error.matrix.room_in_use',
+  M_INVALID_ROOM_STATE: 'error.matrix.invalid_room_state',
+  M_THREEPID_IN_USE: 'error.matrix.threepid_in_use',
+  M_THREEPID_NOT_FOUND: 'error.matrix.threepid_not_found',
+  M_SERVER_NOT_TRUSTED: 'error.matrix.server_unavailable',
+  M_UNSUPPORTED_ROOM_VERSION: 'error.matrix.unsupported_room_version',
+  M_INCOMPATIBLE_ROOM_VERSION: 'error.matrix.incompatible_room_version',
+  M_GUEST_ACCESS_FORBIDDEN: 'error.matrix.guest_forbidden',
+  M_EXCLUSIVE: 'error.matrix.exclusive',
+  M_REQUEST_TIMEOUT: 'error.matrix.timeout',
+  M_ADMIN_MFA_REQUIRED: 'error.matrix.uia_required',
+  M_CLIENT_PROOF_REQUIRED: 'error.matrix.client_proof_required',
+  M_CLIENT_PROOF_REPLAY: 'error.matrix.client_proof_replay',
+  M_CLIENT_FORBIDDEN: 'error.matrix.client_forbidden',
+  M_CLIENT_REVOKED: 'error.matrix.client_revoked',
+  M_CLIENT_ATTESTATION_REQUIRED: 'error.matrix.client_attestation_required',
+  M_CLIENT_BINDING_MISMATCH: 'error.matrix.client_binding_mismatch',
+  M_WEAK_PASSWORD: 'error.matrix.weak_password',
+  FRIEND_ALREADY_EXISTS: 'error.matrix.friend_exists',
+  FRIEND_REQUEST_PENDING: 'error.matrix.friend_pending'
+} as const
+
 const authRule = (errcode: string, httpStatus: number, i18nKey: string, recoverable = false): MatrixErrorRule => ({
   errcode,
   httpStatus,
@@ -50,7 +88,7 @@ const authRule = (errcode: string, httpStatus: number, i18nKey: string, recovera
 const validationRule = (
   errcode: string,
   httpStatus: number,
-  i18nKey = 'error.matrix.bad_request'
+  i18nKey: string = ERROR_I18N_KEYS.DEFAULT_BAD_REQUEST
 ): MatrixErrorRule => ({
   errcode,
   httpStatus,
@@ -60,7 +98,11 @@ const validationRule = (
   i18nKey
 })
 
-const notFoundRule = (errcode: string, httpStatus: number, i18nKey = 'error.matrix.not_found'): MatrixErrorRule => ({
+const notFoundRule = (
+  errcode: string,
+  httpStatus: number,
+  i18nKey: string = ERROR_I18N_KEYS.DEFAULT_NOT_FOUND
+): MatrixErrorRule => ({
   errcode,
   httpStatus,
   category: 'not_found',
@@ -85,55 +127,55 @@ const retryableRule = (
 
 /** 与 synapse-rust `MatrixErrorCode` 一一对应的后端契约映射（顺序与 code.rs 一致）。 */
 const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
-  authRule('M_FORBIDDEN', 403, 'error.matrix.forbidden'),
-  authRule('M_UNKNOWN_TOKEN', 401, 'error.matrix.unknown_token', true),
-  authRule('M_MISSING_TOKEN', 401, 'error.matrix.missing_token', true),
+  authRule('M_FORBIDDEN', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  authRule('M_UNKNOWN_TOKEN', 401, ERROR_I18N_KEYS.M_UNKNOWN_TOKEN, true),
+  authRule('M_MISSING_TOKEN', 401, ERROR_I18N_KEYS.M_MISSING_TOKEN, true),
   validationRule('M_BAD_JSON', 400),
   validationRule('M_NOT_JSON', 400),
   notFoundRule('M_NOT_FOUND', 404),
-  retryableRule('M_LIMIT_EXCEEDED', 429, 'rate_limit', 'error.matrix.rate_limited'),
+  retryableRule('M_LIMIT_EXCEEDED', 429, 'rate_limit', ERROR_I18N_KEYS.M_LIMIT_EXCEEDED),
   // M_UNKNOWN 由 matrixUnknownSemantics + 5xx 兜底处理，不在表内
   notFoundRule('M_UNRECOGNIZED', 404),
   // 非规范码，语义等同「凭证无效/缺失」⇒ 复用 unknown_token 的「会话已过期，请重新登录」
-  authRule('M_UNAUTHORIZED', 401, 'error.matrix.unknown_token', true),
-  authRule('M_USER_DEACTIVATED', 403, 'error.matrix.user_deactivated'),
-  validationRule('M_USER_IN_USE', 400, 'error.matrix.user_in_use'),
-  validationRule('M_INVALID_USERNAME', 400, 'error.matrix.invalid_username'),
+  authRule('M_UNAUTHORIZED', 401, ERROR_I18N_KEYS.M_UNKNOWN_TOKEN, true),
+  authRule('M_USER_DEACTIVATED', 403, ERROR_I18N_KEYS.M_USER_DEACTIVATED),
+  validationRule('M_USER_IN_USE', 400, ERROR_I18N_KEYS.M_USER_IN_USE),
+  validationRule('M_INVALID_USERNAME', 400, ERROR_I18N_KEYS.M_INVALID_USERNAME),
   validationRule('M_APPSERVICE_LOGIN_UNSUPPORTED', 400),
-  validationRule('M_ROOM_IN_USE', 409, 'error.matrix.room_in_use'),
-  validationRule('M_INVALID_ROOM_STATE', 400, 'error.matrix.invalid_room_state'),
-  validationRule('M_THREEPID_IN_USE', 409, 'error.matrix.threepid_in_use'),
-  notFoundRule('M_THREEPID_NOT_FOUND', 400, 'error.matrix.threepid_not_found'),
-  authRule('M_THREEPID_AUTH_FAILED', 403, 'error.matrix.forbidden'),
-  authRule('M_THREEPID_DENIED', 403, 'error.matrix.forbidden'),
-  retryableRule('M_SERVER_NOT_TRUSTED', 502, 'server', 'error.matrix.server_unavailable'),
-  validationRule('M_UNSUPPORTED_ROOM_VERSION', 400, 'error.matrix.unsupported_room_version'),
-  validationRule('M_INCOMPATIBLE_ROOM_VERSION', 400, 'error.matrix.incompatible_room_version'),
+  validationRule('M_ROOM_IN_USE', 409, ERROR_I18N_KEYS.M_ROOM_IN_USE),
+  validationRule('M_INVALID_ROOM_STATE', 400, ERROR_I18N_KEYS.M_INVALID_ROOM_STATE),
+  validationRule('M_THREEPID_IN_USE', 409, ERROR_I18N_KEYS.M_THREEPID_IN_USE),
+  notFoundRule('M_THREEPID_NOT_FOUND', 400, ERROR_I18N_KEYS.M_THREEPID_NOT_FOUND),
+  authRule('M_THREEPID_AUTH_FAILED', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  authRule('M_THREEPID_DENIED', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  retryableRule('M_SERVER_NOT_TRUSTED', 502, 'server', ERROR_I18N_KEYS.M_SERVER_NOT_TRUSTED),
+  validationRule('M_UNSUPPORTED_ROOM_VERSION', 400, ERROR_I18N_KEYS.M_UNSUPPORTED_ROOM_VERSION),
+  validationRule('M_INCOMPATIBLE_ROOM_VERSION', 400, ERROR_I18N_KEYS.M_INCOMPATIBLE_ROOM_VERSION),
   validationRule('M_BAD_STATE', 400),
-  authRule('M_GUEST_ACCESS_FORBIDDEN', 403, 'error.matrix.guest_forbidden'),
+  authRule('M_GUEST_ACCESS_FORBIDDEN', 403, ERROR_I18N_KEYS.M_GUEST_ACCESS_FORBIDDEN),
   validationRule('M_CAPTCHA_NEEDED', 400),
   validationRule('M_CAPTCHA_INVALID', 400),
   validationRule('M_MISSING_PARAM', 400),
   validationRule('M_INVALID_PARAM', 400),
   validationRule('M_TOO_LARGE', 413),
-  validationRule('M_EXCLUSIVE', 409, 'error.matrix.exclusive'),
-  authRule('M_RESOURCE_LIMIT_EXCEEDED', 403, 'error.matrix.forbidden'),
-  authRule('M_CANNOT_LEAVE_SERVER_NOTICE_ROOM', 403, 'error.matrix.forbidden'),
-  retryableRule('M_REQUEST_TIMEOUT', 504, 'server', 'error.matrix.timeout'),
-  retryableRule('M_USER_LIMIT_EXCEEDED', 429, 'rate_limit', 'error.matrix.rate_limited'),
+  validationRule('M_EXCLUSIVE', 409, ERROR_I18N_KEYS.M_EXCLUSIVE),
+  authRule('M_RESOURCE_LIMIT_EXCEEDED', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  authRule('M_CANNOT_LEAVE_SERVER_NOTICE_ROOM', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  retryableRule('M_REQUEST_TIMEOUT', 504, 'server', ERROR_I18N_KEYS.M_REQUEST_TIMEOUT),
+  retryableRule('M_USER_LIMIT_EXCEEDED', 429, 'rate_limit', ERROR_I18N_KEYS.M_LIMIT_EXCEEDED),
   validationRule('M_UNKNOWN_POS', 400),
   validationRule('M_BAD_PAGINATION', 400),
-  retryableRule('M_CONTENT_SCAN_FAILED', 502, 'server', 'error.matrix.server_unavailable'),
-  retryableRule('M_CONTENT_SCAN_DISABLED', 501, 'server', 'error.matrix.server_unavailable'),
+  retryableRule('M_CONTENT_SCAN_FAILED', 502, 'server', ERROR_I18N_KEYS.M_SERVER_NOT_TRUSTED),
+  retryableRule('M_CONTENT_SCAN_DISABLED', 501, 'server', ERROR_I18N_KEYS.M_SERVER_NOT_TRUSTED),
   validationRule('M_KEY_TOO_LARGE', 400),
   validationRule('M_PROFILE_TOO_LARGE', 400),
   notFoundRule('M_UNKNOWN_DEVICE', 404),
-  authRule('M_FEDPROXY_DESTINATION_DENIED', 403, 'error.matrix.forbidden'),
-  authRule('M_FEDPROXY_PATH_NOT_ALLOWED', 403, 'error.matrix.forbidden'),
-  retryableRule('M_FEDPROXY_CONNECTION_FAILED', 502, 'server', 'error.matrix.server_unavailable'),
-  authRule('M_ADMIN_MFA_REQUIRED', 403, 'error.matrix.uia_required'),
-  retryableRule('M_CLIENT_PROOF_REQUIRED', 401, 'client_proof', 'error.matrix.client_proof_required'),
-  retryableRule('M_CLIENT_PROOF_REPLAY', 403, 'client_proof', 'error.matrix.client_proof_replay'),
+  authRule('M_FEDPROXY_DESTINATION_DENIED', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  authRule('M_FEDPROXY_PATH_NOT_ALLOWED', 403, ERROR_I18N_KEYS.M_FORBIDDEN),
+  retryableRule('M_FEDPROXY_CONNECTION_FAILED', 502, 'server', ERROR_I18N_KEYS.M_SERVER_NOT_TRUSTED),
+  authRule('M_ADMIN_MFA_REQUIRED', 403, ERROR_I18N_KEYS.M_ADMIN_MFA_REQUIRED),
+  retryableRule('M_CLIENT_PROOF_REQUIRED', 401, 'client_proof', ERROR_I18N_KEYS.M_CLIENT_PROOF_REQUIRED),
+  retryableRule('M_CLIENT_PROOF_REPLAY', 403, 'client_proof', ERROR_I18N_KEYS.M_CLIENT_PROOF_REPLAY),
   {
     errcode: 'M_CLIENT_FORBIDDEN',
     httpStatus: 403,
@@ -141,7 +183,7 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
     kind: 'auth',
     recoverable: false,
     retryable: false,
-    i18nKey: 'error.matrix.client_forbidden'
+    i18nKey: ERROR_I18N_KEYS.M_CLIENT_FORBIDDEN
   },
   {
     errcode: 'M_CLIENT_REVOKED',
@@ -150,7 +192,7 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
     kind: 'auth',
     recoverable: true,
     retryable: false,
-    i18nKey: 'error.matrix.client_revoked'
+    i18nKey: ERROR_I18N_KEYS.M_CLIENT_REVOKED
   },
   {
     errcode: 'M_CLIENT_ATTESTATION_REQUIRED',
@@ -159,7 +201,7 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
     kind: 'auth',
     recoverable: false,
     retryable: false,
-    i18nKey: 'error.matrix.client_attestation_required'
+    i18nKey: ERROR_I18N_KEYS.M_CLIENT_ATTESTATION_REQUIRED
   },
   {
     errcode: 'M_CLIENT_BINDING_MISMATCH',
@@ -168,7 +210,7 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
     kind: 'auth',
     recoverable: true,
     retryable: false,
-    i18nKey: 'error.matrix.client_binding_mismatch'
+    i18nKey: ERROR_I18N_KEYS.M_CLIENT_BINDING_MISMATCH
   }
 ]
 
@@ -178,11 +220,11 @@ const BACKEND_ERROR_RULES: readonly MatrixErrorRule[] = [
  */
 const LEGACY_ALIAS_RULES: readonly MatrixErrorRule[] = [
   // synapse-rust 当前把无效 Proof 归并到 M_CLIENT_PROOF_REQUIRED
-  retryableRule('M_CLIENT_PROOF_INVALID', 401, 'client_proof', 'error.matrix.client_proof_required'),
+  retryableRule('M_CLIENT_PROOF_INVALID', 401, 'client_proof', ERROR_I18N_KEYS.M_CLIENT_PROOF_REQUIRED),
   validationRule('M_INVALID_EMAIL', 400),
-  validationRule('M_WEAK_PASSWORD', 400, 'error.matrix.weak_password'),
-  validationRule('FRIEND_ALREADY_EXISTS', 409, 'error.matrix.friend_exists'),
-  validationRule('FRIEND_REQUEST_PENDING', 409, 'error.matrix.friend_pending')
+  validationRule('M_WEAK_PASSWORD', 400, ERROR_I18N_KEYS.M_WEAK_PASSWORD),
+  validationRule('FRIEND_ALREADY_EXISTS', 409, ERROR_I18N_KEYS.FRIEND_ALREADY_EXISTS),
+  validationRule('FRIEND_REQUEST_PENDING', 409, ERROR_I18N_KEYS.FRIEND_REQUEST_PENDING)
 ]
 
 export const MATRIX_ERROR_RULES: readonly MatrixErrorRule[] = [...BACKEND_ERROR_RULES, ...LEGACY_ALIAS_RULES]
