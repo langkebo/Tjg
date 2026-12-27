@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T15:41:29.193Z",
-  "routeSources": ["sdk-contract(installed): 928", "backend-authority(sibling-manifest): 777（并入判据面 +49）"],
+  "generatedAt": "2026-12-27T07:22:25.244Z",
+  "routeSources": ["sdk-contract(installed): 953", "backend-authority(sibling-manifest): 767（并入判据面 +53）"],
   "note": "knownDefects = 当前未修的裸调 404 缺陷（须为 0 或显式登记；--strict 时失败）。history = 已修缺陷沿革（仅记录，不参与豁免）。",
   "defectEvidence": "每条缺陷已回源 synapse-rust 后端源码/守卫测试复核（证据见各条 reason 字段）。",
   "inventory": {
@@ -25,26 +25,36 @@
     "/_matrix/client/v1/config/client": {
       "files": ["src/services/matrix/paths/clientConfig.ts"]
     },
-    "/_matrix/client/v1/login/qr_token": {
-      "files": ["src/services/matrix/paths/auth.ts"]
+    "/_matrix/client/v3/account/password": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
+    },
+    "/_matrix/client/v3/account/password/email/requestToken": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
+    },
+    "/_matrix/client/v3/account/password/email/submitToken": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
     },
     "/_matrix/client/v3/capabilities": {
       "files": ["src/workers/workerProbeHandlers.ts"]
     },
     "/_matrix/client/v3/login": {
-      "files": ["src/utils/MatrixDiagnostics.ts", "src/workers/workerProbeHandlers.ts"]
-    },
-    "/_matrix/client/v3/oidc/token": {
-      "files": ["src/services/matrix/auth/MatrixOidcService.ts"]
+      "files": [
+        "src/services/matrix/network/clientAuthProof.ts",
+        "src/utils/MatrixDiagnostics.ts",
+        "src/workers/workerProbeHandlers.ts"
+      ]
     },
     "/_matrix/client/v3/register": {
-      "files": ["src/services/matrix/auth/authHelpers.ts"]
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
     },
-    "/_matrix/client/v3/register/captcha/send": {
-      "files": ["src/services/matrix/auth/authHelpers.ts"]
+    "/_matrix/client/v3/register/available": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
     },
-    "/_matrix/client/v3/register/captcha/verify": {
-      "files": ["src/services/matrix/auth/MatrixAuthCaptcha.ts"]
+    "/_matrix/client/v3/register/email/requestToken": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
+    },
+    "/_matrix/client/v3/register/email/submitToken": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
     },
     "/_matrix/client/v3/rooms/{p}/ephemeral": {
       "files": ["src/services/matrix/extensions/SynapseRoomSummaryService.ts"]
@@ -57,6 +67,9 @@
     },
     "/_matrix/client/v3/user/{p}/{p}": {
       "files": ["src/services/matrix/MatrixHttpClient.ts"]
+    },
+    "/_matrix/client/v3/versions": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
     },
     "/_matrix/client/v4/sync": {
       "files": ["src/services/matrix/paths/sync.ts"]
@@ -121,11 +134,14 @@
     "/_matrix/vendor/v1/voice/user/{p}": {
       "files": ["src/services/matrix/paths/voice.ts"]
     },
+    "/_synapse/admin/v1/register": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
+    },
+    "/_synapse/admin/v1/register/nonce": {
+      "files": ["src/services/matrix/network/clientAuthProof.ts"]
+    },
     "/.well-known/matrix/client": {
       "files": ["src/services/backend/discovery.ts", "src/services/matrix/paths/wellKnown.ts"]
-    },
-    "/.well-known/openid-configuration": {
-      "files": ["src/services/matrix/paths/wellKnown.ts"]
     },
     "/config/client": {
       "files": ["src/services/matrix/paths/clientConfig.ts"]
@@ -144,9 +160,6 @@
     },
     "/friends/search": {
       "files": ["src/services/matrix/paths/friends.ts"]
-    },
-    "/notifications/{p}/ack": {
-      "files": ["src/services/matrix/paths/notification.ts"]
     },
     "/voice/config": {
       "files": ["src/services/matrix/paths/voice.ts"]
@@ -246,12 +259,21 @@
   ],
   "prefixRoots": [
     ".m.rule.",
+    "/_matrix",
     "/_matrix/",
+    "/_matrix/client",
+    "/_matrix/client/r0",
     "/_matrix/client/unstable",
     "/_matrix/client/v1",
     "/_matrix/client/v3",
+    "/_matrix/client/v4",
     "/_matrix/client/versions",
+    "/_matrix/federation/",
+    "/_matrix/key/",
     "/_matrix/vendor/v1",
+    "/_synapse/",
+    "/_synapse/admin/v1",
+    "/_synapse/worker/",
     "/mobile/mobileMy",
     "https://api.siliconflow.cn",
     "hula.mobile.notice.read.",
@@ -262,11 +284,15 @@
     "setting.dialog.search_root",
     "sha256:",
     "tjg-crypto-storage-password",
+    "tjg-e2ee-unverified-collapsed-",
+    "tjg.encryption.hadVerifiedDevice.",
     "tjg.mobile.notice.draft",
     "tjg.persistedDeviceId:",
+    "tjg:burn-ledger:",
     "tjg:msg-input-draft",
     "tjg:privateRooms:",
     "tjg:v2:",
+    "wasm-features-unsupported",
     "windowChat--"
   ],
   "unresolved": []

@@ -6,7 +6,7 @@ import '@/styles/scss/global/glass.scss'
 import '@/styles/scss/global/responsive.scss'
 import '@/styles/scss/global/typography.scss'
 import App from '@/App.vue'
-import { enforceClientProofStartupGate } from '@/bootstrap/clientProofGate'
+import { enforceClientProofIdentityGate, enforceClientProofStartupGate } from '@/bootstrap/clientProofGate'
 import { AppException } from '@/common/exception.ts'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import vClickable from '@/directives/v-clickable'
@@ -223,7 +223,13 @@ function startApp(): void {
     })
 }
 
-// 生产 enforce 模式且缺少 Tauri 运行时：门禁渲染不支持提示并终止初始化
+// 生产 enforce 模式：先校验运行时，再校验设备身份密钥可用性，任一失败终止初始化
 if (!enforceClientProofStartupGate()) {
-  startApp()
+  enforceClientProofIdentityGate()
+    .then((blocked) => {
+      if (!blocked) startApp()
+    })
+    .catch((err) => {
+      logger.error('客户端启动门禁执行异常:', err)
+    })
 }

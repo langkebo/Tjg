@@ -14,5 +14,13 @@ export const PREFIX_UNSTABLE = `${PREFIX_CLIENT}/unstable`
 export const PREFIX_VENDOR_V1 = `${MATRIX_ROOT}/vendor/v1`
 /** 后端管理 API 前缀（`/_synapse/admin/v1`） */
 export const PREFIX_ADMIN_V1 = '/_synapse/admin/v1'
+/** 后端内部通道根前缀（含尾斜杠，用于 Proof 豁免守卫） */
+export const SYNAPSE_ROOT = '/_synapse/'
+/** 联邦通信通道前缀（含尾斜杠，Proof 豁免） */
+export const PREFIX_FEDERATION = `${MATRIX_ROOT}/federation/`
+/** 服务端密钥查询通道前缀（含尾斜杠，Proof 豁免） */
+export const PREFIX_KEY = `${MATRIX_ROOT}/key/`
+/** Worker 内部通道前缀（含尾斜杠，Proof 豁免） */
+export const PREFIX_SYNAPSE_WORKER = `${SYNAPSE_ROOT}worker/`
 /** 服务端能力探测端点（无需鉴权） */
 export const CLIENT_VERSIONS = `${PREFIX_CLIENT}/versions`

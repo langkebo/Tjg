@@ -8,13 +8,22 @@
  * - `enforce` 下签名失败直接抛错，且生产构建禁止浏览器回退与非 Tauri 启动。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { CLIENT_VERSIONS, MATRIX_ROOT, PREFIX_CLIENT, PREFIX_V3 } from '@/services/matrix/paths/prefixes'
+import {
+  CLIENT_VERSIONS,
+  MATRIX_ROOT,
+  PREFIX_ADMIN_V1,
+  PREFIX_CLIENT,
+  PREFIX_FEDERATION,
+  PREFIX_KEY,
+  PREFIX_SYNAPSE_WORKER,
+  PREFIX_V3,
+  SYNAPSE_ROOT
+} from '@/services/matrix/paths/prefixes'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { APP_VERSION } from '@/utils/appVersion'
 import { createLogger } from '@/utils/Logger'
 
 const PREFIX_R0 = `${PREFIX_CLIENT}/r0`
-const SYNAPSE_ADMIN_V1 = '/_synapse/admin/v1'
 
 const logger = createLogger('ClientProof')
 
@@ -69,8 +78,8 @@ const ANONYMOUS_PATHS: ReadonlySet<string> = new Set([
   `${PREFIX_R0}/account/password/email/requestToken`,
   `${PREFIX_V3}/account/password/email/submitToken`,
   `${PREFIX_R0}/account/password/email/submitToken`,
-  `${SYNAPSE_ADMIN_V1}/register`,
-  `${SYNAPSE_ADMIN_V1}/register/nonce`
+  `${PREFIX_ADMIN_V1}/register`,
+  `${PREFIX_ADMIN_V1}/register/nonce`
 ])
 
 let warnedSigningFailure = false
@@ -114,6 +123,11 @@ export function isClientProofBrowserFallbackForbidden(): boolean {
   return isProductionBuild() && isClientProofEnforced()
 }
 
+/** 生产构建 + `enforce` 时启动须校验设备身份密钥可用（失败拒绝启动）。 */
+export function isClientProofStartupVerificationRequired(): boolean {
+  return isProductionBuild() && isClientProofEnforced()
+}
+
 function resolveMethod(input: URL | RequestInfo | undefined, init: RequestInit | undefined): string {
   if (typeof init?.method === 'string' && init.method.length > 0) {
     return init.method.toUpperCase()
@@ -142,9 +156,9 @@ function resolveRequestPath(url: string): ResolvedRequestPath | null {
 
 /** 仅对 Matrix / Synapse API 路径签名；健康检查、版本、联邦与内部通道直接放行。 */
 function isProofApplicablePath(pathname: string): boolean {
-  if (!pathname.startsWith(`${MATRIX_ROOT}/`) && !pathname.startsWith('/_synapse/')) return false
-  if (pathname.startsWith(`${MATRIX_ROOT}/federation/`) || pathname.startsWith(`${MATRIX_ROOT}/key/`)) return false
-  if (pathname.startsWith('/_synapse/worker/')) return false
+  if (!pathname.startsWith(`${MATRIX_ROOT}/`) && !pathname.startsWith(SYNAPSE_ROOT)) return false
+  if (pathname.startsWith(PREFIX_FEDERATION) || pathname.startsWith(PREFIX_KEY)) return false
+  if (pathname.startsWith(PREFIX_SYNAPSE_WORKER)) return false
   if (pathname === CLIENT_VERSIONS || pathname === `${PREFIX_V3}/versions`) return false
   return true
 }
