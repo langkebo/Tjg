@@ -10,7 +10,9 @@
  * - 一次性 Header（nonce/timestamp 每次不同；重放后重签重试）；
  * - 匿名首次安装绑定携带公钥；access / refresh 使用对应 token hash；
  * - 设备吊销触发统一登出事件；
- * - 应用证明不足 / 拒绝类错误按“要求更新/拒绝”返回调用方；
+ * - 携带 X-Tjg-Attestation 时签名原文追加第 9 行 sha256_hex(attestation.trim()) 并发送该头，
+ *   未携带时保持 8 行兼容；
+ * - 应用证明不足 / 拒绝类错误按“要求更新/拒绝”返回调用方并广播明确升级提示；
  * - enforce 下签名失败阻止未签名请求。
  *
  * 证据：`src/services/matrix/network/__tests__/fixtures/tjg-client-proof-v1-vectors.json`
@@ -61,6 +63,8 @@ interface ExpectedProof {
   path: string
   tokenHash: string
   expectPublicKey: boolean
+  /** 期望携带的 `X-Tjg-Attestation` 原文（按 trim 后比较）；缺省表示不应携带。 */
+  attestation?: string | null
 }
 
 /** 在 Node 侧按契约文档重算签名原文并用 fixture 公钥验签。 */
@@ -74,6 +78,12 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
     expect(headers['x-tjg-public-key']).toBe(fixture.test_key.canonical_public_jwk)
   } else {
     expect(headers['x-tjg-public-key']).toBeUndefined()
+  }
+  const expectedAttestation = expected.attestation?.trim() || null
+  if (expectedAttestation) {
+    expect(headers['x-tjg-attestation']).toBe(expectedAttestation)
+  } else {
+    expect(headers['x-tjg-attestation']).toBeUndefined()
   }
 
   const proof = headers['x-tjg-proof']
@@ -91,7 +101,7 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
     nonce: headers['x-tjg-nonce']
   })
 
-  const signingInput = [
+  const signingLines = [
     'v1',
     INSTALL_ID,
     fixture.test_key.key_id,
@@ -100,7 +110,12 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
     expected.method.toUpperCase(),
     expected.path,
     expected.tokenHash
-  ].join('\n')
+  ]
+  // 契约：携带非空 X-Tjg-Attestation 时签名原文追加第 9 行 sha256_hex(attestation.trim())
+  if (expectedAttestation) {
+    signingLines.push(sha256Hex(expectedAttestation))
+  }
+  const signingInput = signingLines.join('\n')
   const publicKey = createPublicKey({ key: fixture.test_key.public_key_jwk, format: 'jwk' })
   const verified = verify(
     'sha256',
@@ -135,13 +150,15 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         byResponseRid: Map<number, { response: { status: number; body: unknown }; bodyEmitted: boolean }>
         nextRid: number
         failSign: boolean
+        attestation: string | null
       }
       const state: ProofState = {
         captured: [],
         responses: [],
         byResponseRid: new Map(),
         nextRid: 1,
-        failSign: false
+        failSign: false,
+        attestation: null
       }
       ;(window as unknown as { __e2eProof: ProofState }).__e2eProof = state
 
@@ -171,7 +188,11 @@ const installProofRuntime = async (page: Page): Promise<void> => {
           const nonce = toBase64Url(nonceBytes)
           const method = input.method.toUpperCase()
           const tokenHash = input.token && input.token.length > 0 ? await sha256Hex(input.token) : 'anonymous'
-          const signingInput = `v1\n${installId}\n${keyId}\n${timestamp}\n${nonce}\n${method}\n${input.path}\n${tokenHash}`
+          const attestation = state.attestation?.trim() || null
+          let signingInput = `v1\n${installId}\n${keyId}\n${timestamp}\n${nonce}\n${method}\n${input.path}\n${tokenHash}`
+          if (attestation) {
+            signingInput += `\n${await sha256Hex(attestation)}`
+          }
           const key = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
             'sign'
           ])
@@ -198,7 +219,8 @@ const installProofRuntime = async (page: Page): Promise<void> => {
             nonce,
             tokenHash,
             proof,
-            publicKey: input.includePublicKey ? canonicalPublicJwk : null
+            publicKey: input.includePublicKey ? canonicalPublicJwk : null,
+            attestation
           }
         }
         if (cmd === 'plugin:http|fetch') {
@@ -377,7 +399,54 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
     expect(secondHeaders['x-tjg-nonce']).not.toBe(firstHeaders['x-tjg-nonce'])
   })
 
-  test('设备吊销触发统一登出；应用证明不足按拒绝返回不登出', async ({ page }) => {
+  test('携带应用证明时签名原文追加第 9 行摘要并发送 X-Tjg-Attestation', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const attestation = 'e2e-platform-attestation-token'
+    const captured = await page.evaluate(async (attestation) => {
+      const state = (window as unknown as { __e2eProof: { attestation: string | null } }).__e2eProof
+      state.attestation = `  ${attestation}  `
+      const mod = (await import('/src/services/matrix/network/clientAuthProof.ts')) as {
+        applyClientProofHeaders: (url: string, init?: RequestInit) => Promise<RequestInit | undefined>
+      }
+      const init = await mod.applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync?timeout=30000', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer access-token-attested' }
+      })
+      return init?.headers as Record<string, string>
+    }, attestation)
+    assertValidProofHeaders(captured, {
+      method: 'GET',
+      path: '/_matrix/client/v3/sync?timeout=30000',
+      tokenHash: sha256Hex('access-token-attested'),
+      expectPublicKey: false,
+      attestation
+    })
+  })
+
+  test('未携带应用证明时保持 8 行签名且不发送 X-Tjg-Attestation', async ({ page }) => {
+    await openProofRuntimePage(page)
+    const captured = await page.evaluate(async () => {
+      const state = (window as unknown as { __e2eProof: { attestation: string | null } }).__e2eProof
+      state.attestation = null
+      const mod = (await import('/src/services/matrix/network/clientAuthProof.ts')) as {
+        applyClientProofHeaders: (url: string, init?: RequestInit) => Promise<RequestInit | undefined>
+      }
+      const init = await mod.applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer access-token-plain' }
+      })
+      return init?.headers as Record<string, string>
+    })
+    assertValidProofHeaders(captured, {
+      method: 'GET',
+      path: '/_matrix/client/v3/sync',
+      tokenHash: sha256Hex('access-token-plain'),
+      expectPublicKey: false,
+      attestation: null
+    })
+  })
+
+  test('设备吊销触发统一登出；应用证明不足广播明确升级提示且不登出', async ({ page }) => {
     await openProofRuntimePage(page)
     const result = await page.evaluate(async () => {
       const { getRuntimeAwareFetch } = (await import('/src/services/matrix/network/runtimeFetch.ts')) as {
@@ -392,7 +461,11 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
         }
       }
       const events: unknown[] = []
+      const rejectedEvents: unknown[] = []
       const off = useMitt.on('sessionAuthInvalid', (payload) => events.push(payload), { global: true })
+      const offRejected = useMitt.on('clientProofRejected', (payload) => rejectedEvents.push(payload), {
+        global: true
+      })
       const state = (window as unknown as { __e2eProof: { responses: unknown[] } }).__e2eProof
       const runtimeFetch = getRuntimeAwareFetch()
 
@@ -416,13 +489,16 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
       })
       const attestationBody = (await attestation.json()) as { errcode?: string }
       const attestationEvents = [...events]
+      const clientProofRejected = [...rejectedEvents]
       off()
+      offRejected()
       return {
         revokedStatus: revoked.status,
         revokedEvents,
         attestationStatus: attestation.status,
         attestationErrcode: attestationBody.errcode,
-        attestationEvents
+        attestationEvents,
+        clientProofRejected
       }
     })
     expect(result.revokedStatus).toBe(403)
@@ -430,6 +506,12 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
     expect(result.attestationStatus).toBe(403)
     expect(result.attestationErrcode).toBe('M_CLIENT_ATTESTATION_REQUIRED')
     expect(result.attestationEvents).toEqual([])
+    expect(result.clientProofRejected).toEqual([
+      {
+        errcode: 'M_CLIENT_ATTESTATION_REQUIRED',
+        url: 'http://localhost:8008/_matrix/client/v3/sync'
+      }
+    ])
   })
 
   test('enforce 下签名失败阻止发送未签名请求', async ({ page }) => {

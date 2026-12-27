@@ -9,7 +9,11 @@ import {
   recordClientProofBlocked,
   recordClientProofReplayRetried
 } from '@/services/matrix/network/clientAuthProof'
-import { extractAccessToken, notifyClientProofSessionInvalid } from '@/services/matrix/network/sessionInvalidNotifier'
+import {
+  extractAccessToken,
+  notifyClientProofRejected,
+  notifyClientProofSessionInvalid
+} from '@/services/matrix/network/sessionInvalidNotifier'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('RuntimeFetch')
@@ -44,7 +48,8 @@ function handleClientProofFailure(errcode: string, url: string, accessToken: str
     return
   }
   if (CLIENT_PROOF_REJECT_ERRCODES.has(errcode)) {
-    logger.warn(`客户端接入被拒绝（${errcode}），仅支持官方桌面端/移动端: ${url}`)
+    // 契约 §9：提示升级客户端或说明当前环境不受支持，不得绕过
+    notifyClientProofRejected(errcode, url)
   }
 }
 
@@ -61,7 +66,7 @@ function createClientProofRetryExhaustedError(errcode: string, status: number): 
  *   才抛出映射后的 {@link AppError} 并计 `blocked`，其它错误码（如 `M_UNKNOWN_TOKEN`、
  *   `M_LIMIT_EXCEEDED`）直接返回重试响应，交由 SDK 与限流/会话处理链；
  * - `enforce` 下 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：触发统一登出；
- * - `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：记录告警并交由调用方展示错误。
+ * - `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：广播提示事件（UI 展示明确的升级/环境不受支持提示）。
  */
 export function wrapWithClientProofHandling(fetchFn: typeof globalThis.fetch): typeof globalThis.fetch {
   return (async (input: URL | RequestInfo, init?: RequestInit) => {

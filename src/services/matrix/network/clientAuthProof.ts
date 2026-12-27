@@ -25,6 +25,7 @@ import { createLogger } from '@/utils/Logger'
 import { isProductionBuild } from '@/utils/productionBuild'
 import {
   buildClientProofHeaderEntries,
+  CLIENT_PROOF_ATTESTATION_HEADER,
   type ClientProofHeadersResponse,
   recordClientProofBlocked,
   recordClientProofFailed,
@@ -34,6 +35,7 @@ import {
 export {
   buildClientProofHeaderEntries,
   buildClientProofSigningInput,
+  CLIENT_PROOF_ATTESTATION_HEADER,
   CLIENT_PROOF_HEADER_NAMES,
   CLIENT_PROOF_VERSION,
   type ClientProofAuditCounters,
@@ -287,6 +289,9 @@ function mergeClientProofHeaders(init: RequestInit | undefined, proofHeaders: Cl
   }
   if (!proofHeaders.publicKey) {
     delete headers['X-Tjg-Public-Key']
+  }
+  if (!proofHeaders.attestation?.trim()) {
+    delete headers[CLIENT_PROOF_ATTESTATION_HEADER]
   }
   headers['X-Tjg-Platform'] = headers['X-Tjg-Platform'] ?? resolvePlatformLabel()
   headers['X-Tjg-App-Version'] = headers['X-Tjg-App-Version'] ?? APP_VERSION

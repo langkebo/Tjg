@@ -99,6 +99,12 @@ VITE_CLIENT_PROOF_MODE=audit
 
 前置校验：`pnpm verify:env`。
 
+**应用证明（`X-Tjg-Attestation`）**：`VITE_CLIENT_PROOF_MODE != off` 时，移动端在签名前经 `tauri-plugin-hula` 采集平台凭证并在 Proof 签名原文追加第 9 行 `sha256_hex(attestation.trim())`，随请求头发送；未采集到（桌面端、未配置或平台不支持）时保持 8 行签名兼容，服务端开启 `require_attestation=true` 会返回 `M_CLIENT_ATTESTATION_REQUIRED` 并提示升级/环境不受支持。
+
+- **Android**：Play Integrity 经典 API，需在 `src-tauri/gen/android/app/src/main/res/values/strings.xml` 将 `play_integrity_cloud_project_number` 从占位值 `0` 配为真实 Google Cloud 项目号（`0` 视为未配置，降级为 8 行签名）。
+- **iOS**：DeviceCheck 设备令牌，需在 Apple Developer 为 App ID 开启 DeviceCheck 能力；验证由后端 `attestation_verification_url` 指向的外部 verifier 完成。
+- **缓存**：客户端成功凭证缓存 50s（失败负缓存 30s），配合服务端 `attestation_cache_ttl_seconds`（默认 60s）避免每个请求触发平台网络调用。
+
 **签名 / 公证凭据注入**：只经环境变量或 CI secret 注入，仓库不存证书、keystore、`.p12`；模板为 `.env.macos-signing.example`（复制为 `.env.local` 填写），操作步骤与校验命令见 [TJG macOS 分发版签名 / 公证配置指南](./TJG-macOS-签名公证配置指南-2026-11-19.md)（关联 `.github/workflows/release.yml` 的 environment 保护与凭据缺失门禁）。
 
 **两种后端接入方式**：

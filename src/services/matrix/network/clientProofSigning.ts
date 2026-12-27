@@ -5,6 +5,7 @@
  * `device_identity.rs` / 共享 fixture 完全一致。由 `clientAuthProof.ts` re-export，
  * 调用方仍从 `@/services/matrix/network/clientAuthProof` 导入。
  */
+import { sha256Hex } from './sha256Hex'
 
 export interface ClientProofHeadersResponse {
   proofVersion: string
@@ -15,6 +16,7 @@ export interface ClientProofHeadersResponse {
   tokenHash: string
   proof: string
   publicKey?: string | null
+  attestation?: string | null
 }
 
 export interface ClientProofSigningInputParts {
@@ -25,6 +27,7 @@ export interface ClientProofSigningInputParts {
   method: string
   path: string
   tokenHash: string
+  attestation?: string | null
 }
 
 /**
@@ -61,14 +64,18 @@ export const CLIENT_PROOF_HEADER_NAMES = [
   'X-Tjg-Public-Key'
 ] as const
 
+/** 可选应用证明头（携带时签名原文追加第 9 行摘要）。 */
+export const CLIENT_PROOF_ATTESTATION_HEADER = 'X-Tjg-Attestation'
+
 /**
- * 拼接 TJG-Client-Proof v1 的签名载荷（8 行，`\n` 分隔）。
+ * 拼接 TJG-Client-Proof v1 的签名载荷（默认 8 行，`\n` 分隔）。
  *
- * 私钥签名只发生在 Rust 侧，此纯函数用于契约测试断言前端理解与
- * `device_identity.rs` / 共享 fixture 完全一致。
+ * 携带非空 `attestation` 时按契约追加第 9 行 `sha256_hex(attestation.trim())`；
+ * 未携带时保持 8 行兼容。私钥签名只发生在 Rust 侧，此纯函数用于契约测试断言
+ * 前端理解与 `device_identity.rs` / 共享 fixture 完全一致。
  */
 export function buildClientProofSigningInput(parts: ClientProofSigningInputParts): string {
-  return [
+  const lines = [
     CLIENT_PROOF_SIGNING_PREFIX,
     parts.installId,
     parts.keyId,
@@ -77,10 +84,19 @@ export function buildClientProofSigningInput(parts: ClientProofSigningInputParts
     parts.method.toUpperCase(),
     parts.path,
     parts.tokenHash
-  ].join('\n')
+  ]
+  const attestation = parts.attestation?.trim()
+  if (attestation) {
+    lines.push(sha256Hex(attestation))
+  }
+  return lines.join('\n')
 }
 
-/** 生成有序的契约 Proof 头条目（`X-Tjg-Public-Key` 仅在首次绑定匿名请求时出现）。 */
+/**
+ * 生成有序的契约 Proof 头条目。
+ *
+ * `X-Tjg-Public-Key` 仅在首次绑定匿名请求时出现；`X-Tjg-Attestation` 仅在平台采集成功时出现。
+ */
 export function buildClientProofHeaderEntries(proofHeaders: ClientProofHeadersResponse): Array<[string, string]> {
   const entries: Array<[string, string]> = [
     ['X-Tjg-Proof-Version', proofHeaders.proofVersion],
@@ -93,6 +109,10 @@ export function buildClientProofHeaderEntries(proofHeaders: ClientProofHeadersRe
   ]
   if (proofHeaders.publicKey) {
     entries.push(['X-Tjg-Public-Key', proofHeaders.publicKey])
+  }
+  const attestation = proofHeaders.attestation?.trim()
+  if (attestation) {
+    entries.push([CLIENT_PROOF_ATTESTATION_HEADER, attestation])
   }
   return entries
 }

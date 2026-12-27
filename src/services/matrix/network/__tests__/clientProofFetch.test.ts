@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MittEnum } from '@/enums/chat'
 import { getClientProofAuditCounters, resetClientProofAuditCounters } from '../clientAuthProof'
 import { __resetRuntimeFetchWarningForTests, getRuntimeAwareFetch } from '../runtimeFetch'
+import { __resetSessionInvalidNotifierForTests } from '../sessionInvalidNotifier'
 
 const { warnMock, debugMock, emitMock } = vi.hoisted(() => ({
   warnMock: vi.fn(),
@@ -77,6 +78,7 @@ describe('runtimeFetch client proof integration', () => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     __resetRuntimeFetchWarningForTests()
+    __resetSessionInvalidNotifierForTests()
     resetClientProofAuditCounters()
     nonceCounter = 0
     vi.stubGlobal('window', {
@@ -302,6 +304,59 @@ describe('runtimeFetch client proof integration', () => {
     expect(invokeMock).toHaveBeenCalledTimes(2)
     expect(nativeFetchMock).toHaveBeenCalledTimes(2)
     expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 0 })
+  })
+
+  it('emits CLIENT_PROOF_REJECTED with prompt payload when attestation is required', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_ATTESTATION_REQUIRED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(emitMock).toHaveBeenCalledWith(MittEnum.CLIENT_PROOF_REJECTED, {
+      errcode: 'M_CLIENT_ATTESTATION_REQUIRED',
+      url: 'http://localhost:8008/_matrix/client/v3/sync'
+    })
+  })
+
+  it('emits CLIENT_PROOF_REJECTED when the replay retry is rejected by origin policy', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_FORBIDDEN'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const error = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    }).catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ code: 'M_CLIENT_FORBIDDEN', httpStatus: 403 })
+    expect(emitMock).toHaveBeenCalledWith(MittEnum.CLIENT_PROOF_REJECTED, {
+      errcode: 'M_CLIENT_FORBIDDEN',
+      url: 'http://localhost:8008/_matrix/client/v3/sync'
+    })
+  })
+
+  it('does not emit CLIENT_PROOF_REJECTED in audit mode', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_FORBIDDEN'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(emitMock).not.toHaveBeenCalledWith(MittEnum.CLIENT_PROOF_REJECTED, expect.anything())
   })
 
   it('records injected and replayRetried counters on successful replay recovery', async () => {

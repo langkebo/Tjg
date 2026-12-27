@@ -9,6 +9,10 @@ const logger = createLogger('RuntimeFetch')
 const SESSION_INVALID_NOTIFY_COOLDOWN_MS = 30_000
 let sessionInvalidNotifiedAt = 0
 
+/** 客户端接入拒绝提示的最小间隔：sync 等轮询场景避免重复弹提示。 */
+const CLIENT_PROOF_REJECT_COOLDOWN_MS = 30_000
+let clientProofRejectedNotifiedAt = 0
+
 /** 读取 HeadersInit（Headers / 数组 / 普通对象）中的指定头。 */
 function readHeaderValue(headers: HeadersInit | undefined, name: string): string | null {
   if (!headers) return null
@@ -103,7 +107,21 @@ export function notifyClientProofSessionInvalid(errcode: string, accessToken: st
   useMitt.emit(MittEnum.SESSION_AUTH_INVALID, { accessToken, reason: errcode })
 }
 
-/** 测试用：重置会话失效广播的冷却时间。 */
+/**
+ * `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：客户端来源不受支持或缺少应用证明。
+ *
+ * 契约 §9 要求提示用户升级客户端或说明当前环境不受支持，不得绕过；广播给 UI 展示明确提示，
+ * 而不是只依赖调用方展示通用错误。
+ */
+export function notifyClientProofRejected(errcode: string, url: string): void {
+  if (Date.now() - clientProofRejectedNotifiedAt < CLIENT_PROOF_REJECT_COOLDOWN_MS) return
+  clientProofRejectedNotifiedAt = Date.now()
+  logger.warn(`客户端接入被拒绝（${errcode}），提示用户升级客户端或检查环境: ${url}`)
+  useMitt.emit(MittEnum.CLIENT_PROOF_REJECTED, { errcode, url })
+}
+
+/** 测试用：重置会话失效/客户端拒绝广播的冷却时间。 */
 export function __resetSessionInvalidNotifierForTests(): void {
   sessionInvalidNotifiedAt = 0
+  clientProofRejectedNotifiedAt = 0
 }

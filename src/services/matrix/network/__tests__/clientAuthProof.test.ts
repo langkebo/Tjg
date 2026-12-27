@@ -8,6 +8,7 @@ import {
   applyClientProofHeaders,
   buildClientProofHeaderEntries,
   buildClientProofSigningInput,
+  CLIENT_PROOF_ATTESTATION_HEADER,
   CLIENT_PROOF_HEADER_NAMES,
   CLIENT_PROOF_VERSION,
   ClientProofError,
@@ -17,6 +18,7 @@ import {
   isClientProofEnforced,
   resetClientProofAuditCounters
 } from '../clientAuthProof'
+import { sha256Hex } from '../sha256Hex'
 import proofFixture from './fixtures/tjg-client-proof-v1-vectors.json'
 
 const { warnMock } = vi.hoisted(() => ({
@@ -451,6 +453,95 @@ describe('TJG-Client-Proof v1 contract vectors', () => {
       )
       expect(signatureValid, vector.name).toBe(vector.name !== 'tampered_signature')
     }
+  })
+})
+
+describe('TJG-Client-Proof v1 optional attestation (ninth signing line)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('computes lowercase sha256 hex identical to node:crypto', () => {
+    for (const sample of ['', 'abc', '平台证明-token-123']) {
+      const expected = createHash('sha256').update(sample, 'utf8').digest('hex')
+      expect(sha256Hex(sample), sample).toBe(expected)
+    }
+  })
+
+  it('appends sha256_hex(attestation.trim()) as the ninth line only when attestation is present', () => {
+    const base = {
+      installId: 'install-1',
+      keyId: 'key-1',
+      timestamp: '1700000000000',
+      nonce: 'nonce-1234567890abcdef',
+      method: 'get',
+      path: '/_matrix/client/v3/sync?timeout=30000',
+      tokenHash: 'a'.repeat(64)
+    }
+    const eightLines = buildClientProofSigningInput(base)
+    expect(eightLines.split('\n')).toHaveLength(8)
+
+    const withAttestation = buildClientProofSigningInput({
+      ...base,
+      attestation: '  platform-attestation-token  '
+    })
+    expect(withAttestation).toBe(
+      `${eightLines}\n${createHash('sha256').update('platform-attestation-token', 'utf8').digest('hex')}`
+    )
+    expect(withAttestation.split('\n')).toHaveLength(9)
+
+    expect(buildClientProofSigningInput({ ...base, attestation: '   ' })).toBe(eightLines)
+    expect(buildClientProofSigningInput({ ...base, attestation: null })).toBe(eightLines)
+  })
+
+  it('emits X-Tjg-Attestation header only when the signed response carries a non-empty attestation', () => {
+    const proofHeaders = {
+      proofVersion: '1',
+      installId: 'install-1',
+      keyId: 'key-1',
+      timestamp: '1700000000000',
+      nonce: 'nonce-1234567890abcdef',
+      tokenHash: 'a'.repeat(64),
+      proof: 'v1.payload.signature',
+      publicKey: null
+    }
+    const entries = buildClientProofHeaderEntries({ ...proofHeaders, attestation: ' attestation-token ' })
+    expect(entries.at(-1)).toEqual([CLIENT_PROOF_ATTESTATION_HEADER, 'attestation-token'])
+    expect(entries.map(([name]) => name)).not.toContain('X-Tjg-Public-Key')
+
+    expect(buildClientProofHeaderEntries({ ...proofHeaders, attestation: '   ' }).map(([name]) => name)).not.toContain(
+      CLIENT_PROOF_ATTESTATION_HEADER
+    )
+    expect(buildClientProofHeaderEntries(proofHeaders).map(([name]) => name)).not.toContain(
+      CLIENT_PROOF_ATTESTATION_HEADER
+    )
+  })
+
+  it('forwards attestation headers from the signed response and drops stale ones', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValueOnce({ ...SIGNED_HEADERS, attestation: ' attestation-token ' })
+    const withAttestation = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer access-token' }
+    })
+    const headers = withAttestation?.headers as Record<string, string>
+    expect(headers[CLIENT_PROOF_ATTESTATION_HEADER]).toBe('attestation-token')
+
+    invokeMock.mockResolvedValueOnce({ ...SIGNED_HEADERS })
+    const withoutAttestation = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer access-token', [CLIENT_PROOF_ATTESTATION_HEADER]: 'stale-token' }
+    })
+    const nextHeaders = withoutAttestation?.headers as Record<string, string>
+    expect(nextHeaders[CLIENT_PROOF_ATTESTATION_HEADER]).toBeUndefined()
   })
 })
 

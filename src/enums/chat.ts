@@ -140,7 +140,9 @@ export enum MittEnum {
   /** 请求打开消息撤回确认弹窗（右键菜单 / 移动端长按菜单统一入口） */
   OPEN_RECALL_CONFIRM = 'openRecallConfirm',
   /** access token 已被服务端吊销（401 M_UNKNOWN_TOKEN），需要清理会话并回到登录页 */
-  SESSION_AUTH_INVALID = 'sessionAuthInvalid'
+  SESSION_AUTH_INVALID = 'sessionAuthInvalid',
+  /** 客户端接入被拒绝（M_CLIENT_FORBIDDEN / M_CLIENT_ATTESTATION_REQUIRED），需要提示升级或环境不受支持 */
+  CLIENT_PROOF_REJECTED = 'clientProofRejected'
 }
 
 /**

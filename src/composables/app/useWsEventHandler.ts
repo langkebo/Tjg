@@ -2,6 +2,7 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { listen } from '@tauri-apps/api/event'
 
 import { computed } from 'vue'
+import { registerClientProofRejectedHandler } from '@/composables/app/clientProofRejectedHandler'
 import { useExtensionEventBridge } from '@/composables/app/useExtensionEventBridge'
 import { createCallHandler } from '@/composables/app/wsCallHandler'
 import { createMemberHandler } from '@/composables/app/wsMemberHandler'
@@ -203,6 +204,7 @@ export function useWsEventHandler() {
     })
 
     registerSessionAuthInvalidHandler(() => settingStore.toggleLogin(false, false))
+    registerClientProofRejectedHandler()
 
     useMitt.on(WsResponseMessageType.INVALID_USER, (param: { uid: string }) => {
       logger.debug('无效用户')
