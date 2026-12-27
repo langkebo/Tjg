@@ -50,10 +50,14 @@ function resolveLocaleMessage(locale: 'zh-CN' | 'en', i18nKey: string): unknown 
   )
 }
 
-/** 模拟真实生产构建（Vite 生产构建下 MODE=production、PROD=true） */
-function enterProductionBuild(): void {
+/**
+ * 模拟真实生产构建：PROD=true，并清除测试运行器专有信号 VITEST。
+ * MODE 可覆盖，用于验证 `vite build --mode test` 不会关闭 fail-closed。
+ */
+function enterProductionBuild(mode = 'production'): void {
   vi.stubEnv('PROD', true)
-  vi.stubEnv('MODE', 'production')
+  vi.stubEnv('MODE', mode)
+  vi.stubEnv('VITEST', '')
 }
 
 beforeEach(() => {
@@ -118,10 +122,31 @@ describe('TokenStorageBackend：生产构建拒绝 localStorage 回退', () => {
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
-  it('生产构建 + 非 Tauri 运行期：登出清理（null）不抛错且不写 localStorage', () => {
+  it('生产构建 + 非 Tauri 运行期：登出清理（null）不抛错且移除历史遗留 token', () => {
+    window.localStorage.setItem(TOKEN_KEY, 'legacy-tok')
     enterProductionBuild()
     expect(() => persistWebAccessToken(null)).not.toThrow()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('生产构建 + Tauri 运行期：登出清理（null）移除历史遗留 token', () => {
+    harness.hasTauriRuntime.mockReturnValue(true)
+    window.localStorage.setItem(TOKEN_KEY, 'legacy-tok')
+    enterProductionBuild()
+    expect(() => persistWebAccessToken(null)).not.toThrow()
+    expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('生产构建清理历史 token 时 removeItem 抛错不阻塞登出', () => {
+    enterProductionBuild()
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {
+        throw new DOMException('denied', 'SecurityError')
+      }
+    })
+    expect(() => persistWebAccessToken(null)).not.toThrow()
   })
 
   it('生产构建 + Tauri 运行期：忽略 web-fallback 开关，凭证只走 Rust IPC', async () => {
@@ -143,15 +168,15 @@ describe('TokenStorageBackend：生产构建拒绝 localStorage 回退', () => {
     expect(window.localStorage.getItem(TOKEN_KEY)).toBe('legacy-tok')
   })
 
-  it('仅 PROD 为真但测试模式标记仍在：按测试环境处理，保留 dev/test 回退', () => {
-    // vitest 默认 MODE=test；「PROD 且非测试」才判定为生产
-    vi.stubEnv('PROD', true)
-    expect(isWebSessionStoreEnabled()).toBe(true)
-    persistWebAccessToken('tok-test')
-    expect(window.localStorage.getItem(TOKEN_KEY)).toBe('tok-test')
+  it('vite build --mode test（PROD=true 且 MODE=test）仍按生产构建 fail-closed', () => {
+    enterProductionBuild('test')
+    expect(isWebSessionStoreEnabled()).toBe(false)
+    expect(readWebAccessToken()).toBeNull()
+    expect(() => persistWebAccessToken('tok-mode-test')).toThrow(TokenStorageUnavailableError)
+    expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
-  it('dev/test 环境（非生产）：保留 localStorage 回退', async () => {
+  it('dev/test 环境（测试运行器信号在场）：保留 localStorage 回退', async () => {
     expect(isWebSessionStoreEnabled()).toBe(true)
     persistWebAccessToken('tok-dev')
     expect(readWebAccessToken()).toBe('tok-dev')

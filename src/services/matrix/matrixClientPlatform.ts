@@ -8,7 +8,7 @@ const logger = createLogger('MatrixClient')
  * 本地凭证存储边界（TokenStorageBackend）。
  *
  * 安全边界：
- * - 生产构建（`import.meta.env.PROD` 且非测试）只允许经 Rust IPC 加密链路存取 token；
+ * - 生产构建（`import.meta.env.PROD` 且不在测试运行器）只允许经 Rust IPC 加密链路存取 token；
  *   浏览器 localStorage 回退仅保留在 dev/test / 显式 web-fallback 开关下，且写入路径
  *   fail-closed：生产命中浏览器回退时抛出带 i18n key 的 `TokenStorageUnavailableError`，
  *   绝不静默落盘（该键定义收敛在 `@/utils/storageKeys`）。
@@ -20,11 +20,14 @@ const logger = createLogger('MatrixClient')
 /**
  * 是否处于生产构建（TokenStorageBackend 的 fail-closed 判定）。
  *
- * vitest 默认 `MODE=test`；只有 `PROD` 为真且不在测试模式才判定为生产。刻意不读
- * `import.meta.env.TEST`：vitest 中 stub `PROD` / `MODE` 后 `TEST` 仍为真，会导致生产分支测不到。
+ * 不能依赖 `import.meta.env.MODE !== 'test'`：`MODE` 由 `vite build --mode <name>` 决定，
+ * `vite build --mode test` 会出现 `PROD=true` + `MODE=test`，从而把 fail-closed 关掉。
+ * 这里改用测试运行器专有信号 `process.env.VITEST`：只有生产构建且不在测试运行器中才判定
+ * 为生产；浏览器/WebView 中 `process` 不存在，生产构建恒按生产处理，构建 mode 无法关闭边界。
  */
 function isProductionBuild(): boolean {
-  return Boolean(import.meta.env.PROD) && import.meta.env.MODE !== 'test'
+  if (!import.meta.env.PROD) return false
+  return !(typeof process !== 'undefined' && Boolean(process.env.VITEST))
 }
 
 /** 生产构建拒绝浏览器回退存储凭证时携带的 i18n key（zh-CN / en 的 error.json 均有定义）。 */
@@ -88,14 +91,24 @@ export function readWebAccessToken(): string | null {
  *
  * 生产构建命中非 Tauri 的浏览器回退路径时 fail-closed：写入 token 抛出
  * {@link TokenStorageUnavailableError}（带 i18n key），不静默落盘；登出清理（null）
- * 不抛错，避免阻塞登出流程。
+ * 不抛错，并顺手移除历史遗留的 localStorage token（清理不算写入），避免残留凭证。
  *
  * @param token 传 null 表示登出时清除
  */
 export function persistWebAccessToken(token: string | null): void {
   if (isProductionBuild()) {
-    if (token && !hasTauriRuntime()) {
-      throw new TokenStorageUnavailableError()
+    if (token) {
+      if (!hasTauriRuntime()) {
+        throw new TokenStorageUnavailableError()
+      }
+      return
+    }
+    if (typeof globalThis.localStorage === 'undefined') return
+    try {
+      globalThis.localStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+    } catch (error) {
+      // 清理历史遗留凭证失败不阻塞登出，但留痕便于排查
+      logger.warn('Failed to clear legacy web access token:', error)
     }
     return
   }
