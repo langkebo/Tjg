@@ -2,16 +2,27 @@
  * deviceId 本地持久化（localStorage），用于密码登录复用上次登录的设备，
  * 避免每次登录在服务器端累积新设备（设备列表过多）。
  *
- * key 规则：`tjg.persistedDeviceId:<identifier>`，identifier 为登录输入原样
- * （密码登录用 username，会话恢复用完整 userId）。
+ * key 规则：`${PERSISTED_DEVICE_ID_STORAGE_PREFIX}<identifier>`（前缀收敛在
+ * `@/utils/storageKeys`，字面值保持 `tjg.persistedDeviceId:` 兼容既有本地数据），
+ * identifier 为登录输入原样（密码登录用 username，会话恢复用完整 userId）。
+ *
+ * 安全边界：
+ * - 只存服务器分配的公开 deviceId（非敏感标识）；不存 access/refresh token、口令、
+ *   设备私钥或任何密钥材料；
+ * - JS 层永不接触设备私钥（Olm/Megolm/交叉签名密钥由 Rust crypto store 保管）与房间
+ *   密钥导出边界（`exportRoomKeys` 等只在 crypto 层流转），本模块不读写这些产物。
  *
  * 为什么用 localStorage 而非后端：密码登录前尚无 access token，无法走
  * whoami 预解析（whoami 仅对 token 登录有效），只能依赖本地持久化的 deviceId。
  */
 import { bytesToHex } from '@/utils/StringUtils'
+import { PERSISTED_DEVICE_ID_STORAGE_PREFIX } from '@/utils/storageKeys'
 import { toLocalpart } from '@/utils/userIdentity'
 
-const KEY_PREFIX = 'tjg.persistedDeviceId:'
+/** 构造登录标识对应的 deviceId 存储键（键命名收敛到单一入口） */
+function deviceIdStorageKey(identifier: string): string {
+  return `${PERSISTED_DEVICE_ID_STORAGE_PREFIX}${identifier}`
+}
 
 /**
  * 读取本地持久化的 deviceId；无存储/未设置时返回 null。
@@ -22,7 +33,7 @@ export function getPersistedDeviceId(identifier: string): string | null {
   if (!identifier) return null
   if (typeof globalThis.localStorage === 'undefined') return null
   try {
-    return globalThis.localStorage.getItem(`${KEY_PREFIX}${identifier}`)
+    return globalThis.localStorage.getItem(deviceIdStorageKey(identifier))
   } catch {
     return null
   }
@@ -53,12 +64,12 @@ export function persistDeviceId(identifier: string, deviceId: string): void {
   if (!identifier || !deviceId) return
   if (typeof globalThis.localStorage === 'undefined') return
   try {
-    globalThis.localStorage.setItem(`${KEY_PREFIX}${identifier}`, deviceId)
+    globalThis.localStorage.setItem(deviceIdStorageKey(identifier), deviceId)
     // 同时写入 localpart key：密码登录输入 username，会话恢复拿到完整 MXID，
     // 两侧都写才能保证下一次无论用哪种标识登录都能命中同一设备。
     const localpart = toLocalpart(identifier)
     if (localpart && localpart !== identifier) {
-      globalThis.localStorage.setItem(`${KEY_PREFIX}${localpart}`, deviceId)
+      globalThis.localStorage.setItem(deviceIdStorageKey(localpart), deviceId)
     }
   } catch {
     // localStorage 不可用（隐私模式/配额满）时静默降级，不阻塞登录
@@ -78,10 +89,10 @@ export function clearPersistedDeviceId(identifier: string): void {
   if (!identifier) return
   if (typeof globalThis.localStorage === 'undefined') return
   try {
-    globalThis.localStorage.removeItem(`${KEY_PREFIX}${identifier}`)
+    globalThis.localStorage.removeItem(deviceIdStorageKey(identifier))
     const localpart = toLocalpart(identifier)
     if (localpart && localpart !== identifier) {
-      globalThis.localStorage.removeItem(`${KEY_PREFIX}${localpart}`)
+      globalThis.localStorage.removeItem(deviceIdStorageKey(localpart))
     }
   } catch {
     // localStorage 不可用时静默降级，不阻塞清理流程

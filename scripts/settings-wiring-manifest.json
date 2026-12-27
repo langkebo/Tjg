@@ -345,10 +345,10 @@
       "note": "按 roomId 的输入框草稿（动态键族）；global store 读写并清理过期草稿"
     },
     "tjg.persistedDeviceId:*": {
-      "owner": "src/services/matrix/deviceIdPersistence.ts:KEY_PREFIX",
+      "owner": "src/utils/storageKeys.ts:PERSISTED_DEVICE_ID_STORAGE_PREFIX",
       "consumers": ["src/services/matrix/deviceIdPersistence.ts", "src/services/matrix/MatrixClientAuth.ts"],
       "kind": "credential",
-      "note": "按登录标识持久化的 deviceId（动态键族），避免重复建设备"
+      "note": "按登录标识持久化的 deviceId（动态键族，仅公开 deviceId、无密钥材料），避免重复建设备"
     },
     "tjg:e2e:enabled": {
       "owner": "src/utils/AppHarness.ts:E2E_STORAGE_KEY",
@@ -511,10 +511,10 @@
       "note": "浏览器/e2e 宿主在拿不到 Rust 侧 token 时显式置 1，允许回退读 localStorage 中的 web access token；matrixClientPlatform.shouldUseWebTokenFallback 读取"
     },
     "tjg.matrix.accessToken": {
-      "owner": "src/services/matrix/matrixClientPlatform.ts:WEB_TOKEN_STORAGE_KEY",
+      "owner": "src/utils/storageKeys.ts:WEB_ACCESS_TOKEN_STORAGE_KEY",
       "consumers": ["src/services/matrix/matrixClientPlatform.ts", "src/services/matrix/auth/SessionRestoreService.ts"],
       "kind": "credential",
-      "note": "浏览器运行期（非 Tauri）的 at-rest access token：persistWebAccessToken 写入（登录/刷新/登出同步更新），SessionRestoreService.getStoredTokens 冷启动读取；Tauri 运行期 no-op，凭证只由 Rust 侧 update_token 保管（AR-07b B1）"
+      "note": "浏览器运行期（非 Tauri）的 at-rest access token：persistWebAccessToken 写入（登录/刷新/登出同步更新），SessionRestoreService.getStoredTokens 冷启动读取；仅 dev/test，生产构建 fail-closed 拒绝写入并经 Rust IPC update_token 保管（AR-07b B1）"
     },
     "glassEffect": {
       "owner": "src/stores/domains/settings/glassEffect.ts:defineStore(StoresEnum.GLASS_EFFECT)+persist",

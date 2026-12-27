@@ -38,6 +38,19 @@ export const MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY = 'tjg-session-identity-
  * token 的场景（浏览器 e2e shim / 无真实命令的宿主 WebView）需显式置 1。
  */
 export const WEB_SESSION_FALLBACK_STORAGE_KEY = 'tjg:session:web-fallback'
+/**
+ * 浏览器 at-rest access token 落盘键（`matrixClientPlatform` 消费）。
+ *
+ * 仅限 dev/test 与显式 web-fallback 场景；生产构建禁止读写该键，
+ * 凭证只能经 Rust IPC 加密链路存取。
+ */
+export const WEB_ACCESS_TOKEN_STORAGE_KEY = 'tjg.matrix.accessToken'
+/**
+ * 按登录标识持久化 deviceId 的键前缀，实际键为 `${前缀}<identifier>`（`deviceIdPersistence` 消费）。
+ *
+ * 只存服务器分配的公开 deviceId，不含任何密钥材料；值保持兼容既有本地数据。
+ */
+export const PERSISTED_DEVICE_ID_STORAGE_PREFIX = 'tjg.persistedDeviceId:'
 
 /** 离线消息队列的持久化键（`OfflineQueueService` 与 e2e 断网用例共用）。 */
 export const OFFLINE_QUEUE_STORAGE_KEY = 'tjg-offline-queue'
@@ -97,6 +110,8 @@ export const ALL_STORAGE_KEYS: readonly string[] = [
   MATRIX_SESSION_HOMESERVER_STORAGE_KEY,
   MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY,
   WEB_SESSION_FALLBACK_STORAGE_KEY,
+  WEB_ACCESS_TOKEN_STORAGE_KEY,
+  PERSISTED_DEVICE_ID_STORAGE_PREFIX,
   OFFLINE_QUEUE_STORAGE_KEY,
   BURNED_MESSAGES_STORAGE_KEY,
   LOCAL_DELETED_MESSAGES_STORAGE_KEY,

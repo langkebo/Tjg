@@ -75,5 +75,8 @@
     "external_url_invalid": "Invalid link address",
     "external_url_scheme_not_allowed": "Opening links with this scheme is not allowed: {detail}",
     "external_url_open_failed": "Failed to open the link: {detail}"
+  },
+  "storage": {
+    "token_storage_unavailable": "Storing credentials in browser storage is not allowed in production builds. Use the desktop or mobile app."
   }
 }

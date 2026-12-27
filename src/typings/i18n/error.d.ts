@@ -80,6 +80,9 @@ export type Messages = {
     "external_url_invalid": "链接地址无效",
     "external_url_scheme_not_allowed": "不允许打开该协议的链接: {detail}",
     "external_url_open_failed": "打开链接失败: {detail}"
+  },
+  "storage": {
+    "token_storage_unavailable": "生产构建禁止将登录凭证写入浏览器存储，请使用桌面端或移动端应用"
   }
 }
 
@@ -166,3 +169,4 @@ export type KeyPaths =
   | "error.cmd.external_url_invalid"
   | "error.cmd.external_url_scheme_not_allowed"
   | "error.cmd.external_url_open_failed"
+  | "error.storage.token_storage_unavailable"

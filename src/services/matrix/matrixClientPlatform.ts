@@ -1,20 +1,45 @@
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
-import { WEB_SESSION_FALLBACK_STORAGE_KEY } from '@/utils/storageKeys'
+import { WEB_ACCESS_TOKEN_STORAGE_KEY, WEB_SESSION_FALLBACK_STORAGE_KEY } from '@/utils/storageKeys'
 
 const logger = createLogger('MatrixClient')
 
 /**
- * 浏览器（非 Tauri）运行期的 access token 落盘 key。
+ * 本地凭证存储边界（TokenStorageBackend）。
  *
- * 为什么需要：Rust 侧 `update_token` 只在 Tauri 运行期可用；浏览器 dev / E2E 冷启动
- * 恢复会话时必须有个 at-rest 凭证来源。此前该职责被**pinia 的 persist.pick** 顺手承担，
- * 导致 token 混在应用状态里、且刷新后不更新（副本陈旧）。
- *
- * 现在把它收敛成**唯一的浏览器 at-rest 凭证**，并由 `persistRefreshedToken` /
- * 登录路径主动写入（刷新即更新），不再依赖 pinia 快照。
+ * 安全边界：
+ * - 生产构建（`import.meta.env.PROD` 且非测试）只允许经 Rust IPC 加密链路存取 token；
+ *   浏览器 localStorage 回退仅保留在 dev/test / 显式 web-fallback 开关下，且写入路径
+ *   fail-closed：生产命中浏览器回退时抛出带 i18n key 的 `TokenStorageUnavailableError`，
+ *   绝不静默落盘（该键定义收敛在 `@/utils/storageKeys`）。
+ * - JS 层永不接触设备私钥（Olm/Megolm/交叉签名密钥由 Rust crypto store 保管）与房间密钥
+ *   导出边界（`exportRoomKeys` 等密钥材料只在 crypto 层流转）；本模块只负责 access/refresh
+ *   token 的存储介质选择，不读写任何私钥或密钥导出产物。
  */
-const WEB_TOKEN_STORAGE_KEY = 'tjg.matrix.accessToken'
+
+/**
+ * 是否处于生产构建（TokenStorageBackend 的 fail-closed 判定）。
+ *
+ * vitest 默认 `MODE=test`；只有 `PROD` 为真且不在测试模式才判定为生产。刻意不读
+ * `import.meta.env.TEST`：vitest 中 stub `PROD` / `MODE` 后 `TEST` 仍为真，会导致生产分支测不到。
+ */
+function isProductionBuild(): boolean {
+  return Boolean(import.meta.env.PROD) && import.meta.env.MODE !== 'test'
+}
+
+/** 生产构建拒绝浏览器回退存储凭证时携带的 i18n key（zh-CN / en 的 error.json 均有定义）。 */
+export const TOKEN_STORAGE_UNAVAILABLE_I18N_KEY = 'error.storage.token_storage_unavailable'
+
+/** 生产构建命中浏览器 localStorage 凭证回退路径时的显式错误（fail-closed，不静默写入）。 */
+export class TokenStorageUnavailableError extends Error {
+  readonly code = 'TOKEN_STORAGE_UNAVAILABLE'
+  readonly i18nKey = TOKEN_STORAGE_UNAVAILABLE_I18N_KEY
+
+  constructor(message = 'Browser credential storage is disabled in production builds; use the Rust IPC secure store') {
+    super(message)
+    this.name = 'TokenStorageUnavailableError'
+  }
+}
 
 /**
  * 「强制启用浏览器 at-rest 凭证」开关。
@@ -29,8 +54,15 @@ const WEB_TOKEN_STORAGE_KEY = 'tjg.matrix.accessToken'
  */
 export const WEB_SESSION_FALLBACK_KEY = WEB_SESSION_FALLBACK_STORAGE_KEY
 
-/** 当前是否启用「浏览器 at-rest 凭证」读写 */
+/**
+ * 当前是否启用「浏览器 at-rest 凭证」读写（仅 dev/test / web-fallback 场景）。
+ *
+ * 生产构建一律返回 false：Tauri 运行期只走 Rust IPC；非 Tauri 的浏览器回退路径
+ * 由写入函数 fail-closed 抛错，读取侧直接返回 null，绝不把 localStorage 里的残留
+ * token 当作有效凭证。
+ */
 export function isWebSessionStoreEnabled(): boolean {
+  if (isProductionBuild()) return false
   if (!hasTauriRuntime()) return true
   if (typeof globalThis.localStorage === 'undefined') return false
   try {
@@ -40,30 +72,41 @@ export function isWebSessionStoreEnabled(): boolean {
   }
 }
 
-/** 读取浏览器 at-rest token（Tauri 原生运行期恒为 null，凭证由 Rust 侧保管） */
+/** 读取浏览器 at-rest token（生产构建 / Tauri 原生运行期恒为 null，凭证由 Rust 侧保管） */
 export function readWebAccessToken(): string | null {
   if (!isWebSessionStoreEnabled()) return null
   if (typeof globalThis.localStorage === 'undefined') return null
   try {
-    return globalThis.localStorage.getItem(WEB_TOKEN_STORAGE_KEY)
+    return globalThis.localStorage.getItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
   } catch {
     return null
   }
 }
 
 /**
- * 写入（或清除）浏览器 at-rest token。Tauri 运行期是 no-op —— 凭证只由 Rust 保管。
+ * 写入（或清除）浏览器 at-rest token。生产构建 / Tauri 运行期是 no-op —— 凭证只由 Rust 保管。
+ *
+ * 生产构建命中非 Tauri 的浏览器回退路径时 fail-closed：写入 token 抛出
+ * {@link TokenStorageUnavailableError}（带 i18n key），不静默落盘；登出清理（null）
+ * 不抛错，避免阻塞登出流程。
  *
  * @param token 传 null 表示登出时清除
  */
 export function persistWebAccessToken(token: string | null): void {
+  if (isProductionBuild()) {
+    if (token && !hasTauriRuntime()) {
+      throw new TokenStorageUnavailableError()
+    }
+    return
+  }
+  // 以下为 dev/test 专用回退路径
   if (!isWebSessionStoreEnabled()) return
   if (typeof globalThis.localStorage === 'undefined') return
   try {
     if (token) {
-      globalThis.localStorage.setItem(WEB_TOKEN_STORAGE_KEY, token)
+      globalThis.localStorage.setItem(WEB_ACCESS_TOKEN_STORAGE_KEY, token)
     } else {
-      globalThis.localStorage.removeItem(WEB_TOKEN_STORAGE_KEY)
+      globalThis.localStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
     }
   } catch (error) {
     // 隐私模式/配额满时静默降级，不阻塞登录；但必须留痕，避免又一处「静默失效」
@@ -71,9 +114,12 @@ export function persistWebAccessToken(token: string | null): void {
   }
 }
 
-/** 持久化刷新后的 token：浏览器写 localStorage，Tauri 调 Rust 存储 */
+/** 持久化刷新后的 token：dev/test 浏览器写 localStorage，其余走 Rust IPC 存储 */
 export async function persistRefreshedToken(uid: string, token: string, refreshToken: string): Promise<void> {
-  // 浏览器无 Rust 侧存储：写到 localStorage，保证刷新后的 token 也是最新值
+  if (isProductionBuild() && !hasTauriRuntime()) {
+    throw new TokenStorageUnavailableError()
+  }
+  // dev/test 浏览器无 Rust 侧存储：写到 localStorage，保证刷新后的 token 也是最新值
   if (isWebSessionStoreEnabled()) {
     persistWebAccessToken(token)
     return
