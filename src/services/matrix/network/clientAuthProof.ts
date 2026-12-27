@@ -29,12 +29,22 @@ const logger = createLogger('ClientProof')
 
 export type ClientProofMode = 'off' | 'audit' | 'enforce'
 type ClientProofRouteKind = 'anonymous' | 'refresh' | 'access'
+export type ClientProofFailureReason =
+  | 'client_proof_failed'
+  | 'runtime_unavailable'
+  | 'refresh_token_missing'
+  | 'sign_failed'
+  | 'identity_unavailable'
 
 /** 客户端 Proof 处理失败（enforce 模式抛出，供上层展示错误）。 */
 export class ClientProofError extends Error {
-  readonly reason: string
+  readonly reason: ClientProofFailureReason
 
-  constructor(message: string, reason = 'client_proof_failed', options?: { cause?: unknown }) {
+  constructor(
+    message: string,
+    reason: ClientProofFailureReason = 'client_proof_failed',
+    options?: { cause?: unknown }
+  ) {
     super(message, options)
     this.name = 'ClientProofError'
     this.reason = reason
@@ -58,6 +68,114 @@ export interface ClientDeviceIdentityView {
   publicKey: string
   algorithm: string
   proofVersion: string
+}
+
+export interface ClientProofSigningInputParts {
+  installId: string
+  keyId: string
+  timestamp: string | number
+  nonce: string
+  method: string
+  path: string
+  tokenHash: string
+}
+
+export interface ClientProofAuditCounters {
+  injected: number
+  failed: number
+  replayRetried: number
+  blocked: number
+}
+
+export const CLIENT_PROOF_VERSION = '1'
+const CLIENT_PROOF_SIGNING_PREFIX = 'v1'
+
+/** 契约头名称与固定注入顺序（与共享 fixture 的 headers 顺序一致）。 */
+export const CLIENT_PROOF_HEADER_NAMES = [
+  'X-Tjg-Proof-Version',
+  'X-Tjg-Install-Id',
+  'X-Tjg-Key-Id',
+  'X-Tjg-Timestamp',
+  'X-Tjg-Nonce',
+  'X-Tjg-Token-Hash',
+  'X-Tjg-Proof',
+  'X-Tjg-Public-Key'
+] as const
+
+/**
+ * 拼接 TJG-Client-Proof v1 的签名载荷（8 行，`\n` 分隔）。
+ *
+ * 私钥签名只发生在 Rust 侧，此纯函数用于契约测试断言前端理解与
+ * `device_identity.rs` / 共享 fixture 完全一致。
+ */
+export function buildClientProofSigningInput(parts: ClientProofSigningInputParts): string {
+  return [
+    CLIENT_PROOF_SIGNING_PREFIX,
+    parts.installId,
+    parts.keyId,
+    String(parts.timestamp),
+    parts.nonce,
+    parts.method.toUpperCase(),
+    parts.path,
+    parts.tokenHash
+  ].join('\n')
+}
+
+/** 生成有序的契约 Proof 头条目（`X-Tjg-Public-Key` 仅在首次绑定匿名请求时出现）。 */
+export function buildClientProofHeaderEntries(proofHeaders: ClientProofHeadersResponse): Array<[string, string]> {
+  const entries: Array<[string, string]> = [
+    ['X-Tjg-Proof-Version', proofHeaders.proofVersion],
+    ['X-Tjg-Install-Id', proofHeaders.installId],
+    ['X-Tjg-Key-Id', proofHeaders.keyId],
+    ['X-Tjg-Timestamp', proofHeaders.timestamp],
+    ['X-Tjg-Nonce', proofHeaders.nonce],
+    ['X-Tjg-Token-Hash', proofHeaders.tokenHash],
+    ['X-Tjg-Proof', proofHeaders.proof]
+  ]
+  if (proofHeaders.publicKey) {
+    entries.push(['X-Tjg-Public-Key', proofHeaders.publicKey])
+  }
+  return entries
+}
+
+const auditCounters: ClientProofAuditCounters = {
+  injected: 0,
+  failed: 0,
+  replayRetried: 0,
+  blocked: 0
+}
+
+/** 读取客户端 Proof 审计计数快照（只读副本，供诊断面板展示）。 */
+export function getClientProofAuditCounters(): ClientProofAuditCounters {
+  return { ...auditCounters }
+}
+
+/** 测试/诊断重置：清空客户端 Proof 审计计数。 */
+export function resetClientProofAuditCounters(): void {
+  auditCounters.injected = 0
+  auditCounters.failed = 0
+  auditCounters.replayRetried = 0
+  auditCounters.blocked = 0
+}
+
+/** 记录一次已注入契约 Proof 头的请求（诊断只读计数）。 */
+export function recordClientProofInjected(): void {
+  auditCounters.injected += 1
+}
+
+/** 记录一次 Proof 签名/身份获取失败（不记录 proof/signature 原文）。 */
+export function recordClientProofFailed(): void {
+  auditCounters.failed += 1
+}
+
+/** 记录一次 M_CLIENT_PROOF_REPLAY / REQUIRED 触发的重签重试。 */
+export function recordClientProofReplayRetried(): void {
+  auditCounters.replayRetried += 1
+}
+
+/** 记录一次 enforce/启动门禁阻断（缺运行时、签名失败、重试耗尽等）。 */
+export function recordClientProofBlocked(): void {
+  auditCounters.blocked += 1
 }
 
 /** 与后端中间件 `proof_route_kind` 保持一致的匿名路由集合。 */
@@ -264,16 +382,10 @@ function resolvePlatformLabel(): string {
 
 function mergeClientProofHeaders(init: RequestInit | undefined, proofHeaders: ClientProofHeadersResponse): RequestInit {
   const headers = headersToRecord(init?.headers)
-  headers['X-Tjg-Proof-Version'] = proofHeaders.proofVersion
-  headers['X-Tjg-Install-Id'] = proofHeaders.installId
-  headers['X-Tjg-Key-Id'] = proofHeaders.keyId
-  headers['X-Tjg-Timestamp'] = proofHeaders.timestamp
-  headers['X-Tjg-Nonce'] = proofHeaders.nonce
-  headers['X-Tjg-Token-Hash'] = proofHeaders.tokenHash
-  headers['X-Tjg-Proof'] = proofHeaders.proof
-  if (proofHeaders.publicKey) {
-    headers['X-Tjg-Public-Key'] = proofHeaders.publicKey
-  } else {
+  for (const [name, value] of buildClientProofHeaderEntries(proofHeaders)) {
+    headers[name] = value
+  }
+  if (!proofHeaders.publicKey) {
     delete headers['X-Tjg-Public-Key']
   }
   headers['X-Tjg-Platform'] = headers['X-Tjg-Platform'] ?? resolvePlatformLabel()
@@ -290,8 +402,7 @@ async function invokeSignClientProof(args: {
   try {
     return await invoke<ClientProofHeadersResponse>('sign_client_proof', args)
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    throw new ClientProofError(`client proof signing failed: ${detail}`, 'sign_failed', { cause: error })
+    throw new ClientProofError('client proof signing failed', 'sign_failed', { cause: error })
   }
 }
 
@@ -313,6 +424,7 @@ export async function applyClientProofHeaders(
   if (!resolvedPath || !isProofApplicablePath(resolvedPath.pathname)) return init
   if (!hasTauriRuntime()) {
     if (mode === 'enforce') {
+      recordClientProofBlocked()
       throw new ClientProofError('client proof requires the Tauri runtime', 'runtime_unavailable')
     }
     return init
@@ -326,6 +438,7 @@ export async function applyClientProofHeaders(
     token = await extractRefreshToken(input, init)
     if (!token) {
       if (mode === 'enforce') {
+        recordClientProofBlocked()
         throw new ClientProofError('refresh request is missing refresh_token', 'refresh_token_missing')
       }
       return init
@@ -339,17 +452,21 @@ export async function applyClientProofHeaders(
       token,
       includePublicKey
     })
-    return mergeClientProofHeaders(init, proofHeaders)
+    const merged = mergeClientProofHeaders(init, proofHeaders)
+    recordClientProofInjected()
+    return merged
   } catch (error) {
+    recordClientProofFailed()
     if (mode === 'enforce') {
+      recordClientProofBlocked()
       throw error instanceof ClientProofError
         ? error
         : new ClientProofError('client proof signing failed', 'sign_failed', { cause: error })
     }
     if (!warnedSigningFailure) {
       warnedSigningFailure = true
-      const detail = error instanceof Error ? error.message : String(error)
-      logger.warn(`客户端 Proof 生成失败（audit 模式继续发送）: ${detail}`)
+      const reason = error instanceof ClientProofError ? error.reason : 'sign_failed'
+      logger.warn(`客户端 Proof 生成失败（audit 模式继续发送）: reason=${reason}`)
     }
     return init
   }
@@ -360,10 +477,7 @@ export async function getClientDeviceIdentity(): Promise<ClientDeviceIdentityVie
   try {
     return await invoke<ClientDeviceIdentityView>('get_client_device_identity')
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    throw new ClientProofError(`client device identity unavailable: ${detail}`, 'identity_unavailable', {
-      cause: error
-    })
+    throw new ClientProofError('client device identity unavailable', 'identity_unavailable', { cause: error })
   }
 }
 

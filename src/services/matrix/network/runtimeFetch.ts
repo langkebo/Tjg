@@ -1,9 +1,12 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
+import { toAppError } from '@/common/errors'
 import { createRateLimitedFetch } from '@/services/matrix/MatrixRateLimitInterceptor'
 import {
   applyClientProofHeaders,
   getClientProofMode,
-  isClientProofBrowserFallbackForbidden
+  isClientProofBrowserFallbackForbidden,
+  recordClientProofBlocked,
+  recordClientProofReplayRetried
 } from '@/services/matrix/network/clientAuthProof'
 import {
   __resetSessionInvalidNotifierForTests,
@@ -690,9 +693,16 @@ function handleClientProofFailure(errcode: string, url: string, accessToken: str
   }
 }
 
+function createClientProofRetryExhaustedError(errcode: string, status: number): Error {
+  const error = new Error(errcode)
+  Object.assign(error, { errcode, httpStatus: status })
+  return error
+}
+
 /**
  * 客户端 Proof 响应处理（仅 `VITE_CLIENT_PROOF_MODE != off` 时生效）：
  * - `M_CLIENT_PROOF_REQUIRED` / `M_CLIENT_PROOF_REPLAY`：重新签名（新 nonce/ts）后重试一次；
+ *   enforce 下重试仍失败则抛出映射后的 {@link AppError}，audit 保持不阻断；
  * - `enforce` 下 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：触发统一登出；
  * - `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：记录告警并交由调用方展示错误。
  */
@@ -706,10 +716,15 @@ function wrapWithClientProofHandling(fetchFn: typeof globalThis.fetch): typeof g
     if (!errcode) return response
     const accessToken = extractAccessToken(url, input, init)
     if (CLIENT_PROOF_RETRY_ERRCODES.has(errcode)) {
+      recordClientProofReplayRetried()
       logger.warn(`客户端 Proof 校验未通过（${errcode}），重新签名后重试一次: ${url}`)
       const retried = await fetchFn(input, init)
       const retryErrcode = await readMatrixErrcode(retried)
-      if (retryErrcode && mode === 'enforce') handleClientProofFailure(retryErrcode, url, accessToken)
+      if (retryErrcode && mode === 'enforce') {
+        handleClientProofFailure(retryErrcode, url, accessToken)
+        recordClientProofBlocked()
+        throw toAppError(createClientProofRetryExhaustedError(retryErrcode, retried.status))
+      }
       return retried
     }
     if (mode === 'enforce') handleClientProofFailure(errcode, url, accessToken)

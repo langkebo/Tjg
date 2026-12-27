@@ -6,9 +6,11 @@
  * 失败时仅在生产 enforce（app_only）模式拒绝启动，audit/off 保持原有行为。
  */
 import {
+  ClientProofError,
   getClientDeviceIdentity,
   isClientProofRuntimeBlocked,
-  isClientProofStartupVerificationRequired
+  isClientProofStartupVerificationRequired,
+  recordClientProofBlocked
 } from '@/services/matrix/network/clientAuthProof'
 import { createLogger } from '@/utils/Logger'
 
@@ -49,6 +51,7 @@ function renderBlockedPage(
 /** 命中运行时门禁时渲染提示页并返回 true（调用方必须停止初始化）。 */
 export function enforceClientProofStartupGate(): boolean {
   if (!isClientProofRuntimeBlocked()) return false
+  recordClientProofBlocked()
   logger.error('生产 enforce 模式下缺少 Tauri 运行时，已阻止应用初始化')
   renderBlockedPage('blocked', BLOCKED_TITLE, BLOCKED_DESCRIPTION, BLOCKED_DESCRIPTION_EN)
   return true
@@ -65,7 +68,9 @@ export async function enforceClientProofIdentityGate(): Promise<boolean> {
     await getClientDeviceIdentity()
     return false
   } catch (err) {
-    logger.error(`生产 enforce 模式下设备身份密钥初始化失败，已阻止应用初始化: ${err}`)
+    recordClientProofBlocked()
+    const reason = err instanceof ClientProofError ? err.reason : 'identity_unavailable'
+    logger.error(`生产 enforce 模式下设备身份密钥初始化失败，已阻止应用初始化: reason=${reason}`)
     renderBlockedPage(
       'identity-failed',
       IDENTITY_FAILED_TITLE,

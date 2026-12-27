@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  ClientProofError,
+  getClientProofAuditCounters,
+  resetClientProofAuditCounters
+} from '@/services/matrix/network/clientAuthProof'
 import { enforceClientProofIdentityGate, enforceClientProofStartupGate } from '../clientProofGate'
 
-const { getClientDeviceIdentityMock } = vi.hoisted(() => ({
-  getClientDeviceIdentityMock: vi.fn()
+const { getClientDeviceIdentityMock, errorLogMock } = vi.hoisted(() => ({
+  getClientDeviceIdentityMock: vi.fn(),
+  errorLogMock: vi.fn()
 }))
 
 vi.mock('@/services/matrix/network/clientAuthProof', async (importOriginal) => {
@@ -12,6 +18,15 @@ vi.mock('@/services/matrix/network/clientAuthProof', async (importOriginal) => {
     getClientDeviceIdentity: getClientDeviceIdentityMock
   }
 })
+
+vi.mock('@/utils/Logger', () => ({
+  createLogger: () => ({
+    error: errorLogMock,
+    warn: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn()
+  })
+}))
 
 const identityView = {
   installId: 'inst-1',
@@ -25,7 +40,9 @@ describe('clientProofGate', () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
+    vi.clearAllMocks()
     getClientDeviceIdentityMock.mockReset()
+    resetClientProofAuditCounters()
     document.body.innerHTML = '<div id="app"></div>'
   })
 
@@ -103,5 +120,29 @@ describe('clientProofGate', () => {
     expect(gate).not.toBeNull()
     expect(gate?.getAttribute('role')).toBe('alert')
     expect(gate?.textContent).toContain('客户端安全密钥不可用')
+  })
+
+  it('counts blocked startup gate hits for diagnostics', () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    vi.stubEnv('PROD', true)
+    vi.stubGlobal('window', {} as unknown as Window & { __TAURI_INTERNALS__: unknown })
+
+    expect(enforceClientProofStartupGate()).toBe(true)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 0, failed: 0, replayRetried: 0, blocked: 1 })
+  })
+
+  it('logs only the failure reason enum when identity verification blocks startup', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    vi.stubEnv('PROD', true)
+    getClientDeviceIdentityMock.mockRejectedValueOnce(
+      new ClientProofError('client device identity unavailable: RAW-KEYRING-DETAIL', 'identity_unavailable')
+    )
+
+    await expect(enforceClientProofIdentityGate()).resolves.toBe(true)
+    expect(getClientProofAuditCounters().blocked).toBe(1)
+    expect(errorLogMock).toHaveBeenCalledTimes(1)
+    const message = String(errorLogMock.mock.calls[0]?.[0] ?? '')
+    expect(message).toContain('reason=identity_unavailable')
+    expect(message).not.toContain('RAW-KEYRING-DETAIL')
   })
 })

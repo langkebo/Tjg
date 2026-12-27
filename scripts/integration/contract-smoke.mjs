@@ -9,8 +9,22 @@
  *   node scripts/integration/contract-smoke.mjs
  *   BASE_URL=http://127.0.0.1:8008 node scripts/integration/contract-smoke.mjs
  *   NODE_TLS_REJECT_UNAUTHORIZED=0 BASE_URL=https://matrix.test node ...   # 自签证书
+ *   node scripts/integration/contract-smoke.mjs --proof-mode=audit          # 后端 client_access=audit
+ *   node scripts/integration/contract-smoke.mjs --proof-mode=enforce        # 后端 client_access=app_only
  *
- * 退出码：0 = 无 HIGH 失败；1 = 存在 HIGH 失败。
+ * 安全约束：
+ *   - 默认只允许 localhost / 127.0.0.1 / *.test / *.localhost / 私有网段等本地或测试目标，
+ *     指向其它域名（默认视作生产域名）会直接退出（码 2）；
+ *   - 如确认是隔离的 staging 环境，必须显式追加 `--allow-non-local`（或设置
+ *     `TJG_SMOKE_ALLOW_NON_LOCAL=1`）。
+ *
+ * `--proof-mode` 与服务端 `client_access.mode` 对应关系：
+ *   off      （默认）服务端 matrix_open，不注入 Proof，不做 Proof 断言；
+ *   audit   服务端 audit：脚本注入合法 Proof 并断言头集合 / 版本 / 放行行为；
+ *   enforce 服务端 app_only：所有请求注入合法 Proof，并断言重放拒绝、重签重试、
+ *            缺失 Proof 返回 401 M_CLIENT_PROOF_REQUIRED。
+ *
+ * 退出码：0 = 无 HIGH 失败；1 = 存在 HIGH 失败；2 = 参数/目标安全检查失败或脚本异常。
  *
  * 归属约定（每条断言的 `owner`）：
  *   backend  —— 后端实现/契约问题
@@ -18,6 +32,243 @@
  *   sdk      —— matrix-js-sdk fork 的问题
  *   env      —— 环境/配置问题
  */
+
+import { createHash, generateKeyPairSync, randomBytes, sign as signBytes } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+
+const PROOF_MODE_VALUES = new Set(['off', 'audit', 'enforce'])
+const SMOKE_ANONYMOUS_PATHS = new Set([
+  '/_matrix/client/v3/login',
+  '/_matrix/client/v3/register',
+  '/_matrix/client/v3/register/available',
+  '/_matrix/client/v3/account/password',
+  '/_matrix/admin/v1/register',
+  '/_matrix/admin/v1/register/nonce'
+])
+
+/**
+ * 解析 CLI 参数（`--proof-mode` / `--allow-non-local` / `--help`）。
+ * @param {string[]} argv 不含 node 与脚本路径的参数列表
+ * @returns {{ proofMode: 'off' | 'audit' | 'enforce', allowNonLocal: boolean, help: boolean }}
+ */
+export function parseSmokeArgs(argv) {
+  const options = { proofMode: 'off', allowNonLocal: false, help: false }
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === '--proof-mode') {
+      const value = argv[index + 1]
+      if (value === undefined) throw new Error('--proof-mode 缺少取值（off|audit|enforce）')
+      options.proofMode = value
+      index += 1
+    } else if (arg.startsWith('--proof-mode=')) {
+      options.proofMode = arg.slice('--proof-mode='.length)
+    } else if (arg === '--allow-non-local') {
+      options.allowNonLocal = true
+    } else if (arg === '--help' || arg === '-h') {
+      options.help = true
+    }
+  }
+  if (!PROOF_MODE_VALUES.has(options.proofMode)) {
+    throw new Error(`非法 --proof-mode=${options.proofMode}，可选值: off|audit|enforce`)
+  }
+  return options
+}
+
+/**
+ * 判断目标 URL 是否为本地/测试主机。
+ * @param {string} baseUrl homeserver 基址
+ * @returns {boolean} 本地或测试目标返回 true
+ */
+export function isLocalOrTestTarget(baseUrl) {
+  let hostname = ''
+  try {
+    hostname = new URL(baseUrl).hostname.toLowerCase()
+  } catch {
+    return false
+  }
+  if (['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname)) return true
+  if (hostname.endsWith('.test') || hostname.endsWith('.localhost') || hostname.endsWith('.local')) return true
+  if (/^10\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)) {
+    return true
+  }
+  return false
+}
+
+/**
+ * 默认拒绝指向非本地/非测试目标（视作生产域名），除非显式允许。
+ * @param {string} baseUrl homeserver 基址
+ * @param {{ allowNonLocal?: boolean }} [options] 显式放行开关
+ */
+export function assertTargetAllowed(baseUrl, { allowNonLocal = false } = {}) {
+  if (isLocalOrTestTarget(baseUrl)) return
+  if (allowNonLocal) return
+  let host = baseUrl
+  try {
+    host = new URL(baseUrl).hostname
+  } catch {
+    // 非法 URL 保留原文用于报错
+  }
+  throw new Error(
+    `拒绝指向非本地/非测试目标 ${host}（默认视作生产域名，冒烟会注册临时账号并写入测试数据）；` +
+      '如确认是隔离的 staging，请显式追加 --allow-non-local 或设置 TJG_SMOKE_ALLOW_NON_LOCAL=1'
+  )
+}
+
+function printSmokeUsage() {
+  console.log(`用法: node scripts/integration/contract-smoke.mjs [--proof-mode=off|audit|enforce] [--allow-non-local]
+  BASE_URL 默认 https://matrix.test；默认拒绝非本地/非测试域名（视作生产域名）`)
+}
+
+function base64url(input) {
+  return Buffer.from(input).toString('base64url')
+}
+
+/**
+ * 计算字符串的 sha256 十六进制摘要（与 Rust `sha256_hex` 一致）。
+ * @param {string} value 输入字符串
+ * @returns {string} 64 位小写十六进制
+ */
+export function sha256Hex(value) {
+  return createHash('sha256').update(String(value), 'utf8').digest('hex')
+}
+
+/**
+ * 将 P-256 公钥 JWK 规范化为 `crv,kty,x,y` 顺序的紧凑 JSON。
+ * @param {{ crv: string, kty: string, x: string, y: string }} jwk 公钥 JWK
+ * @returns {string} canonical JWK 字符串
+ */
+export function canonicalizePublicJwk(jwk) {
+  return JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })
+}
+
+/**
+ * 由 canonical JWK 派生 `key_id`（sha256 前 16 字节 base64url）。
+ * @param {string} canonicalJwk canonical JWK 字符串
+ * @returns {string} key_id
+ */
+export function deriveKeyId(canonicalJwk) {
+  return createHash('sha256').update(canonicalJwk, 'utf8').digest().subarray(0, 16).toString('base64url')
+}
+
+/**
+ * 拼接 TJG-Client-Proof v1 签名载荷（与共享 fixture / Rust 实现一致）。
+ * @param {{ installId: string, keyId: string, timestamp: string|number, nonce: string, method: string, path: string, tokenHash: string }} parts 签名输入
+ * @returns {string} 8 行 `\n` 分隔的签名载荷
+ */
+export function buildSigningInput(parts) {
+  return [
+    'v1',
+    parts.installId,
+    parts.keyId,
+    String(parts.timestamp),
+    parts.nonce,
+    String(parts.method).toUpperCase(),
+    parts.path,
+    parts.tokenHash
+  ].join('\n')
+}
+
+/**
+ * 创建冒烟用客户端 Proof 签名器（每次运行生成临时 P-256 密钥，仅用于测试环境）。
+ * @param {{ installId?: string, now?: () => number, nonceGenerator?: () => string }} [options] 可注入的测试参数
+ */
+export function createClientProofSigner({
+  installId = `smoke-install-${randomBytes(8).toString('hex')}`,
+  now = () => Date.now(),
+  nonceGenerator = () => base64url(randomBytes(16))
+} = {}) {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const exportedJwk = publicKey.export({ format: 'jwk' })
+  const publicKeyJwk = { crv: exportedJwk.crv, kty: exportedJwk.kty, x: exportedJwk.x, y: exportedJwk.y }
+  const canonicalJwk = canonicalizePublicJwk(publicKeyJwk)
+  const keyId = deriveKeyId(canonicalJwk)
+  const encodedPublicKey = base64url(Buffer.from(canonicalJwk, 'utf8'))
+  let bound = false
+
+  return {
+    installId,
+    keyId,
+    publicKeyJwk,
+    publicKey: encodedPublicKey,
+    get bound() {
+      return bound
+    },
+    markBound() {
+      bound = true
+    },
+    /**
+     * 生成一次请求所需的 Proof 头集合（固定顺序）。
+     * @param {{ method: string, path: string, token?: string | null, includePublicKey?: boolean }} request 请求上下文
+     */
+    headersFor({ method, path, token = null, includePublicKey = false }) {
+      const timestamp = now()
+      const nonce = nonceGenerator()
+      const tokenHash = token ? sha256Hex(token) : 'anonymous'
+      const normalizedMethod = String(method).toUpperCase()
+      const signingInput = buildSigningInput({
+        installId,
+        keyId,
+        timestamp,
+        nonce,
+        method: normalizedMethod,
+        path,
+        tokenHash
+      })
+      const signature = signBytes('sha256', Buffer.from(signingInput, 'utf8'), {
+        key: privateKey,
+        dsaEncoding: 'ieee-p1363'
+      })
+      const payload = JSON.stringify({
+        install_id: installId,
+        key_id: keyId,
+        ts: timestamp,
+        nonce,
+        method: normalizedMethod,
+        path,
+        token_hash: tokenHash
+      })
+      const proof = `v1.${base64url(Buffer.from(payload, 'utf8'))}.${base64url(signature)}`
+      const headers = {
+        'X-Tjg-Proof-Version': '1',
+        'X-Tjg-Install-Id': installId,
+        'X-Tjg-Key-Id': keyId,
+        'X-Tjg-Timestamp': String(timestamp),
+        'X-Tjg-Nonce': nonce,
+        'X-Tjg-Token-Hash': tokenHash,
+        'X-Tjg-Proof': proof
+      }
+      if (includePublicKey) headers['X-Tjg-Public-Key'] = encodedPublicKey
+      return headers
+    }
+  }
+}
+
+function isSmokeProofApplicable(pathname) {
+  if (!pathname.startsWith('/_matrix/')) return false
+  if (pathname.startsWith('/_matrix/key/') || pathname.startsWith('/_matrix/federation/')) return false
+  if (pathname.startsWith('/_synapse/worker/')) return false
+  if (pathname === '/_matrix/client/versions' || pathname === '/_matrix/client/v3/versions') return false
+  return true
+}
+
+function classifySmokeRoute(method, pathname) {
+  if (method === 'POST' && pathname.endsWith('/refresh')) return 'refresh'
+  if (SMOKE_ANONYMOUS_PATHS.has(pathname)) return 'anonymous'
+  return 'access'
+}
+
+function extractRefreshTokenFromBody(body) {
+  if (body && typeof body === 'object' && typeof body.refresh_token === 'string') return body.refresh_token
+  if (typeof body === 'string') {
+    try {
+      const parsed = JSON.parse(body)
+      return typeof parsed.refresh_token === 'string' ? parsed.refresh_token : null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
 
 const BASE_URL = (process.env.BASE_URL || process.env.MATRIX_LIVE_HOMESERVER_URL || 'https://matrix.test').replace(
   /\/$/,
@@ -28,6 +279,8 @@ const ADMIN_TOKEN = process.env.TJG_ADMIN_TOKEN || ''
 
 const results = []
 let currentSection = ''
+let activeProofMode = 'off'
+let proofSigner = null
 
 function section(name) {
   currentSection = name
@@ -68,16 +321,46 @@ function expectTrue({ name, owner = 'contract', severity, actual, note }) {
   return actual
 }
 
-async function req(method, path, { token, body, headers = {}, raw = false } = {}) {
+async function req(method, path, { token, body, headers = {}, raw = false, proof } = {}) {
   const url = path.startsWith('http') ? path : `${BASE_URL}${path}`
   const h = { ...headers }
   if (token) h.Authorization = `Bearer ${token}`
   if (body !== undefined && !raw && h['Content-Type'] === undefined) h['Content-Type'] = 'application/json'
+
+  const parsedUrl = new URL(url)
+  const pathForProof = `${parsedUrl.pathname}${parsedUrl.search}`
+  const injectProof =
+    proofSigner !== null &&
+    activeProofMode !== 'off' &&
+    proof !== false &&
+    method !== 'OPTIONS' &&
+    isSmokeProofApplicable(parsedUrl.pathname)
+  let routeKind = null
+  if (injectProof) {
+    routeKind = classifySmokeRoute(method, parsedUrl.pathname)
+    let tokenForHash = null
+    if (routeKind === 'refresh') {
+      tokenForHash = extractRefreshTokenFromBody(body)
+    } else if (routeKind === 'access') {
+      tokenForHash = token ?? null
+    }
+    const proofHeaders = proofSigner.headersFor({
+      method,
+      path: pathForProof,
+      token: tokenForHash,
+      includePublicKey: routeKind === 'anonymous' && !proofSigner.bound
+    })
+    Object.assign(h, proofHeaders)
+  }
+
   const res = await fetch(url, {
     method,
     headers: h,
     ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) })
   })
+  if (injectProof && routeKind === 'anonymous' && res.status < 400) {
+    proofSigner.markBound()
+  }
   const text = await res.text()
   let json
   try {
@@ -105,8 +388,18 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-async function main() {
-  console.log(`\n=== Tjg 联调冒烟 @ ${BASE_URL} (run=${RUN_ID}) ===\n`)
+async function main(argv = process.argv.slice(2)) {
+  const options = parseSmokeArgs(argv)
+  if (options.help) {
+    printSmokeUsage()
+    return
+  }
+  const allowNonLocal = options.allowNonLocal || process.env.TJG_SMOKE_ALLOW_NON_LOCAL === '1'
+  assertTargetAllowed(BASE_URL, { allowNonLocal })
+  activeProofMode = options.proofMode
+  proofSigner = activeProofMode === 'off' ? null : createClientProofSigner()
+
+  console.log(`\n=== Tjg 联调冒烟 @ ${BASE_URL} (run=${RUN_ID}, proof=${activeProofMode}) ===\n`)
 
   // ── A. 环境与客户端发现 ──────────────────────────────────────────────
   section('A 环境 / 客户端发现')
@@ -114,13 +407,16 @@ async function main() {
   expectEq({ name: 'GET versions 返回 200', expected: 200, actualExtract: () => versions.status, severity: 'high' })
   // 前端 MatrixCapabilityService 同时读 versions 与 /capabilities 的 unstable_features，
   // 本仓后端只在 /capabilities 声明 io.hula.friends（versions 里没有）。
-  const capabilities = await req('GET', '/_matrix/client/v3/capabilities', { token: undefined })
-  expectTrue({
-    name: 'capabilities 声明 io.hula.friends（前端能力探测依据）',
-    actual: Boolean(capabilities.json?.unstable_features?.['io.hula.friends']),
-    severity: 'medium',
-    note: 'versions.unstable_features 未声明，只靠 /capabilities；若两者都缺会退化为 HEAD 探测'
-  })
+  // enforce（app_only）下未登录/未绑定安装的 /capabilities 会被 Proof 中间件拦截，延后到注册后再探测。
+  if (activeProofMode !== 'enforce') {
+    const capabilities = await req('GET', '/_matrix/client/v3/capabilities', { token: undefined })
+    expectTrue({
+      name: 'capabilities 声明 io.hula.friends（前端能力探测依据）',
+      actual: Boolean(capabilities.json?.unstable_features?.['io.hula.friends']),
+      severity: 'medium',
+      note: 'versions.unstable_features 未声明，只靠 /capabilities；若两者都缺会退化为 HEAD 探测'
+    })
+  }
   const wk = await req('GET', '/.well-known/matrix/client')
   check({
     name: 'GET /.well-known/matrix/client 可达',
@@ -177,18 +473,27 @@ async function main() {
     pass: refreshFields.includes('expires_in') || refreshFields.includes('expires_in_ms')
   })
 
-  const noAuth = await req('GET', '/_matrix/client/v3/account/whoami')
+  const noAuth = await req('GET', '/_matrix/client/v3/account/whoami', { proof: false })
   expectEq({ name: '无 token → 401', expected: 401, actualExtract: () => noAuth.status, severity: 'high' })
   check({
     name: '401 的 errcode 是否为 Matrix 规范码',
     owner: 'backend',
     severity: 'medium',
-    expected: 'M_MISSING_TOKEN / M_UNKNOWN_TOKEN',
+    expected:
+      activeProofMode === 'enforce'
+        ? 'enforce 下先由 Proof 中间件返回 M_CLIENT_PROOF_REQUIRED'
+        : 'M_MISSING_TOKEN / M_UNKNOWN_TOKEN',
     actual: noAuth.json?.errcode || '(none)',
-    pass: ['M_MISSING_TOKEN', 'M_UNKNOWN_TOKEN'].includes(noAuth.json?.errcode),
+    pass:
+      activeProofMode === 'enforce'
+        ? noAuth.json?.errcode === 'M_CLIENT_PROOF_REQUIRED'
+        : ['M_MISSING_TOKEN', 'M_UNKNOWN_TOKEN'].includes(noAuth.json?.errcode),
     note: 'BE-2 复测通过：当前构建已由 M_UNAUTHORIZED 改为 M_MISSING_TOKEN'
   })
-  const badToken = await req('GET', '/_matrix/client/v3/account/whoami', { token: 'not-a-real-token' })
+  const badToken = await req('GET', '/_matrix/client/v3/account/whoami', {
+    token: 'not-a-real-token',
+    proof: false
+  })
   expectEq({ name: '伪造 token → 401', expected: 401, actualExtract: () => badToken.status, severity: 'high' })
 
   const badLogin = await req('POST', '/_matrix/client/v3/login', {
@@ -198,6 +503,121 @@ async function main() {
 
   const A = alice.access_token
   const B = bob.access_token
+
+  if (activeProofMode === 'enforce') {
+    const capabilities = await req('GET', '/_matrix/client/v3/capabilities', { token: A })
+    expectTrue({
+      name: 'capabilities 声明 io.hula.friends（前端能力探测依据）',
+      actual: Boolean(capabilities.json?.unstable_features?.['io.hula.friends']),
+      severity: 'medium',
+      note: 'enforce 下注册绑定安装后才可带 Proof 探测 capabilities'
+    })
+  }
+
+  if (activeProofMode !== 'off') {
+    // ── B2. 客户端 Proof 契约（头集合 / 重放重试 / enforce 缺头 401）─────
+    section(`B2 客户端 Proof（${activeProofMode}）`)
+    const whoamiPath = '/_matrix/client/v3/account/whoami'
+    const proofHeaders = proofSigner.headersFor({
+      method: 'GET',
+      path: whoamiPath,
+      token: A,
+      includePublicKey: false
+    })
+    const expectedHeaderNames = [
+      'X-Tjg-Proof-Version',
+      'X-Tjg-Install-Id',
+      'X-Tjg-Key-Id',
+      'X-Tjg-Timestamp',
+      'X-Tjg-Nonce',
+      'X-Tjg-Token-Hash',
+      'X-Tjg-Proof'
+    ]
+    const actualHeaderNames = Object.keys(proofHeaders)
+    const missingHeaderNames = expectedHeaderNames.filter(
+      (name) => typeof proofHeaders[name] !== 'string' || proofHeaders[name].length === 0
+    )
+    check({
+      name: '客户端 Proof 头集合齐全且顺序固定',
+      owner: 'frontend',
+      severity: 'high',
+      expected: expectedHeaderNames.join(','),
+      actual: missingHeaderNames.length
+        ? `missing=${missingHeaderNames.join(',')}`
+        : actualHeaderNames.join(','),
+      pass:
+        missingHeaderNames.length === 0 &&
+        actualHeaderNames.join(',') === expectedHeaderNames.join(',')
+    })
+    expectEq({
+      name: 'X-Tjg-Proof-Version 为 1',
+      expected: '1',
+      actualExtract: () => proofHeaders['X-Tjg-Proof-Version'],
+      severity: 'high'
+    })
+
+    const withProof = await req('GET', whoamiPath, { token: A, proof: false, headers: proofHeaders })
+    expectEq({
+      name: '携带合法 Proof 的 whoami 返回 200',
+      expected: 200,
+      actualExtract: () => withProof.status,
+      severity: 'high'
+    })
+
+    if (activeProofMode === 'enforce') {
+      const replayed = await req('GET', whoamiPath, {
+        token: A,
+        proof: false,
+        headers: proofHeaders
+      })
+      expectEq({
+        name: '重放同一 Proof 被拒绝（403）',
+        expected: 403,
+        actualExtract: () => replayed.status,
+        severity: 'high'
+      })
+      expectEq({
+        name: '重放错误码为 M_CLIENT_PROOF_REPLAY',
+        expected: 'M_CLIENT_PROOF_REPLAY',
+        actualExtract: () => replayed.json?.errcode,
+        severity: 'high'
+      })
+
+      const retried = await req('GET', whoamiPath, { token: A })
+      expectEq({
+        name: '重放后重新签名（新 nonce）重试成功',
+        expected: 200,
+        actualExtract: () => retried.status,
+        severity: 'high'
+      })
+
+      const missingProof = await req('GET', whoamiPath, { token: A, proof: false })
+      expectEq({
+        name: 'enforce 下缺失 Proof 返回 401',
+        expected: 401,
+        actualExtract: () => missingProof.status,
+        severity: 'high'
+      })
+      expectEq({
+        name: '缺失 Proof 错误码为 M_CLIENT_PROOF_REQUIRED',
+        expected: 'M_CLIENT_PROOF_REQUIRED',
+        actualExtract: () => missingProof.json?.errcode,
+        severity: 'high'
+      })
+    } else {
+      const missingProof = await req('GET', whoamiPath, { token: A, proof: false })
+      check({
+        name: 'audit 模式下缺失 Proof 不阻断请求',
+        owner: 'backend',
+        severity: 'medium',
+        expected: '响应错误码不是 M_CLIENT_PROOF_REQUIRED / M_CLIENT_PROOF_REPLAY',
+        actual: `${missingProof.status} ${missingProof.json?.errcode || '(none)'}`,
+        pass:
+          missingProof.json?.errcode !== 'M_CLIENT_PROOF_REQUIRED' &&
+          missingProof.json?.errcode !== 'M_CLIENT_PROOF_REPLAY'
+      })
+    }
+  }
 
   // ── C. 好友域（前端 /friends/* 私有扩展）─────────────────────────────
   section('C 好友域')
@@ -622,7 +1042,10 @@ async function main() {
   process.exit(highFailed.length > 0 ? 1 : 0)
 }
 
-main().catch((err) => {
-  console.error('smoke 脚本异常终止:', err)
-  process.exit(2)
-})
+const isDirectRun = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error('smoke 脚本异常终止:', err)
+    process.exit(2)
+  })
+}

@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useApiMetrics } from '@/composables/useApiMetrics'
+import {
+  recordClientProofBlocked,
+  recordClientProofFailed,
+  recordClientProofInjected,
+  recordClientProofReplayRetried,
+  resetClientProofAuditCounters
+} from '@/services/matrix/network/clientAuthProof'
 
 describe('useApiMetrics — API 性能指标监控 (§9.5)', () => {
   let metrics: ReturnType<typeof useApiMetrics>
 
   beforeEach(() => {
+    resetClientProofAuditCounters()
     metrics = useApiMetrics()
   })
 
@@ -127,6 +135,39 @@ describe('useApiMetrics — API 性能指标监控 (§9.5)', () => {
       expect(snapshot.slidingSync.count).toBe(0)
       expect(snapshot.offlineReplay.totalCount).toBe(0)
       expect(snapshot.retryRate).toBe(0)
+    })
+  })
+
+  describe('client proof audit counters', () => {
+    it('exposes read-only client proof counters in the metrics snapshot', () => {
+      recordClientProofInjected()
+      recordClientProofInjected()
+      recordClientProofFailed()
+      recordClientProofReplayRetried()
+      recordClientProofBlocked()
+
+      expect(metrics.getMetricsSnapshot().clientProof).toEqual({
+        injected: 2,
+        failed: 1,
+        replayRetried: 1,
+        blocked: 1
+      })
+    })
+
+    it('resets client proof counters together with other metrics', () => {
+      recordClientProofInjected()
+      recordClientProofFailed()
+      recordClientProofReplayRetried()
+      recordClientProofBlocked()
+
+      metrics.reset()
+
+      expect(metrics.getMetricsSnapshot().clientProof).toEqual({
+        injected: 0,
+        failed: 0,
+        replayRetried: 0,
+        blocked: 0
+      })
     })
   })
 })

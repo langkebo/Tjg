@@ -186,7 +186,11 @@ export type Messages = {
     "extension_ok_desc": "所有关键扩展已注册",
     "service_capabilities": "服务能力",
     "crypto_version": "加密模块版本",
-    "crypto_version_unknown": "未知"
+    "crypto_version_unknown": "未知",
+    "client_proof_injected": "客户端 Proof 注入次数",
+    "client_proof_failed": "客户端 Proof 失败次数",
+    "client_proof_replay_retried": "客户端 Proof 重放重试次数",
+    "client_proof_blocked": "客户端 Proof 阻断次数"
   },
   "push": {
     "invite": {
@@ -1512,6 +1516,10 @@ export type KeyPaths =
   | "setting.diagnostics.service_capabilities"
   | "setting.diagnostics.crypto_version"
   | "setting.diagnostics.crypto_version_unknown"
+  | "setting.diagnostics.client_proof_injected"
+  | "setting.diagnostics.client_proof_failed"
+  | "setting.diagnostics.client_proof_replay_retried"
+  | "setting.diagnostics.client_proof_blocked"
   | "setting.push.invite.label"
   | "setting.push.invite.desc"
   | "setting.push.dnd.title"

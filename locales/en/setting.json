@@ -181,7 +181,11 @@
     "extension_ok_desc": "All critical extensions are registered",
     "service_capabilities": "Service capabilities",
     "crypto_version": "Crypto Module Version",
-    "crypto_version_unknown": "Unknown"
+    "crypto_version_unknown": "Unknown",
+    "client_proof_injected": "Client Proof Headers Injected",
+    "client_proof_failed": "Client Proof Failures",
+    "client_proof_replay_retried": "Client Proof Replay Retries",
+    "client_proof_blocked": "Client Proof Blocked"
   },
   "push": {
     "invite": {

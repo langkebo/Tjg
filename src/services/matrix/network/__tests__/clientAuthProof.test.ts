@@ -1,19 +1,86 @@
+import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  __resetClientProofWarningsForTests,
   applyClientProofHeaders,
+  buildClientProofHeaderEntries,
+  buildClientProofSigningInput,
+  CLIENT_PROOF_HEADER_NAMES,
+  CLIENT_PROOF_VERSION,
   ClientProofError,
+  getClientProofAuditCounters,
   getClientProofMode,
   isClientProofEnabled,
-  isClientProofEnforced
+  isClientProofEnforced,
+  resetClientProofAuditCounters
 } from '../clientAuthProof'
 import proofFixture from './fixtures/tjg-client-proof-v1-vectors.json'
+
+const { warnMock } = vi.hoisted(() => ({
+  warnMock: vi.fn()
+}))
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn()
 }))
 
+vi.mock('@/utils/Logger', () => ({
+  createLogger: () => ({
+    warn: warnMock,
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn()
+  })
+}))
+
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>
+
+interface ProofFixtureVector {
+  name: string
+  headers: Record<string, string>
+  payload: {
+    install_id: string
+    key_id: string
+    ts: number
+    nonce: string
+    method: string
+    path: string
+    token_hash: string
+  }
+  signing_input: string
+  proof: string
+  expected: { valid: boolean; matrix_code: string | null }
+}
+
+const fixture = proofFixture as unknown as {
+  test_key: {
+    public_key_jwk: { crv: string; kty: string; x: string; y: string }
+    canonical_public_jwk: string
+    key_id: string
+  }
+  vectors: ProofFixtureVector[]
+}
+
+function base64urlSha256Prefix(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest().subarray(0, 16).toString('base64url')
+}
+
+function listSourceFiles(dir: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '__tests__' || entry.name === 'fixtures') continue
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...listSourceFiles(fullPath))
+    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.vue')) {
+      files.push(fullPath)
+    }
+  }
+  return files
+}
 
 const SIGNED_HEADERS = {
   proofVersion: '1',
@@ -38,6 +105,8 @@ describe('clientAuthProof', () => {
     vi.clearAllMocks()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
+    resetClientProofAuditCounters()
+    __resetClientProofWarningsForTests()
   })
 
   afterEach(() => {
@@ -254,5 +323,246 @@ describe('clientAuthProof', () => {
     for (const name of Object.keys(expectedHeaders)) {
       expect(headers[name]).toBe(expectedHeaders[name])
     }
+  })
+})
+
+describe('TJG-Client-Proof v1 contract vectors', () => {
+  it('derives canonical public JWK and key_id from the shared P-256 key', () => {
+    const { public_key_jwk: publicJwk, canonical_public_jwk: canonical, key_id: keyId } = fixture.test_key
+    expect(Object.keys(publicJwk)).toEqual(['crv', 'kty', 'x', 'y'])
+    expect(publicJwk).not.toHaveProperty('d')
+
+    const canonicalString = JSON.stringify({
+      crv: publicJwk.crv,
+      kty: publicJwk.kty,
+      x: publicJwk.x,
+      y: publicJwk.y
+    })
+    expect(canonicalString).toBe(canonical)
+    expect(base64urlSha256Prefix(canonicalString)).toBe(keyId)
+    expect(Buffer.from(publicJwk.x, 'base64url')).toHaveLength(32)
+    expect(Buffer.from(publicJwk.y, 'base64url')).toHaveLength(32)
+  })
+
+  it('keeps contract header names and order aligned with the shared fixture', () => {
+    const firstBinding = fixture.vectors.find((item) => item.name === 'anonymous_login_first_binding')
+    expect(firstBinding).toBeDefined()
+    const expected = firstBinding?.headers ?? {}
+    expect(Object.keys(expected)).toEqual([...CLIENT_PROOF_HEADER_NAMES])
+    expect(CLIENT_PROOF_VERSION).toBe('1')
+    expect(expected['X-Tjg-Proof-Version']).toBe(CLIENT_PROOF_VERSION)
+
+    const entries = buildClientProofHeaderEntries({
+      proofVersion: expected['X-Tjg-Proof-Version'],
+      installId: expected['X-Tjg-Install-Id'],
+      keyId: expected['X-Tjg-Key-Id'],
+      timestamp: expected['X-Tjg-Timestamp'],
+      nonce: expected['X-Tjg-Nonce'],
+      tokenHash: expected['X-Tjg-Token-Hash'],
+      proof: expected['X-Tjg-Proof'],
+      publicKey: expected['X-Tjg-Public-Key']
+    })
+    expect(entries).toEqual(Object.entries(expected))
+
+    const withoutPublicKey = buildClientProofHeaderEntries({
+      proofVersion: expected['X-Tjg-Proof-Version'],
+      installId: expected['X-Tjg-Install-Id'],
+      keyId: expected['X-Tjg-Key-Id'],
+      timestamp: expected['X-Tjg-Timestamp'],
+      nonce: expected['X-Tjg-Nonce'],
+      tokenHash: expected['X-Tjg-Token-Hash'],
+      proof: expected['X-Tjg-Proof'],
+      publicKey: null
+    })
+    expect(withoutPublicKey.map(([name]) => name)).toEqual(
+      [...CLIENT_PROOF_HEADER_NAMES].filter((name) => name !== 'X-Tjg-Public-Key')
+    )
+  })
+
+  it('injects X-Tjg contract headers in deterministic order', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    const firstBinding = fixture.vectors.find((item) => item.name === 'anonymous_login_first_binding')
+    const expected = firstBinding?.headers ?? {}
+    invokeMock.mockResolvedValue({
+      proofVersion: expected['X-Tjg-Proof-Version'],
+      installId: expected['X-Tjg-Install-Id'],
+      keyId: expected['X-Tjg-Key-Id'],
+      timestamp: expected['X-Tjg-Timestamp'],
+      nonce: expected['X-Tjg-Nonce'],
+      tokenHash: expected['X-Tjg-Token-Hash'],
+      proof: expected['X-Tjg-Proof'],
+      publicKey: expected['X-Tjg-Public-Key']
+    })
+
+    const result = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    })
+    const headers = result?.headers as Record<string, string>
+    expect(Object.keys(headers).filter((name) => name.startsWith('X-Tjg-'))).toEqual([
+      ...CLIENT_PROOF_HEADER_NAMES,
+      'X-Tjg-Platform',
+      'X-Tjg-App-Version'
+    ])
+    expect(headers['X-Tjg-Proof-Version']).toBe(CLIENT_PROOF_VERSION)
+  })
+
+  it('concatenates signing payloads exactly like the shared vectors', () => {
+    for (const vector of fixture.vectors) {
+      const signingInput = buildClientProofSigningInput({
+        installId: vector.payload.install_id,
+        keyId: vector.payload.key_id,
+        timestamp: vector.payload.ts,
+        nonce: vector.payload.nonce,
+        method: vector.payload.method.toLowerCase(),
+        path: vector.payload.path,
+        tokenHash: vector.payload.token_hash
+      })
+      expect(signingInput, vector.name).toBe(vector.signing_input)
+    }
+  })
+
+  it('encodes proof as v1.<payload>.<r||s> with a 64-byte base64url signature', () => {
+    const publicKey = createPublicKey({
+      key: fixture.test_key.public_key_jwk,
+      format: 'jwk'
+    })
+    for (const vector of fixture.vectors) {
+      const parts = vector.proof.split('.')
+      expect(parts, vector.name).toHaveLength(3)
+      const [version, payloadB64, signatureB64] = parts
+      expect(version, vector.name).toBe('v1')
+
+      const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<string, unknown>
+      expect(payload, vector.name).toEqual(vector.payload)
+      expect(payload, vector.name).not.toHaveProperty('d')
+
+      const signature = Buffer.from(signatureB64, 'base64url')
+      expect(signature, vector.name).toHaveLength(64)
+      expect(vector.headers['X-Tjg-Proof'], vector.name).toBe(vector.proof)
+
+      const signatureValid = verifySignature(
+        'sha256',
+        Buffer.from(vector.signing_input, 'utf8'),
+        { key: publicKey, dsaEncoding: 'ieee-p1363' },
+        signature
+      )
+      expect(signatureValid, vector.name).toBe(vector.name !== 'tampered_signature')
+    }
+  })
+})
+
+describe('client proof audit counters and privacy boundary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    resetClientProofAuditCounters()
+    __resetClientProofWarningsForTests()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('counts injected and failed proofs in audit mode without blocking requests', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    stubTauriWindow()
+    invokeMock.mockResolvedValueOnce(SIGNED_HEADERS)
+
+    const okInit: RequestInit = { method: 'GET', headers: { Authorization: 'Bearer x' } }
+    const okResult = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', okInit)
+    expect(okResult?.headers).toBeTruthy()
+    expect(getClientProofAuditCounters()).toEqual({ injected: 1, failed: 0, replayRetried: 0, blocked: 0 })
+
+    invokeMock.mockRejectedValueOnce(new Error('secure store unavailable'))
+    const degradedInit: RequestInit = { method: 'GET', headers: { Authorization: 'Bearer x' } }
+    const degraded = await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', degradedInit)
+    expect(degraded).toBe(degradedInit)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 1, failed: 1, replayRetried: 0, blocked: 0 })
+  })
+
+  it('counts blocked attempts when enforce mode cannot obtain proof', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockRejectedValue(new Error('secure store unavailable'))
+
+    await expect(
+      applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer x' }
+      })
+    ).rejects.toBeInstanceOf(ClientProofError)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 0, failed: 1, replayRetried: 0, blocked: 1 })
+  })
+
+  it('logs only the failure reason enum in audit mode and never raw details', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    stubTauriWindow()
+    const sensitiveDetail = 'RAW-PROOF-MATERIAL-SHOULD-NOT-BE-LOGGED'
+    invokeMock.mockRejectedValueOnce(new Error(sensitiveDetail))
+
+    await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer x' }
+    })
+
+    expect(warnMock).toHaveBeenCalledTimes(1)
+    const message = String(warnMock.mock.calls[0]?.[0] ?? '')
+    expect(message).toContain('reason=sign_failed')
+    expect(message).not.toContain(sensitiveDetail)
+  })
+
+  it('returns defensive copies of audit counters and resets them', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    invokeMock.mockResolvedValue(SIGNED_HEADERS)
+    await applyClientProofHeaders('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer x' }
+    })
+
+    const snapshot = getClientProofAuditCounters()
+    expect(snapshot.injected).toBe(1)
+    snapshot.injected = 99
+    expect(getClientProofAuditCounters().injected).toBe(1)
+
+    resetClientProofAuditCounters()
+    expect(getClientProofAuditCounters()).toEqual({ injected: 0, failed: 0, replayRetried: 0, blocked: 0 })
+  })
+
+  it('keeps private keys out of frontend proof code and only allows public signing IPC', () => {
+    const repoRoot = resolve(__dirname, '../../../../..')
+    const proofSources = [
+      ...listSourceFiles(resolve(__dirname, '..')),
+      resolve(repoRoot, 'src/bootstrap/clientProofGate.ts')
+    ]
+    expect(proofSources.length).toBeGreaterThanOrEqual(3)
+
+    const allowedProofCommands = new Set<string>()
+    for (const file of proofSources) {
+      const source = readFileSync(file, 'utf8')
+      expect(source, file).not.toMatch(/private[_-]?key/i)
+      expect(source, file).not.toMatch(/["']d["']\s*:/)
+      for (const match of source.matchAll(/invoke(?:<[^>]*>)?\(\s*['"]([^'"]+)['"]/g)) {
+        allowedProofCommands.add(match[1])
+      }
+    }
+    expect([...allowedProofCommands].sort()).toEqual(['get_client_device_identity', 'sign_client_proof'])
+
+    const allFrontendSources = listSourceFiles(resolve(repoRoot, 'src'))
+    const privateKeyIpcCommands: string[] = []
+    for (const file of allFrontendSources) {
+      const source = readFileSync(file, 'utf8')
+      for (const match of source.matchAll(/invoke(?:<[^>]*>)?\(\s*['"]([^'"]+)['"]/g)) {
+        if (/private|secret[_-]?key|key[_-]?material|export.*key/i.test(match[1])) {
+          privateKeyIpcCommands.push(`${file}:${match[1]}`)
+        }
+      }
+    }
+    expect(privateKeyIpcCommands).toEqual([])
   })
 })

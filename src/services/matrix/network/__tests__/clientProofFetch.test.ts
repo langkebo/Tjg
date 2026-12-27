@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MittEnum } from '@/enums/chat'
+import { getClientProofAuditCounters, resetClientProofAuditCounters } from '../clientAuthProof'
 import { __resetRuntimeFetchWarningForTests, getRuntimeAwareFetch } from '../runtimeFetch'
 
 const { warnMock, debugMock, emitMock } = vi.hoisted(() => ({
@@ -76,6 +77,7 @@ describe('runtimeFetch client proof integration', () => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     __resetRuntimeFetchWarningForTests()
+    resetClientProofAuditCounters()
     nonceCounter = 0
     vi.stubGlobal('window', {
       __TAURI_INTERNALS__: {},
@@ -191,5 +193,92 @@ describe('runtimeFetch client proof integration', () => {
     const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync')
     expect(response.ok).toBe(true)
     expect(browserFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries M_CLIENT_PROOF_REPLAY exactly once and surfaces AppError when the retry also fails', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const error = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    }).catch((caught: unknown) => caught)
+
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    expect(error).toMatchObject({
+      kind: 'retryable',
+      code: 'M_CLIENT_PROOF_REPLAY',
+      errcode: 'M_CLIENT_PROOF_REPLAY',
+      httpStatus: 403,
+      category: 'client_proof',
+      i18nKey: 'error.matrix.client_proof_replay'
+    })
+    expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 1 })
+  })
+
+  it('surfaces AppError when the retry after M_CLIENT_PROOF_REQUIRED still fails', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(401, 'M_CLIENT_PROOF_REQUIRED'))
+      .mockResolvedValueOnce(jsonErrorResponse(401, 'M_CLIENT_PROOF_REQUIRED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const error = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    }).catch((caught: unknown) => caught)
+
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    expect(error).toMatchObject({
+      kind: 'retryable',
+      code: 'M_CLIENT_PROOF_REQUIRED',
+      errcode: 'M_CLIENT_PROOF_REQUIRED',
+      httpStatus: 401,
+      category: 'client_proof',
+      i18nKey: 'error.matrix.client_proof_required'
+    })
+  })
+
+  it('records replay retries in audit mode without blocking the retried response', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 0 })
+  })
+
+  it('records injected and replayRetried counters on successful replay recovery', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'audit')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(okResponse())
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.ok).toBe(true)
+    expect(getClientProofAuditCounters()).toEqual({ injected: 2, failed: 0, replayRetried: 1, blocked: 0 })
   })
 })

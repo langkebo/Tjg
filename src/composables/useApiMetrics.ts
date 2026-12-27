@@ -6,10 +6,16 @@
  * - Sliding Sync 单次同步耗时
  * - 离线队列回放成功率
  * - 重试触发率（异常时 > 10% 自动告警）
+ * - 客户端 Proof 审计计数（注入 / 失败 / 重放重试 / 阻断）
  *
  * 指标数据仅存于内存，不上报服务端（隐私保护）。
  */
 
+import {
+  type ClientProofAuditCounters,
+  getClientProofAuditCounters,
+  resetClientProofAuditCounters
+} from '@/services/matrix/network/clientAuthProof'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('useApiMetrics')
@@ -43,6 +49,7 @@ interface ApiMetricsSnapshot {
   offlineReplay: OfflineReplayMetrics
   retryRate: number
   isRetryRateAbnormal: boolean
+  clientProof: ClientProofAuditCounters
 }
 
 /** 重试率告警阈值（10%） */
@@ -165,7 +172,8 @@ export function useApiMetrics() {
         successRate
       },
       retryRate,
-      isRetryRateAbnormal: retryRate > RETRY_RATE_ABNORMAL_THRESHOLD
+      isRetryRateAbnormal: retryRate > RETRY_RATE_ABNORMAL_THRESHOLD,
+      clientProof: getClientProofAuditCounters()
     }
 
     if (snapshot.isRetryRateAbnormal) {
@@ -188,6 +196,7 @@ export function useApiMetrics() {
     replaySuccessCount = 0
     retryCount = 0
     totalApiCallCount = 0
+    resetClientProofAuditCounters()
   }
 
   return {

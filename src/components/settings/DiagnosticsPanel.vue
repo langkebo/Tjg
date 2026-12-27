@@ -50,6 +50,30 @@
             :label="t('setting.diagnostics.crypto_version')"
             :value="cryptoVersion ?? t('setting.diagnostics.crypto_version_unknown')" />
         </n-gi>
+        <n-gi>
+          <n-statistic
+            data-testid="metric-stat"
+            :label="t('setting.diagnostics.client_proof_injected')"
+            :value="snapshot.clientProof.injected" />
+        </n-gi>
+        <n-gi>
+          <n-statistic
+            data-testid="metric-stat"
+            :label="t('setting.diagnostics.client_proof_failed')"
+            :value="snapshot.clientProof.failed" />
+        </n-gi>
+        <n-gi>
+          <n-statistic
+            data-testid="metric-stat"
+            :label="t('setting.diagnostics.client_proof_replay_retried')"
+            :value="snapshot.clientProof.replayRetried" />
+        </n-gi>
+        <n-gi>
+          <n-statistic
+            data-testid="metric-stat"
+            :label="t('setting.diagnostics.client_proof_blocked')"
+            :value="snapshot.clientProof.blocked" />
+        </n-gi>
       </n-grid>
 
       <n-alert

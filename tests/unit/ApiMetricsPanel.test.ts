@@ -33,7 +33,8 @@ const NORMAL_SNAPSHOT = {
   slidingSync: { count: 0, avgDurationMs: 0 },
   offlineReplay: { totalCount: 0, successCount: 0, successRate: 0 },
   retryRate: 0,
-  isRetryRateAbnormal: false
+  isRetryRateAbnormal: false,
+  clientProof: { injected: 3, failed: 1, replayRetried: 2, blocked: 0 }
 }
 
 const stubs = {
@@ -58,7 +59,7 @@ describe('ApiMetrics diagnostic panel', () => {
   it('renders at least 7 metric statistics', () => {
     const wrapper = mount(DiagnosticsPanel, { global: { stubs } })
     const metrics = wrapper.findAll('[data-testid="metric-stat"]')
-    expect(metrics.length).toBeGreaterThanOrEqual(7)
+    expect(metrics.length).toBeGreaterThanOrEqual(12)
   })
 
   it('shows retry rate warning when isRetryRateAbnormal is true', () => {
