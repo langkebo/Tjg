@@ -11,6 +11,8 @@
  * @typedef {{issues:EnvValidationIssue[], ok:boolean, resolvedEnv:HulaEnv}} EnvValidationResult
  */
 
+import { validatePublicEnvKeys } from './publicEnvPolicy.mjs'
+
 const ALL_ENVS = ['dev-local', 'dev-shared', 'qa', 'preprod', 'prod']
 const SDK_MODES = ['legacy', 'hybrid', 'next']
 
@@ -29,6 +31,12 @@ function isLocalHttp(url) {
 export function validateEnv(bag) {
   const issues = []
   const push = (severity, key, message) => issues.push({ severity, key, message })
+
+  // VITE_* values are embedded in the frontend bundle; backend secret material
+  // must never be exposed through public build-time variables.
+  for (const issue of validatePublicEnvKeys(bag)) {
+    push('error', issue.key, issue.message)
+  }
 
   const resolvedEnv = bag.VITE_HULA_ENV ?? 'dev-local'
   if (!ALL_ENVS.includes(resolvedEnv)) {

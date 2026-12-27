@@ -155,6 +155,19 @@ pnpm why <package-name>
 2. 为搜索预览、线程消息、机器人 Markdown 三条链路各补 1 个恶意 payload 回归用例。
 3. 形成首版 CSP 草案，并验证桌面端登录、媒体、OIDC、更新、外链打开是否受影响。
 
+### 5.4 构建产物密钥扫描（2026-12-27）
+
+对应 `synapse-rust/docs/CLIENT_ACCESS_SECURITY_OPTIMIZATION_2026-12-27.md` 的 MT-12 与 3.4.4 / 5.2 / 3.7 前端密钥边界要求：
+
+| 门禁 | 实现 | 触发时机 |
+|---|---|---|
+| 产物扫描 | `build/buildSecretScan.mjs` + `scripts/check-build-secrets.mjs`（`pnpm audit:build-secrets`） | `pnpm build` 的 Vite `closeBundle` 钩子与 CI |
+| 配置检查 | `build/publicEnvPolicy.mjs` 同时供 `validateEnv` 与扫描脚本复用；拒绝 `VITE_*SECRET/PASSWORD/PASSWD/PRIVATE_KEY/PEPPER/CREDENTIAL/SMTP/HMAC/ADMIN_KEY` | Vite 配置加载、`pnpm verify:env`、`pnpm audit:build-secrets` |
+| 敏感模式 | PEM 私钥头、`shared_secret`、`auth_secrets`、`admin_registration`、`smtp_password`、`token_hash_secret`、`admin_mfa_shared_secret`、`password_pepper`、`email_token_hmac`、`signing_key_master_key`、高置信 `password` 字面量 | 构建目录内 js/css/html/json/map 等文本产物 |
+| CI 接入 | `.github/workflows/quality-gate.yml`（Build 后）与 `.github/workflows/release.yml`（前端构建后）执行 `pnpm audit:build-secrets` | PR / 发布流水线 |
+
+补充要求：`VITE_CLIENT_PROOF_MODE=enforce` 只允许 Tauri 运行时启动（`src/bootstrap/clientProofGate.ts`）；浏览器 Playwright 的 Tauri shim 仅测试环境注入；设备身份私钥仅存于 Rust 侧系统安全存储（`src-tauri/src/utils/device_identity.rs`），不存在降级到 `localStorage` 的密钥存储路径。
+
 ---
 
 ## 6. Tauri / 桌面安全基线

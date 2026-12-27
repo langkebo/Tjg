@@ -177,6 +177,10 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # MT-12 / 文档 3.4.4：前端产物密钥扫描与 VITE_* 配置检查，发现后端密钥即阻断。
+      - name: Build Secret Scan
+        run: pnpm audit:build-secrets
+
   # 全量单元套件（2026-10-11 新增）。
   #
   # 背景：在此之前 CI 只跑 `test:contract`（4 个指定文件）与 `test:crypto-health`，

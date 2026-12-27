@@ -1,5 +1,7 @@
+import path from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { type ConfigEnv, defineConfig, loadEnv, mergeConfig, type Plugin } from 'vite'
+import { formatScanResult, scanBuildOutput, validatePublicEnvKeys } from './build/buildSecretScan.ts'
 import { atStartup } from './build/config/console.ts'
 import { getLocalIP } from './build/config/utils.ts'
 import { desktopConfig } from './build/config/vite.config.desktop.ts'
@@ -136,6 +138,30 @@ export default defineConfig(({ mode }: ConfigEnv) => {
   // 6. 启动信息打印
   const host = isPC ? 'localhost' : getLocalIP() || '127.0.0.1'
   atStartup(config, mode, host)()
+
+  // 6.1 密钥边界门禁：禁止 VITE_*SECRET*/PASSWORD/PRIVATE_KEY/PEPPER 进入配置，
+  //     并在生产构建结束后扫描产物中的私钥头与后端密钥字段。
+  const envPublicIssues = validatePublicEnvKeys({ ...config, ...process.env })
+  if (envPublicIssues.length > 0) {
+    throw new Error(
+      `build-secret-scan: forbidden public env key(s): ${envPublicIssues.map((issue) => issue.key).join(', ')}`
+    )
+  }
+  let secretGuardOutDir = ''
+  const secretGuardPlugin: Plugin = {
+    name: 'tjg:build-secret-guard',
+    apply: 'build',
+    configResolved(resolvedConfig) {
+      secretGuardOutDir = path.resolve(resolvedConfig.root, resolvedConfig.build.outDir)
+    },
+    closeBundle() {
+      const result = scanBuildOutput(secretGuardOutDir)
+      if (result.missing || result.findings.length > 0) {
+        throw new Error(formatScanResult(result, secretGuardOutDir))
+      }
+    }
+  }
+  viteConfig = mergeConfig(viteConfig, { plugins: [secretGuardPlugin] })
 
   // 7. 移动端可选关闭 HMR（K-31）
   //    Vite dev client 在 WebSocket 断开重连成功后会执行 `location.reload()`，
