@@ -11,7 +11,6 @@ import {
   type MatrixGuestUpgradeOptions,
   type MatrixPasswordLoginOptions,
   type MatrixPostLoginBootstrapOptions,
-  type MatrixSsoLoginOptions,
   type ResetMatrixRuntimeSessionOptions,
   type RestoreMatrixRuntimeSessionOptions,
   type SessionRuntimeHost,
@@ -27,12 +26,12 @@ const logger = createLogger('MatrixRuntimeSessionService')
 
 /**
  * MatrixRuntimeSessionService orchestrates the Matrix session lifecycle:
- * token restore, password/SSO login, post-login bootstrap, logout, and
+ * token restore, password login, post-login bootstrap, logout, and
  * desktop window transitions.
  *
  * Heavy logic is delegated to focused sub-services:
  *  - SessionRestoreService     : token read, session probe, access-token restore, sync wait
- *  - SessionLoginService        : password / SSO login
+ *  - SessionLoginService        : password login
  *  - SessionBootstrapService    : post-login bootstrap (sync, presence, rooms, search index)
  *  - SessionLogoutService       : logout + local state reset
  *  - DesktopSessionTransition    : desktop-only window transitions (tray / home window)
@@ -137,12 +136,6 @@ class MatrixRuntimeSessionService {
    */
   async loginWithPassword(options: MatrixPasswordLoginOptions): Promise<{ uid: string; accessToken: string }> {
     return this.loginService.loginWithPassword(options)
-  }
-
-  /** 使用 SSO 令牌登录
-   */
-  async loginWithSsoToken(options: MatrixSsoLoginOptions): Promise<{ uid: string; accessToken: string }> {
-    return this.loginService.loginWithSsoToken(options)
   }
 
   /** 访客注册并登录

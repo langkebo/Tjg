@@ -101,9 +101,6 @@ export function createSessionStorePort(): SessionStorePort {
       applyGuestUpgrade(userId, accessToken) {
         matrixStore().applyGuestUpgrade(userId, accessToken)
       },
-      completeSSOLogin(loginToken) {
-        return matrixStore().completeSSOLogin(loginToken)
-      },
       loginWithToken(accessToken, userId, refreshToken) {
         return matrixStore().loginWithToken(accessToken, userId, refreshToken)
       },

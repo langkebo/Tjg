@@ -75,7 +75,7 @@ const CONTENT_RULES = [
   {
     label: 'admin-subroute-literal',
     pattern:
-      /["']admin\/(?:dashboard|users|registration-tokens|guests|rooms|spaces|federation|federation-monitor|notices|notifications|audit|security|moderation|server-config|account-policy|stat|telemetry|callbacks|saml|cas|maintenance|media|push|retention|background-updates|external-services|invite-policy|cleanup|server-logs)\b/g
+      /["']admin\/(?:dashboard|users|registration-tokens|guests|rooms|spaces|federation|federation-monitor|notices|notifications|audit|security|moderation|server-config|account-policy|stat|telemetry|callbacks|maintenance|media|push|retention|background-updates|external-services|invite-policy|cleanup|server-logs)\b/g
   }
 ]
 

@@ -15,7 +15,6 @@ export { useAdminAudit } from './useAdminAudit'
 export { useAdminBackgroundUpdates } from './useAdminBackgroundUpdates'
 
 export { useAdminCallbacks } from './useAdminCallbacks'
-export { useAdminCas } from './useAdminCas'
 export type { CleanupKind } from './useAdminCleanup'
 export { useAdminCleanup } from './useAdminCleanup'
 

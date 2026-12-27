@@ -1,8 +1,14 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { createRateLimitedFetch } from '@/services/matrix/MatrixRateLimitInterceptor'
 import {
+  applyClientProofHeaders,
+  getClientProofMode,
+  isClientProofBrowserFallbackForbidden
+} from '@/services/matrix/network/clientAuthProof'
+import {
   __resetSessionInvalidNotifierForTests,
   extractAccessToken,
+  notifyClientProofSessionInvalid,
   notifySessionInvalid
 } from '@/services/matrix/network/sessionInvalidNotifier'
 import { MATRIX_ROOT, PREFIX_VENDOR_V1 } from '@/services/matrix/paths/prefixes'
@@ -270,6 +276,8 @@ function resolveRequestUrl(input: URL | RequestInfo): string {
  *   避免 CORS/CSP 拦截时对每条请求重复尝试并产生日志噪声。
  */
 function shouldUseBrowserFallback(url: string): boolean {
+  // app_only 生产包禁止降级到浏览器 fetch（浏览器环境本身已由启动门禁拦截）
+  if (isClientProofBrowserFallbackForbidden()) return false
   return /^https?:\/\//i.test(url) && typeof globalThis.fetch === 'function'
 }
 
@@ -376,7 +384,8 @@ async function fetchWithRetry(
   input: URL | RequestInfo,
   init: RequestInit | undefined,
   retries: number = FETCH_RETRY_COUNT,
-  onRetry?: () => void
+  onRetry?: () => void,
+  prepareInit?: () => Promise<RequestInit | undefined>
 ): Promise<Response> {
   let lastError: unknown
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -384,7 +393,8 @@ async function fetchWithRetry(
       throw createAbortError(resolveRequestUrl(input))
     }
     try {
-      const response = await fetchFn(input, init)
+      const attemptInit = prepareInit ? await prepareInit() : init
+      const response = await fetchFn(input, attemptInit)
       return response
     } catch (error) {
       lastError = error
@@ -486,7 +496,8 @@ async function nativeFetchWithRetry(input: URL | RequestInfo, init: RequestInit 
     }
     metrics.nativeAttempts += 1
     try {
-      const response = await nativeFetchOnce(input, init, url)
+      const attemptInit = await applyClientProofHeaders(url, init, input)
+      const response = await nativeFetchOnce(input, attemptInit, url)
       if (attempt > 0) {
         metrics.nativeRetryRecoveries += 1
         logNativeRetryRecovery(url, attempt + 1, lastError)
@@ -586,6 +597,7 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
 
       try {
         // 对网络级错误（如 ERR_CONNECTION_REFUSED）进行有限重试
+        const fallbackUrl = resolveRequestUrl(fallbackInput)
         const fallbackResponse = await fetchWithRetry(
           globalThis.fetch,
           fallbackInput,
@@ -593,7 +605,8 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
           FETCH_RETRY_COUNT,
           () => {
             metrics.browserFallbackRetries += 1
-          }
+          },
+          () => applyClientProofHeaders(fallbackUrl, fallbackInit, fallbackInput)
         )
         metrics.browserFallbackSuccesses += 1
         notifySessionInvalid(url, fallbackResponse, extractAccessToken(url, fallbackInput, fallbackInit))
@@ -621,6 +634,66 @@ function createTauriFetchWithBrowserFallback(): typeof globalThis.fetch {
  *
  * @returns 可直接交给 matrix-js-sdk 使用的 fetch 函数
  */
+const CLIENT_PROOF_RETRY_ERRCODES = new Set(['M_CLIENT_PROOF_REQUIRED', 'M_CLIENT_PROOF_REPLAY'])
+const CLIENT_PROOF_SESSION_ERRCODES = new Set(['M_CLIENT_REVOKED', 'M_CLIENT_BINDING_MISMATCH'])
+const CLIENT_PROOF_REJECT_ERRCODES = new Set(['M_CLIENT_FORBIDDEN', 'M_CLIENT_ATTESTATION_REQUIRED'])
+
+/** 读取 Matrix 错误响应中的 errcode；只在 401/403 且启用 Proof 时克隆解析。 */
+async function readMatrixErrcode(response: Response): Promise<string | null> {
+  const status = (response as { status?: unknown }).status
+  if (status !== 401 && status !== 403) return null
+  try {
+    if (typeof response.clone !== 'function') return null
+    const payload = (await response.clone().json()) as { errcode?: unknown } | null
+    return typeof payload?.errcode === 'string' ? payload.errcode : null
+  } catch {
+    return null
+  }
+}
+
+function handleClientProofFailure(errcode: string, url: string, accessToken: string | null): void {
+  if (CLIENT_PROOF_SESSION_ERRCODES.has(errcode)) {
+    // 登录/注册/改密入口的设备不匹配是业务结论，不触发统一登出
+    if (/\/(login|register|account\/password)(\/|\?|$)/.test(url)) return
+    notifyClientProofSessionInvalid(errcode, accessToken)
+    return
+  }
+  if (CLIENT_PROOF_REJECT_ERRCODES.has(errcode)) {
+    logger.warn(`客户端接入被拒绝（${errcode}），仅支持官方桌面端/移动端: ${url}`)
+  }
+}
+
+/**
+ * 客户端 Proof 响应处理（仅 `VITE_CLIENT_PROOF_MODE != off` 时生效）：
+ * - `M_CLIENT_PROOF_REQUIRED` / `M_CLIENT_PROOF_REPLAY`：重新签名（新 nonce/ts）后重试一次；
+ * - `enforce` 下 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：触发统一登出；
+ * - `M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED`：记录告警并交由调用方展示错误。
+ */
+function wrapWithClientProofHandling(fetchFn: typeof globalThis.fetch): typeof globalThis.fetch {
+  return (async (input: URL | RequestInfo, init?: RequestInit) => {
+    const mode = getClientProofMode()
+    if (mode === 'off') return fetchFn(input, init)
+    const url = resolveRequestUrl(input)
+    const response = await fetchFn(input, init)
+    const errcode = await readMatrixErrcode(response)
+    if (!errcode) return response
+    const accessToken = extractAccessToken(url, input, init)
+    if (CLIENT_PROOF_RETRY_ERRCODES.has(errcode)) {
+      logger.warn(`客户端 Proof 校验未通过（${errcode}），重新签名后重试一次: ${url}`)
+      const retried = await fetchFn(input, init)
+      const retryErrcode = await readMatrixErrcode(retried)
+      if (retryErrcode && mode === 'enforce') handleClientProofFailure(retryErrcode, url, accessToken)
+      return retried
+    }
+    if (mode === 'enforce') handleClientProofFailure(errcode, url, accessToken)
+    return response
+  }) as typeof globalThis.fetch
+}
+
+/**
+ * 返回运行时感知的 `fetch`：Tauri 原生请求优先（可回退浏览器）、限流包装，
+ * 并在启用 `VITE_CLIENT_PROOF_MODE` 时统一接入客户端 Proof 注入与错误处理。
+ */
 export function getRuntimeAwareFetch(): typeof globalThis.fetch {
   let baseFetch: typeof globalThis.fetch
 
@@ -628,17 +701,15 @@ export function getRuntimeAwareFetch(): typeof globalThis.fetch {
     baseFetch = createTauriFetchWithBrowserFallback()
   } else {
     baseFetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
-      const response = await globalThis.fetch(input, withOmittedCredentials(init))
-      notifySessionInvalid(
-        resolveRequestUrl(input),
-        response,
-        extractAccessToken(resolveRequestUrl(input), input, init)
-      )
+      const url = resolveRequestUrl(input)
+      const prepared = await applyClientProofHeaders(url, init, input)
+      const response = await globalThis.fetch(input, withOmittedCredentials(prepared))
+      notifySessionInvalid(url, response, extractAccessToken(url, input, init))
       return response
     }) as typeof globalThis.fetch
   }
 
-  return createRateLimitedFetch(baseFetch)
+  return createRateLimitedFetch(wrapWithClientProofHandling(baseFetch))
 }
 
 /**

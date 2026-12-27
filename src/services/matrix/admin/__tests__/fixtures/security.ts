@@ -3,8 +3,6 @@ import type {
   FeatureFlagPage,
   FederationDestination,
   IpBlock,
-  SamlMapping,
-  SamlMappingPage,
   SecurityEvent,
   SecurityEventPage
 } from 'matrix-js-sdk/admin'
@@ -45,16 +43,6 @@ export function makeFederationDestination(overrides: Partial<FederationDestinati
     updated_ts: null,
     ...overrides
   }
-}
-
-/** 生成 `SamlMapping`（`name_id` 必填）。 */
-export function makeSamlMapping(nameId: string, overrides: Partial<SamlMapping> = {}): SamlMapping {
-  return { name_id: nameId, ...overrides }
-}
-
-/** 生成 `SamlMappingPage`，游标键是 `next_token`。 */
-export function makeSamlMappingPage(mappings: SamlMapping[], nextToken?: string): SamlMappingPage {
-  return { mappings, ...(nextToken !== undefined ? { next_token: nextToken } : {}) }
 }
 
 /** 生成安全事件，使用 SDK 的线格式字段名。 */

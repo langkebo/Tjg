@@ -21,7 +21,6 @@ export const MOBILE_ONLY_SPECS: readonly string[] = [
   'mobile-input-bar',
   'mobile-safe-area',
   'mobile-session-list',
-  'mobile-sso-login',
   'mobile-touch-targets',
   'my-hub-live',
   'my-hub-metrics',

@@ -241,12 +241,6 @@ export const getDesktopRoutes = (): Array<RouteRecordRaw> => [
         meta: { requiresAdmin: true }
       },
       {
-        path: 'saml',
-        name: 'adminSaml',
-        component: () => import('@/views/admin/AdminSaml.vue'),
-        meta: { requiresAdmin: true }
-      },
-      {
         path: 'maintenance',
         name: 'adminMaintenance',
         component: () => import('@/views/admin/AdminMaintenance.vue'),
@@ -347,12 +341,6 @@ export const getDesktopRoutes = (): Array<RouteRecordRaw> => [
         name: 'AdminInvitePolicy',
         component: () => import('@/views/admin/AdminInvitePolicy.vue'),
         meta: { title: '邀请策略', requiresAdmin: true }
-      },
-      {
-        path: '/admin/cas',
-        name: 'AdminCas',
-        component: () => import('@/views/admin/AdminCas.vue'),
-        meta: { title: 'CAS 管理', requiresAdmin: true }
       }
     ]
   },

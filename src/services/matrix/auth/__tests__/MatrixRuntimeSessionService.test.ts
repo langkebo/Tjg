@@ -26,7 +26,6 @@ const mockPort = {
     getHomeserverUrl: vi.fn(() => undefined),
     initialize: vi.fn(),
     login: vi.fn(),
-    completeSSOLogin: vi.fn(),
     loginWithToken: vi.fn(),
     logout: vi.fn()
   },
@@ -224,7 +223,6 @@ describe('MatrixRuntimeSessionService', () => {
     mockPort.matrix.getHomeserverUrl.mockReturnValue(undefined)
     mockPort.matrix.initialize.mockResolvedValue(undefined)
     mockPort.matrix.login.mockResolvedValue({ success: true, refreshToken: 'login-refresh-token' })
-    mockPort.matrix.completeSSOLogin.mockResolvedValue({ success: true, refreshToken: 'sso-refresh-token' })
     mockPort.matrix.loginWithToken.mockResolvedValue(true)
     mockPort.matrix.logout.mockResolvedValue(undefined)
 
@@ -335,48 +333,6 @@ describe('MatrixRuntimeSessionService', () => {
     expect(result).toEqual({
       uid: '@alice:example.com',
       accessToken: 'access-token'
-    })
-  })
-
-  it('restores runtime state after sso token login with session-bound endpoints', async () => {
-    mockPort.matrix.getUserId.mockReturnValue('@sso:example.com')
-    mockPort.matrix.getAccessToken.mockReturnValue('sso-access-token')
-
-    const service = createService()
-    const result = await service.loginWithSsoToken({
-      loginToken: 'login-token',
-      account: 'alice',
-      displayName: 'Alice SSO',
-      avatar: 'mxc://sso-avatar',
-      client: 'PC'
-    })
-
-    expect(mockPort.matrix.initialize).toHaveBeenCalledWith({
-      homeserverUrl: 'https://matrix-session.example.com',
-      identityServerUrl: 'https://identity-session.example.com',
-      allowInsecureHttp: false
-    })
-    expect(mockPort.matrix.completeSSOLogin).toHaveBeenCalledWith('login-token')
-    expect(mockInvoke).toHaveBeenCalledWith('switch_user_database', { uid: '@sso:example.com' })
-    expect(mockInvoke).toHaveBeenCalledWith('update_token', {
-      req: {
-        uid: '@sso:example.com',
-        token: 'sso-access-token',
-        refreshToken: 'sso-refresh-token'
-      }
-    })
-    expect(mockPort.loginHistory.addLoginHistory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        uid: '@sso:example.com',
-        name: 'Alice SSO',
-        account: 'alice',
-        avatar: 'mxc://sso-avatar',
-        client: 'PC'
-      })
-    )
-    expect(result).toEqual({
-      uid: '@sso:example.com',
-      accessToken: 'sso-access-token'
     })
   })
 

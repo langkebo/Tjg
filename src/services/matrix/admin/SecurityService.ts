@@ -11,7 +11,6 @@ import type {
   AdminSecurityEventsPage,
   FederationDestination
 } from './AdminTypes'
-import { AdminSamlMethods } from './SecuritySamlMethods'
 
 const logger = createLogger('SecurityService')
 
@@ -58,8 +57,6 @@ export interface AdminFeatureFlagInput {
   targets?: AdminFeatureFlagTarget[]
 }
 
-export type { SamlConfigResponse, SamlMetadataResponse } from './SecuritySamlMethods'
-
 /** `getExperimentalFeatures` 中单个实验性开关的摘要。 */
 export interface ExperimentalFeatureInfo {
   enabled: boolean
@@ -79,11 +76,10 @@ export interface ExperimentalFeaturesResponse {
   [flagKey: string]: ExperimentalFeatureInfo
 }
 
-export class AdminSecurityService extends AdminSamlMethods {
+export class AdminSecurityService {
   protected readonly sdkAdmin: SecurityDomainSdkGetter
 
   constructor(sdkAdmin: SecurityDomainSdkGetter) {
-    super()
     this.sdkAdmin = sdkAdmin
   }
 

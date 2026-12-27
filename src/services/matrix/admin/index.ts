@@ -25,13 +25,6 @@ export type {
 } from './AdminCallbackService'
 export { adminCallbackService } from './AdminCallbackService'
 export type {
-  CasServiceCreateRequest,
-  CasServiceInfo,
-  CasSetAttributeRequest,
-  CasUserAttribute
-} from './AdminCasService'
-export { adminCasService } from './AdminCasService'
-export type {
   CleanupAllResponse,
   CleanupRoomsResponse,
   CleanupTokensResponse

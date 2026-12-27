@@ -196,15 +196,6 @@
       "owner": "mobile"
     },
     {
-      "name": "mobile-sso-login",
-      "file": "e2e/mobile-sso-login.spec.ts",
-      "routeSet": "mobile",
-      "live": false,
-      "oracle": "dom",
-      "covers": ["auth-sso"],
-      "owner": "mobile"
-    },
-    {
       "name": "mobile-touch-targets",
       "file": "e2e/mobile-touch-targets.spec.ts",
       "routeSet": "mobile",

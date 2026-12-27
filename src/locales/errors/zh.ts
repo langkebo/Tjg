@@ -13,6 +13,12 @@ export const errorMessagesZh: Record<string, string> = {
   FORBIDDEN: '权限不足，无法执行此操作',
   M_GUEST_ACCESS_FORBIDDEN: '访客无法执行此操作，请注册或登录',
   M_USER_DEACTIVATED: '账号已被停用，请联系管理员',
+  M_CLIENT_PROOF_REQUIRED: '客户端身份校验失败，请重试',
+  M_CLIENT_PROOF_REPLAY: '请求校验已过期，请重试',
+  M_CLIENT_FORBIDDEN: '仅支持官方桌面端或移动端访问',
+  M_CLIENT_REVOKED: '当前设备已被吊销，请重新登录',
+  M_CLIENT_ATTESTATION_REQUIRED: '需要更新客户端后才能继续使用',
+  M_CLIENT_BINDING_MISMATCH: '登录设备与当前会话不匹配，请重新登录',
 
   // 限流类
   M_LIMIT_EXCEEDED: '请求过于频繁，请稍后重试',

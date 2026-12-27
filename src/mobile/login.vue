@@ -72,17 +72,13 @@
 
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
-import { showFailToast } from 'vant'
 import { useI18n } from 'vue-i18n'
 import { useMitt } from '@/composables/common/useMitt'
-import { useSessionActions } from '@/composables/user/useSessionActions'
-import { MittEnum } from '@/enums'
 import router from '@/router'
 import type { UserInfoType } from '@/services/types'
 import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useLoginHistoriesStore } from '@/stores/domains/user/loginHistory'
 import { AvatarUtils } from '@/utils/AvatarUtils'
-import { createLogger } from '@/utils/Logger'
 import { isIOS } from '@/utils/PlatformConstants'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
 import { WsResponseMessageType } from '../services/legacy/wsType'
@@ -90,9 +86,6 @@ import { useSettingStore } from '../stores/domains/settings/setting'
 import MobileLoginForm from './components/login/MobileLoginForm.vue'
 import MobileRegisterForm from './components/login/MobileRegisterForm.vue'
 import { getMobileLastChatRoom } from './platform/lastChatRoomStorage'
-
-const logger = createLogger('MobileLogin')
-const { loginWithSsoToken } = useSessionActions()
 
 const { t } = useI18n()
 const loginHistoriesStore = useLoginHistoriesStore()
@@ -143,51 +136,6 @@ const refreshAvatar = useDebounceFn((newAccount: string) => {
     userInfo.value.avatar = '/logo.png'
   }
 }, 300)
-
-const handleSsoLoginCallback = async (): Promise<boolean> => {
-  const urlParams = new URLSearchParams(window.location.search)
-  const loginToken = urlParams.get('loginToken') || urlParams.get('login_token')
-  if (!loginToken) {
-    return false
-  }
-
-  loading.value = true
-  loginText.value = t('login.status.logging_in')
-  loginDisabled.value = true
-
-  try {
-    await loginWithSsoToken({
-      loginToken,
-      client: 'MOBILE'
-    })
-
-    useMitt.emit(MittEnum.MSG_INIT)
-
-    const callbackUrl = new URL(window.location.href)
-    callbackUrl.searchParams.delete('loginToken')
-    callbackUrl.searchParams.delete('login_token')
-    window.history.replaceState({}, '', callbackUrl.toString())
-
-    await router.push('/mobile/home')
-    return true
-  } catch (error) {
-    logger.error('Failed to complete mobile SSO login callback', error)
-
-    const err = error as { errcode?: string; message?: string; httpStatus?: number }
-    if (err.errcode === 'M_UNKNOWN_TOKEN' || err.errcode === 'M_MISSING_TOKEN' || err.httpStatus === 401) {
-      showFailToast(t('error.matrix.unknown_token'))
-    } else if (err.message?.includes('expired') || err.message?.includes('token')) {
-      showFailToast(t('error.matrix.unknown_token'))
-    } else {
-      showFailToast(t('login.sso_login_failed'))
-    }
-
-    loading.value = false
-    loginDisabled.value = false
-    loginText.value = t('login.button.login.default')
-    return false
-  }
-}
 
 const onSelectAccount = (item: UserInfoType) => {
   selectAccount(item)
@@ -245,10 +193,6 @@ onMounted(async () => {
   }
 
   await invokeSilently('hide_splash_screen')
-
-  if (await handleSsoLoginCallback()) {
-    return
-  }
 
   // 已有可用会话时不再展示登录表单：登录页可能被深链/历史回退/通知冷启动带到前台，
   // 此时留在登录页会让用户误以为掉线。直接 replace，避免登录页残留可回退的历史记录。

@@ -31,10 +31,13 @@
     "server_unavailable": "Server temporarily unavailable, please try later",
     "timeout": "Request timed out, please check your network and try again",
     "uia_required": "Additional authentication is required to continue",
-    "saml_binding_required": "Please bind a local account before completing sign-in",
-    "oidc_not_enabled": "OIDC login is not enabled on this server",
-    "cas_not_enabled": "CAS login is not enabled on this server",
-    "unknown": "Operation failed, please try again"
+    "unknown": "Operation failed, please try again",
+    "client_proof_required": "Client identity verification failed, please try again",
+    "client_proof_replay": "Request verification expired, please try again",
+    "client_forbidden": "Only the official desktop or mobile app is supported",
+    "client_revoked": "This device has been revoked, please log in again",
+    "client_attestation_required": "Please update the app to continue",
+    "client_binding_mismatch": "Session does not match this device, please log in again"
   },
   "cmd": {
     "admin_not_logged_in": "Your session has expired, please log in again",
@@ -54,8 +57,6 @@
     "oauth_state_invalid": "Invalid authorization state",
     "oauth_state_invalid_chars": "Authorization state contains invalid characters",
     "oauth_local_server_start_failed": "Failed to start the local authorization server (port may be in use): {detail}",
-    "cas_login_scheme_invalid": "CAS login URL must use http/https",
-    "cas_login_origin_mismatch": "CAS login URL must share the server origin",
     "screenshot_invalid_arg": "Invalid screenshot argument: {detail}",
     "upload_source_missing": "Upload source file not found: {detail}",
     "upload_path_outside_app_data": "Reading files outside the app data directory is not allowed: {detail}",

@@ -50,11 +50,6 @@ const BASE = HOMESERVER_URL.replace(/\/+$/, '')
 /** @type {Probe[]} */
 const PROBES = [
   {
-    domain: 'SAML',
-    name: 'getSamlConfig',
-    path: '/_synapse/admin/v1/saml/config'
-  },
-  {
     domain: 'Security',
     name: 'getSecurityEvents',
     path: '/_synapse/admin/v1/security/events?limit=1',

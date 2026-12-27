@@ -43,7 +43,6 @@ function makeClient() {
     loginRequest: vi.fn(),
     login,
     loginFlows: vi.fn(),
-    getSsoLoginUrl: vi.fn(() => 'http://sso.url'),
     refreshToken: vi.fn(),
     setAccessToken: vi.fn(),
     getUserId: vi.fn(() => '@alice:hs'),
@@ -241,90 +240,6 @@ describe('MatrixClientAuth.login', () => {
     await auth.login('alice', 'pw')
 
     expect(localStorage.getItem('tjg.persistedDeviceId:alice')).toBe('NEW-DEV')
-  })
-})
-
-describe('MatrixClientAuth.getSSOLoginUrl', () => {
-  it('无 client 时抛出未初始化错误', async () => {
-    const { auth } = makeAuth()
-    await expect(auth.getSSOLoginUrl()).rejects.toThrow('matrix_error.common.client_not_initialized')
-  })
-
-  it('返回 SSO 登录 URL（不再传第二参/IdP —— 第二参是 loginType 且会拼进路径段，W-06）', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    client.loginFlows.mockResolvedValue({ flows: [{ type: 'm.login.sso' }] })
-
-    const url = await auth.getSSOLoginUrl()
-
-    // 旧调用是 `(href, 'Tjg Client', identityProviderId)` ⇒ 拼出
-    // `/_matrix/client/v3/login/Tjg%20Client/redirect/…` ⇒ 404
-    expect(client.getSsoLoginUrl).toHaveBeenCalledWith(window.location.href)
-    expect(url).toBe('http://sso.url')
-  })
-
-  it('无 sso flow 时抛出不支持错误', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    client.loginFlows.mockResolvedValue({ flows: [{ type: 'm.login.password' }] })
-
-    await expect(auth.getSSOLoginUrl()).rejects.toThrow('matrix_error.auth.sso_not_supported')
-  })
-
-  it('loginFlows 抛错时向上抛出', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    client.loginFlows.mockRejectedValue(new Error('network down'))
-
-    await expect(auth.getSSOLoginUrl()).rejects.toThrow('network down')
-  })
-})
-
-describe('MatrixClientAuth.completeSSOLogin', () => {
-  beforeEach(() => {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('tjg.persistedDeviceId:')) localStorage.removeItem(key)
-    }
-  })
-
-  it('无 client 时返回客户端未初始化', async () => {
-    const { auth } = makeAuth()
-    const result = await auth.completeSSOLogin('sso-token')
-    expect(result).toEqual({ success: false, error: '客户端未初始化' })
-  })
-
-  it('SSO 登录成功', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    client.login.mockResolvedValue(makeLoginResponse())
-
-    const result = await auth.completeSSOLogin('sso-token')
-
-    expect(client.login).toHaveBeenCalledWith('m.login.token', { token: 'sso-token' })
-    expect(result.success).toBe(true)
-    expect(deps.lifecycle.initialize).toHaveBeenCalled()
-  })
-
-  it('SDK SSO 登录失败时返回错误并置 ERROR（不再自行 HTTP 重放）', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    deps.connectionManager.getConfig.mockReturnValue({ homeserverUrl: 'https://hs' })
-    client.login.mockRejectedValue(new Error('fetch failed'))
-
-    const result = await auth.completeSSOLogin('sso-token')
-
-    expect(result).toEqual({ success: false, error: 'fetch failed' })
-    expect(deps.connectionManager.updateConnectionState).toHaveBeenCalledWith('ERROR')
-  })
-
-  it('SSO 登录成功后持久化 deviceId，供下次登录复用', async () => {
-    const { auth, deps, client } = makeAuth()
-    deps.connectionManager.getClient.mockReturnValue(client)
-    client.login.mockResolvedValue(makeLoginResponse({ user_id: '@alice:hs', device_id: 'SSO-DEV' }))
-
-    await auth.completeSSOLogin('sso-token')
-
-    expect(localStorage.getItem('tjg.persistedDeviceId:@alice:hs')).toBe('SSO-DEV')
   })
 })
 

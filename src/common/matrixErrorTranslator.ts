@@ -106,6 +106,42 @@ const ERROR_MAP: Record<string, TranslatedError> = {
     level: 'toast',
     recoverable: false,
     action: 'none'
+  },
+  M_CLIENT_PROOF_REQUIRED: {
+    userMessage: 'error.matrix.client_proof_required',
+    level: 'toast',
+    recoverable: true,
+    action: 'retry'
+  },
+  M_CLIENT_PROOF_REPLAY: {
+    userMessage: 'error.matrix.client_proof_replay',
+    level: 'toast',
+    recoverable: true,
+    action: 'retry'
+  },
+  M_CLIENT_FORBIDDEN: {
+    userMessage: 'error.matrix.client_forbidden',
+    level: 'dialog',
+    recoverable: false,
+    action: 'none'
+  },
+  M_CLIENT_REVOKED: {
+    userMessage: 'error.matrix.client_revoked',
+    level: 'dialog',
+    recoverable: true,
+    action: 'relogin'
+  },
+  M_CLIENT_ATTESTATION_REQUIRED: {
+    userMessage: 'error.matrix.client_attestation_required',
+    level: 'dialog',
+    recoverable: false,
+    action: 'none'
+  },
+  M_CLIENT_BINDING_MISMATCH: {
+    userMessage: 'error.matrix.client_binding_mismatch',
+    level: 'dialog',
+    recoverable: true,
+    action: 'relogin'
   }
 }
 
@@ -231,15 +267,6 @@ export function translateMatrixError(
   const errorName = err instanceof Error ? err.name : ''
   // SDK `.10` typed errors：无 Matrix errcode（或被包装成合成码）时按类名兜底，
   // 避免登录/参数/重试失败落到「未知错误」或原始英文。
-  if (errorName === 'OidcNotEnabledError') {
-    return { userMessage: 'error.matrix.oidc_not_enabled', level: 'toast', recoverable: false, action: 'none' }
-  }
-  if (errorName === 'CasNotEnabledError') {
-    return { userMessage: 'error.matrix.cas_not_enabled', level: 'toast', recoverable: false, action: 'none' }
-  }
-  if (errorName === 'SamlBindingRequiredError' || errcode === 'M_SAML_BINDING_REQUIRED') {
-    return { userMessage: 'error.matrix.saml_binding_required', level: 'toast', recoverable: false, action: 'none' }
-  }
   if (errorName === 'UIAError' || errcode === 'M_UIA_REQUIRED') {
     return { userMessage: 'error.matrix.uia_required', level: 'toast', recoverable: true, action: 'none' }
   }

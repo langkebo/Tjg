@@ -1,13 +1,11 @@
 /**
- * admin composable 测试夹具（应用服务 / 审计 / SAML / 联邦 / 配额 / 功能开关）。
+ * admin composable 测试夹具（应用服务 / 审计 / 联邦 / 配额 / 功能开关）。
  *
  * 类型全部从服务层真实契约推导：
  * - 应用服务：`AdminApplicationService.getApplicationServices()` → `{ services, nextToken? }`，
  *   条目来自 `GET /_synapse/admin/v1/app_services`（`as_id` / `sender_localpart` 为 snake_case）；
  * - 审计：`AdminTypes.AdminAuditLogPage`（`{ logs, next_batch? }`），
  *   条目 wire 为 `event_id` / `actor_id` / `action` / `created_ts`；
- * - SAML：`SecurityService.SamlMetadataResponse` 与 SDK `SamlMapping`（`name_id` 必填，
- *   其余字段经索引签名透传）；
  * - 联邦：`FederationCachePage` / `PendingFederationPage` / `PendingFederationServer`；
  * - 配额：`ServerQuota`；功能开关：`SecurityService.AdminFeatureFlag`。
  *
@@ -28,8 +26,7 @@ import type {
   ServerQuota
 } from '@/services/matrix/admin/AdminTypes'
 import type { AdminApplicationService, ApplicationServiceResponse } from '@/services/matrix/admin/ApplicationService'
-import type { AdminFeatureFlag, SamlMetadataResponse } from '@/services/matrix/admin/SecurityService'
-import type { SamlMapping } from '@/services/matrix/sdk'
+import type { AdminFeatureFlag } from '@/services/matrix/admin/SecurityService'
 
 type ApplicationServicesResponse = Awaited<ReturnType<AdminApplicationService['getApplicationServices']>>
 
@@ -73,29 +70,9 @@ export function makeAuditLogPage(entries: AdminAuditLogEntry[] = []): AdminAudit
   return { logs: entries }
 }
 
-/** `GET /_synapse/admin/v1/saml/metadata` 响应 */
-export function makeSamlMetadata(overrides: SamlMetadataResponse = {}): SamlMetadataResponse {
-  return {
-    entity_id: 'https://idp.example.org/metadata',
-    ...overrides
-  }
-}
-
 /** `purgeMediaCache()` 响应 */
 export function makePurgeMediaCacheResult(deleted = 0): { deleted: number } {
   return { deleted }
-}
-
-/** `getSamlMapping()` 响应（`name_id` 必填，`display_name` 经索引签名透传） */
-export function makeSamlMapping(
-  overrides: { name_id?: string; user_id?: string; display_name?: string } = {}
-): SamlMapping {
-  return {
-    name_id: 'alice@idp',
-    user_id: '@alice:example.org',
-    display_name: 'Alice',
-    ...overrides
-  }
 }
 
 export function makeFederationCacheEntry(overrides: Partial<FederationCacheEntry> = {}): FederationCacheEntry {

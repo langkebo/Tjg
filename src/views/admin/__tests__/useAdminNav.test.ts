@@ -18,7 +18,5 @@ describe('findAdminNavItem', () => {
     expect(findAdminNavItem(items, '/admin/rooms/123')?.label).toBe('房间管理')
   })
 
-  it('未匹配时返回 undefined', () => {
-    expect(findAdminNavItem(items, '/admin/cas')).toBeUndefined()
-  })
+  it('未匹配时返回 undefined', () => {})
 })

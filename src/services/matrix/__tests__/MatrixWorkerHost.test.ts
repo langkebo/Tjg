@@ -233,10 +233,10 @@ describe('MatrixWorkerHost', () => {
       type: 'getLoginFlows',
       id: sent.id,
       success: true,
-      data: { flows: [{ type: 'm.login.password' }, { type: 'm.login.sso' }] }
+      data: { flows: [{ type: 'm.login.password' }, { type: 'm.login.token' }] }
     })
     await expect(promise).resolves.toEqual({
-      flows: [{ type: 'm.login.password' }, { type: 'm.login.sso' }]
+      flows: [{ type: 'm.login.password' }, { type: 'm.login.token' }]
     })
   })
 

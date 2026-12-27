@@ -171,12 +171,6 @@ export function useAdminNav() {
           icon: 'retention'
         },
         {
-          path: '/admin/saml',
-          label: t('admin.nav.saml'),
-          icon: 'saml',
-          optionalCapability: 'saml'
-        },
-        {
           path: '/admin/app-services',
           label: t('admin.nav.appServices'),
           icon: 'appServices'
@@ -226,11 +220,6 @@ export function useAdminNav() {
           path: '/admin/invite-policy',
           label: t('admin.nav.invitePolicy'),
           icon: 'invitePolicy'
-        },
-        {
-          path: '/admin/cas',
-          label: t('admin.nav.cas'),
-          icon: 'cas'
         }
       ]
     }

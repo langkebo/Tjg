@@ -61,13 +61,6 @@ export interface MatrixPasswordLoginOptions extends MatrixPostLoginBootstrapOpti
   switchDatabase?: boolean
 }
 
-export interface MatrixSsoLoginOptions extends MatrixPostLoginBootstrapOptions {
-  loginToken: string
-  persistTokens?: boolean
-  persistUserInfo?: boolean
-  switchDatabase?: boolean
-}
-
 export interface ResetMatrixRuntimeSessionOptions {
   preserveTokens?: boolean
 }
@@ -96,7 +89,6 @@ export interface SessionStorePort {
     login(username: string, password: string, deviceName?: string, mfaCode?: string): Promise<LoginResult>
     registerGuest(deviceName?: string): Promise<LoginResult>
     applyGuestUpgrade(userId: string, accessToken: string): void
-    completeSSOLogin(loginToken: string): Promise<LoginResult>
     loginWithToken(accessToken: string, userId: string, refreshToken?: string): Promise<boolean>
     stopClient(): Promise<void>
     logout(): Promise<void>

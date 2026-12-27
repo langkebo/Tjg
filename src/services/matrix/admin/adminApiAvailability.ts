@@ -143,11 +143,9 @@ export function describeAdminApiAvailability(availability: AdminApiAvailability)
  * 后台可选能力：只有当 homeserver 通过 `unstable_features` **明确发布**对应标志时，
  * 才能确定该能力可用。未发布视为"未知"，继续保留菜单（避免把现有页面整体隐藏）。
  */
-export type AdminOptionalCapability = 'saml' | 'oidc' | 'worker' | 'modules'
+export type AdminOptionalCapability = 'worker' | 'modules'
 
 const ADMIN_OPTIONAL_CAPABILITY_FLAGS: Record<AdminOptionalCapability, string> = {
-  saml: 'io.hula.saml',
-  oidc: 'io.hula.oidc',
   worker: 'io.hula.worker',
   modules: 'io.hula.modules'
 }

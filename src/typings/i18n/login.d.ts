@@ -50,30 +50,6 @@ export type Messages = {
     "gitee": "使用 Gitee 登录",
     "github": "使用 GitHub 登录"
   },
-  "sso": {
-    "unavailable_feature": "第三方登录功能暂未开放，请使用账号密码登录",
-    "label": "SSO 单点登录",
-    "failed": "SSO 登录失败，请重试"
-  },
-  "cas": {
-    "label": "CAS 单点登录",
-    "failed": "CAS 登录失败，请重试"
-  },
-  "oidc": {
-    "processing": "正在处理 OIDC 登录...",
-    "error_title": "登录失败",
-    "success_title": "登录成功",
-    "login_success": "OIDC 登录成功",
-    "back_to_login": "返回登录",
-    "retry": "重试",
-    "go_home": "进入首页",
-    "missing_params": "缺少必要的登录参数 (code/state)",
-    "token_exchange_failed": "OIDC 令牌交换失败",
-    "matrix_token_failed": "获取 Matrix 访问令牌失败",
-    "unsupported_title": "服务端未启用 OIDC 登录",
-    "unsupported_message": "当前服务端未提供 OIDC 认证能力，请使用账号密码或二维码登录。",
-    "unknown_error": "发生未知错误"
-  },
   "status": {
     "logging_in": "登录中...",
     "success_redirect": "登录成功，正在跳转...",
@@ -261,7 +237,6 @@ export type Messages = {
     "save_failed": "服务器配置保存失败",
     "reset_success": "已恢复默认服务器配置"
   },
-  "sso_login_failed": "SSO 登录失败",
   "remote_login": {
     "unknown_ip": "未知IP",
     "title": "异地登录提醒",
@@ -316,24 +291,6 @@ export type KeyPaths =
   | "login.guest"
   | "login.third_party.gitee"
   | "login.third_party.github"
-  | "login.sso.unavailable_feature"
-  | "login.sso.label"
-  | "login.sso.failed"
-  | "login.cas.label"
-  | "login.cas.failed"
-  | "login.oidc.processing"
-  | "login.oidc.error_title"
-  | "login.oidc.success_title"
-  | "login.oidc.login_success"
-  | "login.oidc.back_to_login"
-  | "login.oidc.retry"
-  | "login.oidc.go_home"
-  | "login.oidc.missing_params"
-  | "login.oidc.token_exchange_failed"
-  | "login.oidc.matrix_token_failed"
-  | "login.oidc.unsupported_title"
-  | "login.oidc.unsupported_message"
-  | "login.oidc.unknown_error"
   | "login.status.logging_in"
   | "login.status.success_redirect"
   | "login.status.service_disconnected"
@@ -459,7 +416,6 @@ export type KeyPaths =
   | "login.server_config.save_success"
   | "login.server_config.save_failed"
   | "login.server_config.reset_success"
-  | "login.sso_login_failed"
   | "login.remote_login.unknown_ip"
   | "login.remote_login.title"
   | "login.remote_login.description"

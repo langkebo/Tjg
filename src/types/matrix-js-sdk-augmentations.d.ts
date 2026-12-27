@@ -116,8 +116,6 @@ declare module 'matrix-js-sdk' {
     displayname?: string
   }
 
-  // ==================== OIDC ====================
-
   // ==================== Push ====================
   // 这些类型在 SDK `@types/PushRules` 中已有规范定义，此处显式重声明以
   // 保证在本 augmentation 场景下（declare module 'matrix-js-sdk' 覆盖了

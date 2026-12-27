@@ -1,0 +1,195 @@
+import { invoke } from '@tauri-apps/api/core'
+import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MittEnum } from '@/enums/chat'
+import { __resetRuntimeFetchWarningForTests, getRuntimeAwareFetch } from '../runtimeFetch'
+
+const { warnMock, debugMock, emitMock } = vi.hoisted(() => ({
+  warnMock: vi.fn(),
+  debugMock: vi.fn(),
+  emitMock: vi.fn()
+}))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn()
+}))
+
+vi.mock('@tauri-apps/plugin-http', () => ({
+  fetch: vi.fn()
+}))
+
+vi.mock('@/composables/common/useMitt', () => ({
+  useMitt: {
+    emit: emitMock,
+    on: vi.fn(),
+    off: vi.fn()
+  }
+}))
+
+vi.mock('@/utils/Logger', () => ({
+  createLogger: () => ({
+    warn: warnMock,
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: debugMock
+  })
+}))
+
+const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>
+const nativeFetchMock = nativeFetch as unknown as ReturnType<typeof vi.fn>
+
+function jsonErrorResponse(status: number, errcode: string): Response {
+  const payload = { errcode, error: errcode }
+  return {
+    ok: false,
+    status,
+    headers: { get: () => null },
+    clone: () => ({ json: async () => payload })
+  } as unknown as Response
+}
+
+function okResponse(): Response {
+  return { ok: true, status: 200, headers: { get: () => null } } as unknown as Response
+}
+
+let nonceCounter = 0
+
+function mockSignedHeaders(): void {
+  invokeMock.mockImplementation(async (_command: string, args: { method: string; path: string }) => {
+    nonceCounter += 1
+    return {
+      proofVersion: '1',
+      installId: 'install-1',
+      keyId: 'key-1',
+      timestamp: String(1700000000000 + nonceCounter),
+      nonce: `nonce-${String(nonceCounter).padStart(16, '0')}`,
+      tokenHash: 'a'.repeat(64),
+      proof: `v1.payload-${args.method}-${nonceCounter}.signature`,
+      publicKey: 'eyJjcnYiOiJQLTI1NiJ9'
+    }
+  })
+}
+
+describe('runtimeFetch client proof integration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    __resetRuntimeFetchWarningForTests()
+    nonceCounter = 0
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: {},
+      location: { origin: 'http://localhost' }
+    } as unknown as Window & { __TAURI_INTERNALS__: unknown })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('does not call the signing command when mode is off', async () => {
+    nativeFetchMock.mockResolvedValue(okResponse())
+    const runtimeFetch = getRuntimeAwareFetch()
+    await runtimeFetch('http://localhost:8008/_matrix/client/v3/login', { method: 'POST' })
+    expect(invokeMock).not.toHaveBeenCalled()
+    expect(nativeFetchMock).toHaveBeenCalledWith('http://localhost:8008/_matrix/client/v3/login', {
+      credentials: 'omit',
+      method: 'POST'
+    })
+  })
+
+  it('injects proof headers in enforce mode', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(okResponse())
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync?timeout=30000', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(invokeMock).toHaveBeenCalledWith('sign_client_proof', {
+      method: 'GET',
+      path: '/_matrix/client/v3/sync?timeout=30000',
+      token: 'token-1',
+      includePublicKey: false
+    })
+    const [, init] = nativeFetchMock.mock.calls[0] as [string, RequestInit]
+    const headers = init.headers as Record<string, string>
+    expect(headers['X-Tjg-Proof-Version']).toBe('1')
+    expect(headers['X-Tjg-Proof']).toContain('v1.payload-GET-1.signature')
+    expect(headers.Authorization).toBe('Bearer token-1')
+    expect(init.credentials).toBe('omit')
+  })
+
+  it('regenerates proof with a fresh nonce when the server reports replay', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock
+      .mockResolvedValueOnce(jsonErrorResponse(403, 'M_CLIENT_PROOF_REPLAY'))
+      .mockResolvedValueOnce(okResponse())
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.ok).toBe(true)
+    expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(nativeFetchMock).toHaveBeenCalledTimes(2)
+    const firstNonce = (nativeFetchMock.mock.calls[0][1] as RequestInit & { headers: Record<string, string> }).headers[
+      'X-Tjg-Nonce'
+    ]
+    const secondNonce = (nativeFetchMock.mock.calls[1][1] as RequestInit & { headers: Record<string, string> }).headers[
+      'X-Tjg-Nonce'
+    ]
+    expect(firstNonce).not.toBe(secondNonce)
+  })
+
+  it('emits SESSION_AUTH_INVALID when the device is revoked in enforce mode', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_REVOKED'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(emitMock).toHaveBeenCalledWith(MittEnum.SESSION_AUTH_INVALID, {
+      accessToken: 'token-1',
+      reason: 'M_CLIENT_REVOKED'
+    })
+  })
+
+  it('forbids browser fetch fallback in production enforce mode', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    vi.stubEnv('PROD', true)
+    mockSignedHeaders()
+    const browserFetch = vi.fn().mockResolvedValue(okResponse())
+    vi.stubGlobal('fetch', browserFetch)
+    nativeFetchMock.mockRejectedValue(new Error('url not allowed on the configured scope'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    await expect(runtimeFetch('http://localhost:8008/_matrix/client/v3/sync')).rejects.toThrow(/not allowed/)
+    expect(browserFetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps browser fetch fallback available outside production enforce', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    const browserFetch = vi.fn().mockResolvedValue(okResponse())
+    vi.stubGlobal('fetch', browserFetch)
+    nativeFetchMock.mockRejectedValue(new Error('url not allowed on the configured scope'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync')
+    expect(response.ok).toBe(true)
+    expect(browserFetch).toHaveBeenCalledTimes(1)
+  })
+})

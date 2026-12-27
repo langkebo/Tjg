@@ -17,7 +17,14 @@ export const AUTH_ERRCODES = new Set([
   'M_MISSING_TOKEN',
   'M_UNAUTHORIZED',
   'M_FORBIDDEN',
-  'M_GUEST_ACCESS_FORBIDDEN'
+  'M_GUEST_ACCESS_FORBIDDEN',
+  // app_only 客户端 Proof 错误码（synapse-rust client_access 中间件）
+  'M_CLIENT_PROOF_REQUIRED',
+  'M_CLIENT_PROOF_REPLAY',
+  'M_CLIENT_FORBIDDEN',
+  'M_CLIENT_REVOKED',
+  'M_CLIENT_ATTESTATION_REQUIRED',
+  'M_CLIENT_BINDING_MISMATCH'
 ])
 
 /** 参数校验类 errcode。 */
@@ -68,7 +75,13 @@ export const I18N_KEY_MAP: Record<string, string> = {
   M_UNSUPPORTED_ROOM_VERSION: 'error.matrix.unsupported_room_version',
   M_INCOMPATIBLE_ROOM_VERSION: 'error.matrix.incompatible_room_version',
   FRIEND_ALREADY_EXISTS: 'error.matrix.friend_exists',
-  FRIEND_REQUEST_PENDING: 'error.matrix.friend_pending'
+  FRIEND_REQUEST_PENDING: 'error.matrix.friend_pending',
+  M_CLIENT_PROOF_REQUIRED: 'error.matrix.client_proof_required',
+  M_CLIENT_PROOF_REPLAY: 'error.matrix.client_proof_replay',
+  M_CLIENT_FORBIDDEN: 'error.matrix.client_forbidden',
+  M_CLIENT_REVOKED: 'error.matrix.client_revoked',
+  M_CLIENT_ATTESTATION_REQUIRED: 'error.matrix.client_attestation_required',
+  M_CLIENT_BINDING_MISMATCH: 'error.matrix.client_binding_mismatch'
 }
 
 /**
@@ -86,8 +99,5 @@ export const FALLBACK_I18N_KEYS: ReadonlySet<string> = new Set<string>([
   'error.matrix.server_unavailable',
   'error.matrix.timeout',
   'error.matrix.uia_required',
-  'error.matrix.saml_binding_required',
-  'error.matrix.oidc_not_enabled',
-  'error.matrix.cas_not_enabled',
   'error.matrix.unknown'
 ])

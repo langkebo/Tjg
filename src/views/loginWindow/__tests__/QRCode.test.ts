@@ -142,13 +142,6 @@ vi.mock('@/components/rendezvous/RendezvousSessionManager.vue', () => ({
   default: { name: 'RendezvousSessionManager', template: '<div />' }
 }))
 
-vi.mock('./ThirdPartyLogin.vue', () => ({
-  default: {
-    name: 'ThirdPartyLogin',
-    template: '<div class="third-party-login" />'
-  }
-}))
-
 vi.mock('@/components/windows/ActionBar.vue', () => ({
   default: {
     name: 'ActionBar',

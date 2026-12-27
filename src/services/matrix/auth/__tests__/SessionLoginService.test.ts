@@ -85,7 +85,6 @@ function createMockHost(overrides?: Partial<SessionRuntimeHost>): {
     login: vi.fn().mockResolvedValue({ success: true, refreshToken: 'refresh-token' }),
     registerGuest: vi.fn().mockResolvedValue({ success: true, refreshToken: 'guest-refresh-token' }),
     applyGuestUpgrade: vi.fn(),
-    completeSSOLogin: vi.fn().mockResolvedValue({ success: true, refreshToken: 'sso-refresh-token' }),
     getUserId: vi.fn().mockReturnValue('@alice:test'),
     getAccessToken: vi.fn().mockReturnValue('access-token'),
     getLastError: vi.fn().mockReturnValue(undefined),
@@ -106,7 +105,6 @@ function createMockHost(overrides?: Partial<SessionRuntimeHost>): {
       login: mocks.login,
       registerGuest: mocks.registerGuest,
       applyGuestUpgrade: mocks.applyGuestUpgrade,
-      completeSSOLogin: mocks.completeSSOLogin,
       loginWithToken: vi.fn().mockResolvedValue(true),
       logout: vi.fn().mockResolvedValue(undefined)
     },
@@ -366,71 +364,6 @@ describe('SessionLoginService.loginWithPassword', () => {
         homeserverUrl: 'https://matrix.test'
       })
     ).rejects.toThrow('init failed')
-  })
-})
-
-describe('SessionLoginService.loginWithSsoToken', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('throws when the sso login token is empty', async () => {
-    const { host } = createMockHost()
-    const service = new SessionLoginService(host)
-
-    await expect(service.loginWithSsoToken({ loginToken: '' })).rejects.toThrow('matrix_error.auth.sso_token_missing')
-  })
-
-  it('authenticates with an SSO token and bootstraps the session', async () => {
-    const { host, mocks } = createMockHost()
-    const service = new SessionLoginService(host)
-
-    const result = await service.loginWithSsoToken({
-      loginToken: 'sso-token',
-      account: 'alice',
-      displayName: 'Alice',
-      avatar: 'mxc://test/abc',
-      client: 'PC'
-    })
-
-    expect(result).toEqual({ uid: '@alice:test', accessToken: 'access-token' })
-    expect(mocks.initialize).toHaveBeenCalled()
-    expect(mocks.completeSSOLogin).toHaveBeenCalledWith('sso-token')
-    expect(patchMatrixSessionSnapshotMock).toHaveBeenCalled()
-    expect(mocks.bootstrapPostLoginState).toHaveBeenCalledWith({
-      account: 'alice',
-      displayName: 'Alice',
-      avatar: 'mxc://test/abc',
-      client: 'PC'
-    })
-  })
-
-  it('throws when the SSO login fails', async () => {
-    const { host, mocks } = createMockHost()
-    mocks.completeSSOLogin.mockResolvedValue(false)
-
-    const service = new SessionLoginService(host)
-    await expect(service.loginWithSsoToken({ loginToken: 'sso-token' })).rejects.toThrow(
-      'matrix_error.auth.sso_login_failed'
-    )
-  })
-
-  it('throws when SSO session info is incomplete', async () => {
-    const { host, mocks } = createMockHost()
-    mocks.getUserId.mockReturnValue(null)
-
-    const service = new SessionLoginService(host)
-    await expect(service.loginWithSsoToken({ loginToken: 'sso-token' })).rejects.toThrow(
-      'matrix_error.auth.sso_session_incomplete'
-    )
-  })
-
-  it('rethrows the original failure', async () => {
-    const { host, mocks } = createMockHost()
-    mocks.completeSSOLogin.mockRejectedValue(new Error('sso down'))
-
-    const service = new SessionLoginService(host)
-    await expect(service.loginWithSsoToken({ loginToken: 'sso-token' })).rejects.toThrow('sso down')
   })
 })
 

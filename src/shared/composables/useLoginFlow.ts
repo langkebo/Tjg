@@ -476,7 +476,7 @@ export const useLoginFlow = () => {
   }
 
   /**
-   * 无密码的令牌类登录共用编排（访客 / CAS SSO）：
+   * 无密码的令牌类登录共用编排（访客）：
    * 重入锁 → 统一登录起点 → 等服务就绪 → 换会话 → 成功跳转，失败统一收口。
    * 入口是否渲染由登录页的能力探测决定；本方法只在探测通过后被调用。
    */
@@ -505,15 +505,6 @@ export const useLoginFlow = () => {
     runTokenLogin('访客', () =>
       sessionOrchestrator.loginAsGuest({
         deviceName: 'Tjg Client Guest',
-        client: isDesktop() ? 'PC' : 'MOBILE'
-      })
-    )
-
-  /** 以 CAS 单点登录拿到的 loginToken 完成登录 */
-  const ssoLogin = (loginToken: string) =>
-    runTokenLogin('SSO', () =>
-      sessionOrchestrator.loginWithSsoToken({
-        loginToken,
         client: isDesktop() ? 'PC' : 'MOBILE'
       })
     )
@@ -555,7 +546,6 @@ export const useLoginFlow = () => {
     logout,
     normalLogin,
     guestLogin,
-    ssoLogin,
     retryLogin,
     selectAccount,
     deleteAccountHistory,

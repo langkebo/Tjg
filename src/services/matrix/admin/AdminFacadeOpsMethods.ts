@@ -1,5 +1,5 @@
 import { DEFAULT_PAGE_LIMIT, LARGE_PAGE_LIMIT } from '@/common/constants'
-import type { RoomRetentionPolicy, SamlMapping } from '@/services/matrix/sdk'
+import type { RoomRetentionPolicy } from '@/services/matrix/sdk'
 import { BaseMatrixService } from '../BaseMatrixService'
 import type {
   AdminAuditLogEntry,
@@ -203,47 +203,6 @@ export abstract class AdminFacadeOpsMethods extends BaseMatrixService {
    */
   async purgeMediaCache(beforeTs?: number): Promise<{ deleted: number }> {
     return this.media.purgeMediaCache(beforeTs)
-  }
-
-  async getSamlMappings(
-    limit = DEFAULT_PAGE_LIMIT,
-    from?: string
-  ): Promise<{ mappings: SamlMapping[]; nextToken?: string | undefined }> {
-    return this.security.getSamlMappings(limit, from)
-  }
-
-  /**
-   * 获取单个 SAML 映射。
-   * @param nameId SAML nameId。
-   * @returns SAML 映射信息，不存在时返回 null。
-   */
-  async getSamlMapping(nameId: string): Promise<SamlMapping | null> {
-    return this.security.getSamlMapping(nameId)
-  }
-
-  /**
-   * 更新 SAML 映射。
-   * @param nameId SAML nameId。
-   * @param updates 更新字段。
-   */
-  async updateSamlMapping(nameId: string, updates: Partial<SamlMapping>): Promise<void> {
-    return this.security.updateSamlMapping(nameId, updates)
-  }
-
-  /**
-   * 删除 SAML 映射。
-   * @param nameId SAML nameId。
-   */
-  async deleteSamlMapping(nameId: string): Promise<void> {
-    return this.security.deleteSamlMapping(nameId)
-  }
-
-  /**
-   * 对指定用户执行 SAML 登出。
-   * @param userId 用户 ID。
-   */
-  async samlLogout(userId: string): Promise<void> {
-    return this.security.samlLogout(userId)
   }
 
   /**

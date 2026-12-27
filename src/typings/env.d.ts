@@ -10,10 +10,13 @@ interface ImportMetaEnv {
   readonly VITE_HOMESERVER_URL: string
   /** Matrix Identity Server 地址 */
   readonly VITE_IDENTITY_SERVER_URL?: string
+  /** 客户端访问门禁 Proof 模式：off（默认）/ audit / enforce */
+  readonly VITE_CLIENT_PROOF_MODE?: string
   /** giteeToken */
   readonly VITE_GITEE_TOKEN: string
   /** Prometheus Pushgateway / ingest endpoint */
   readonly VITE_PROMETHEUS_ENDPOINT?: string
+  /** 客户端 Proof 模式：off（默认）| audit | enforce */
   /** Tauri 构建目标平台（darwin/windows/linux/android/ios），由 envPrefix 放行 TAURI_ENV_ 后注入 */
   readonly TAURI_ENV_PLATFORM?: string
 }

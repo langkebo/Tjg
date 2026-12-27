@@ -66,7 +66,6 @@ describe('AdminFacadeService — C-1 浏览器 dev 模式（无 Tauri runtime）
       listIpBlocks: vi.fn().mockResolvedValue([]),
       listNotifications: vi.fn().mockResolvedValue({ notifications: [], next_token: undefined }),
       listApplicationServices: vi.fn().mockResolvedValue({ services: [], next_token: undefined }),
-      listSamlMappings: vi.fn().mockResolvedValue({ mappings: [], next_token: undefined }),
       listUserStats: vi.fn().mockResolvedValue({ user_stats: [], next_token: undefined }),
       listRoomStats: vi.fn().mockResolvedValue({ room_stat: [], next_token: undefined }),
       listLoginFailures: vi.fn().mockResolvedValue({ failures: [], next_token: undefined })

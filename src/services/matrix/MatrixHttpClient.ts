@@ -78,7 +78,7 @@ const logger = createLogger('MatrixHttpClient')
 /** 媒体/文件下载的默认超时（与旧 `HttpClient` 的 30s 对齐，避免下载悬挂） */
 const MATRIX_DOWNLOAD_TIMEOUT_MS = 30_000
 
-/** 绝对 URL（媒体下载、OIDC 端点）不参与 SDK 的 homeserver 前缀拼接 */
+/** 绝对 URL（媒体下载等）不参与 SDK 的 homeserver 前缀拼接 */
 const ABSOLUTE_URL_RE = /^https?:\/\//i
 
 class MatrixHttpClient {
@@ -166,7 +166,7 @@ class MatrixHttpClient {
       ? Object.fromEntries(Object.entries(requestOptions.queryParams).map(([k, v]) => [k, String(v)]))
       : undefined
 
-    // 绝对 URL（OIDC 端点、媒体地址）不是 homeserver 相对路径，
+    // 绝对 URL（媒体地址等）不是 homeserver 相对路径，
     // 交给 SDK 的 authedRequestWithPrefix 会被二次拼接前缀 ⇒ 必须走下面的原始传输。
     if (client && !ABSOLUTE_URL_RE.test(requestPath)) {
       // 经 SDK manager 统一入口：内部自动处理 accessToken / baseUrl，

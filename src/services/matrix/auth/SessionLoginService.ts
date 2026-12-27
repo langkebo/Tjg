@@ -21,14 +21,13 @@ import type {
   MatrixGuestLoginOptions,
   MatrixGuestUpgradeOptions,
   MatrixPasswordLoginOptions,
-  MatrixSsoLoginOptions,
   SessionRuntimeHost
 } from './sessionRuntimeInternal'
 
 const logger = createLogger('SessionLoginService')
 
 /**
- * Login logic: authenticate with password or SSO token, persist tokens/user info,
+ * Login logic: authenticate with password, persist tokens/user info,
  * then delegate to SessionBootstrapService via the host.
  */
 export class SessionLoginService {
@@ -282,84 +281,5 @@ export class SessionLoginService {
       logger.error(`迁移本地库异常（${previousUid} → ${userId}），退回直接切库:`, err)
     }
     await switchUserDatabase(userId)
-  }
-
-  /**
-   * Authenticate with an SSO login token and bootstrap the session.
-   *
-   * @throws {Error} if loginToken is empty.
-   * @throws {Error} if SSO login fails or session info is incomplete.
-   */
-  async loginWithSsoToken(options: MatrixSsoLoginOptions): Promise<{ uid: string; accessToken: string }> {
-    const port = this.host.port
-    try {
-      const {
-        loginToken,
-        account,
-        displayName,
-        avatar,
-        client,
-        persistTokens = true,
-        persistUserInfo = true,
-        switchDatabase = true
-      } = options
-
-      if (!loginToken) {
-        throw new Error(useI18nGlobal().t('matrix_error.auth.sso_token_missing'))
-      }
-
-      const { homeserverUrl, identityServerUrl } = resolveMatrixSessionEndpointConfig()
-
-      await ensureAppStateReady()
-      await port.matrix.initialize({
-        homeserverUrl,
-        identityServerUrl,
-        allowInsecureHttp: homeserverUrl.startsWith('http://')
-      })
-
-      const loginResult = await port.matrix.completeSSOLogin(loginToken)
-      if (!loginResult.success) {
-        throw new Error(useI18nGlobal().t('matrix_error.auth.sso_login_failed'))
-      }
-
-      const uid = port.matrix.getUserId()
-      const accessToken = port.matrix.getAccessToken()
-      if (!uid || !accessToken) {
-        throw new Error(useI18nGlobal().t('matrix_error.auth.sso_session_incomplete'))
-      }
-
-      await persistLoginSession({
-        uid,
-        accessToken,
-        refreshToken: loginResult.refreshToken ?? '',
-        homeserverUrl,
-        deviceId: this.host.getCurrentClientDeviceId(),
-        persistTokens,
-        persistUserInfo,
-        switchDatabase
-      })
-
-      await this.host.bootstrapPostLoginState({
-        account,
-        displayName,
-        avatar,
-        client
-      })
-
-      return {
-        uid,
-        accessToken
-      }
-    } catch (err) {
-      logger.error(`SSO 登录失败: ${err}`)
-      // 与密码登录保持一致：initialize()/completeSSOLogin() 可能已创建并启动 client，
-      // 失败后必须 teardown，否则残留 sync 会污染下一次登录。
-      try {
-        await matrixClientService.stopClient()
-      } catch (cleanupErr) {
-        logger.warn('SSO 登录失败后清理 client 异常:', cleanupErr)
-      }
-      throw err
-    }
   }
 }

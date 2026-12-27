@@ -102,6 +102,7 @@ pbkdf2 = "0.12"
 rand = "0.8"
 sha2 = "0.10"
 base64 = "0.22.1"
+p256 = { version = "0.14", features = ["arithmetic", "getrandom"] }
 rodio = "0.21.1"
 image = { version = "0.25.9", features = ["jpeg", "png"] }
 reqwest = { version = "0.12", default-features = false, features = [

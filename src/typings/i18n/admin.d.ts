@@ -167,10 +167,6 @@ export type Messages = {
     "refreshDetail": "刷新详情",
     "refreshFailed": "刷新用户详情失败",
     "refreshSuccess": "用户详情已刷新",
-    "samlLogout": "SAML 登出",
-    "samlLogoutConfirm": "确定注销用户 {userId} 的 SAML 会话吗？该用户需要重新完成身份提供方认证。",
-    "samlLogoutFailed": "SAML 登出失败",
-    "samlLogoutSuccess": "SAML 会话已注销",
     "serverInfo": "服务端信息",
     "statsOverviewEmpty": "暂无服务端统计",
     "empty": "还没有用户",
@@ -360,7 +356,6 @@ export type Messages = {
     "serverLogs": "服务器日志",
     "maintenance": "维护管理",
     "retention": "数据保留",
-    "saml": "SAML配置",
     "security": "安全设置",
     "audit": "审计日志",
     "moderation": "审核管理",
@@ -372,8 +367,7 @@ export type Messages = {
     "callbacks": "回调管理",
     "push": "推送管理",
     "cleanup": "数据清理",
-    "invitePolicy": "邀请策略",
-    "cas": "CAS 管理"
+    "invitePolicy": "邀请策略"
   },
   "status": {
     "admin": "管理员",
@@ -691,38 +685,6 @@ export type Messages = {
     "status_online": "在线",
     "status_degraded": "降级",
     "status_offline": "离线"
-  },
-  "saml": {
-    "title": "SAML 配置",
-    "subtitle": "管理 SAML 单点登录配置",
-    "metadata_info": "此页改为展示 IdP/SP 元数据，并支持主动刷新 IdP 元数据。",
-    "config_tab": "配置",
-    "mappings_tab": "用户映射",
-    "idp_metadata_tab": "IdP 元数据",
-    "sp_metadata_tab": "SP 元数据",
-    "idp_url": "IdP 登录地址",
-    "idp_url_placeholder": "https://idp.example.com/sso",
-    "idp_entity_id": "IdP Entity ID",
-    "idp_sso_url": "IdP SSO 地址",
-    "idp_entity_id_placeholder": "https://idp.example.com/metadata",
-    "sp_url": "SP 回调地址",
-    "sp_url_placeholder": "https://your-server.com/_matrix/saml2/acs",
-    "refresh_idp": "刷新 IdP 元数据",
-    "raw_metadata": "原始元数据",
-    "download_sp_metadata": "下载 SP 元数据",
-    "no_sp_metadata": "暂无 SP 元数据",
-    "enabled": "启用 SAML",
-    "col_user": "用户 ID",
-    "col_display_name": "显示名称",
-    "col_actions": "操作",
-    "save_success": "配置已保存",
-    "save_failed": "保存失败",
-    "refresh_success": "IdP 元数据已刷新",
-    "refresh_failed": "刷新 IdP 元数据失败",
-    "mapping_deleted": "映射已删除",
-    "delete_failed": "删除失败",
-    "edit_mapping": "编辑映射",
-    "delete_mapping_confirm": "确定要删除此映射吗？"
   },
   "notices": {
     "title": "服务器通知",
@@ -1434,51 +1396,6 @@ export type Messages = {
     "blocklistSaved": "黑名单已保存",
     "allowlistSaved": "白名单已保存",
     "saveFailed": "名单保存失败"
-  },
-  "cas": {
-    "hint": "CAS 服务用于外部单点登录。服务注册与用户属性写入会立即生效。",
-    "servicesTitle": "服务列表",
-    "servicesEmpty": "暂无 CAS 服务",
-    "loadFailed": "加载 CAS 服务列表失败",
-    "endpointUnsupported": "当前服务端未提供 CAS 管理接口（HTTP 404/405），该功能在当前服务端不可用。",
-    "createTitle": "注册服务",
-    "createHint": "服务 ID、名称与 URL 匹配模式均为必填；服务 ID 需唯一。",
-    "serviceIdPlaceholder": "服务 ID",
-    "serviceNamePlaceholder": "服务名称",
-    "serviceUrlPlaceholder": "服务 URL 匹配模式，例如 https://app.example.com/*",
-    "serviceDescriptionPlaceholder": "服务描述（可选）",
-    "createSubmit": "注册服务",
-    "createSuccess": "服务已注册",
-    "createFailed": "服务注册失败",
-    "deleteConfirmTitle": "删除 CAS 服务",
-    "deleteConfirmContent": "确认删除服务 {id}？该操作不可撤销。",
-    "deleteSuccess": "服务已删除",
-    "deleteFailed": "服务删除失败",
-    "attributesTitle": "用户属性",
-    "userIdPlaceholder": "用户 ID，例如 {'@'}alice:example.org",
-    "attributesLoad": "读取属性",
-    "attributesEmpty": "该用户暂无 CAS 属性",
-    "attributesLoadSuccess": "属性已读取",
-    "attributesLoadFailed": "属性读取失败",
-    "attributeWriteHint": "每次写入一个属性；同名属性会被覆盖。",
-    "attributeNamePlaceholder": "属性名",
-    "attributeValuePlaceholder": "属性值",
-    "attributeSubmit": "写入属性",
-    "attributeSaved": "属性已写入",
-    "attributeSaveFailed": "属性写入失败",
-    "enabled": "已启用",
-    "disabled": "已停用",
-    "requiredFields": "服务 ID、名称与 URL 匹配模式均为必填",
-    "userIdRequired": "请先填写用户 ID",
-    "attributeNameRequired": "请先填写属性名",
-    "column": {
-      "id": "服务 ID",
-      "name": "名称",
-      "serviceUrl": "URL 匹配模式",
-      "enabled": "状态",
-      "attributeName": "属性名",
-      "attributeValue": "属性值"
-    }
   }
 }
 
@@ -1652,10 +1569,6 @@ export type KeyPaths =
   | "admin.users.refreshDetail"
   | "admin.users.refreshFailed"
   | "admin.users.refreshSuccess"
-  | "admin.users.samlLogout"
-  | "admin.users.samlLogoutConfirm"
-  | "admin.users.samlLogoutFailed"
-  | "admin.users.samlLogoutSuccess"
   | "admin.users.serverInfo"
   | "admin.users.statsOverviewEmpty"
   | "admin.users.empty"
@@ -1837,7 +1750,6 @@ export type KeyPaths =
   | "admin.nav.serverLogs"
   | "admin.nav.maintenance"
   | "admin.nav.retention"
-  | "admin.nav.saml"
   | "admin.nav.security"
   | "admin.nav.audit"
   | "admin.nav.moderation"
@@ -1850,7 +1762,6 @@ export type KeyPaths =
   | "admin.nav.push"
   | "admin.nav.cleanup"
   | "admin.nav.invitePolicy"
-  | "admin.nav.cas"
   | "admin.status.admin"
   | "admin.status.user"
   | "admin.availability.loading.title"
@@ -2136,36 +2047,6 @@ export type KeyPaths =
   | "admin.federation_monitor.status_online"
   | "admin.federation_monitor.status_degraded"
   | "admin.federation_monitor.status_offline"
-  | "admin.saml.title"
-  | "admin.saml.subtitle"
-  | "admin.saml.metadata_info"
-  | "admin.saml.config_tab"
-  | "admin.saml.mappings_tab"
-  | "admin.saml.idp_metadata_tab"
-  | "admin.saml.sp_metadata_tab"
-  | "admin.saml.idp_url"
-  | "admin.saml.idp_url_placeholder"
-  | "admin.saml.idp_entity_id"
-  | "admin.saml.idp_sso_url"
-  | "admin.saml.idp_entity_id_placeholder"
-  | "admin.saml.sp_url"
-  | "admin.saml.sp_url_placeholder"
-  | "admin.saml.refresh_idp"
-  | "admin.saml.raw_metadata"
-  | "admin.saml.download_sp_metadata"
-  | "admin.saml.no_sp_metadata"
-  | "admin.saml.enabled"
-  | "admin.saml.col_user"
-  | "admin.saml.col_display_name"
-  | "admin.saml.col_actions"
-  | "admin.saml.save_success"
-  | "admin.saml.save_failed"
-  | "admin.saml.refresh_success"
-  | "admin.saml.refresh_failed"
-  | "admin.saml.mapping_deleted"
-  | "admin.saml.delete_failed"
-  | "admin.saml.edit_mapping"
-  | "admin.saml.delete_mapping_confirm"
   | "admin.notices.title"
   | "admin.notices.subtitle"
   | "admin.notices.send"
@@ -2769,44 +2650,3 @@ export type KeyPaths =
   | "admin.invitePolicy.blocklistSaved"
   | "admin.invitePolicy.allowlistSaved"
   | "admin.invitePolicy.saveFailed"
-  | "admin.cas.hint"
-  | "admin.cas.servicesTitle"
-  | "admin.cas.servicesEmpty"
-  | "admin.cas.loadFailed"
-  | "admin.cas.endpointUnsupported"
-  | "admin.cas.createTitle"
-  | "admin.cas.createHint"
-  | "admin.cas.serviceIdPlaceholder"
-  | "admin.cas.serviceNamePlaceholder"
-  | "admin.cas.serviceUrlPlaceholder"
-  | "admin.cas.serviceDescriptionPlaceholder"
-  | "admin.cas.createSubmit"
-  | "admin.cas.createSuccess"
-  | "admin.cas.createFailed"
-  | "admin.cas.deleteConfirmTitle"
-  | "admin.cas.deleteConfirmContent"
-  | "admin.cas.deleteSuccess"
-  | "admin.cas.deleteFailed"
-  | "admin.cas.attributesTitle"
-  | "admin.cas.userIdPlaceholder"
-  | "admin.cas.attributesLoad"
-  | "admin.cas.attributesEmpty"
-  | "admin.cas.attributesLoadSuccess"
-  | "admin.cas.attributesLoadFailed"
-  | "admin.cas.attributeWriteHint"
-  | "admin.cas.attributeNamePlaceholder"
-  | "admin.cas.attributeValuePlaceholder"
-  | "admin.cas.attributeSubmit"
-  | "admin.cas.attributeSaved"
-  | "admin.cas.attributeSaveFailed"
-  | "admin.cas.enabled"
-  | "admin.cas.disabled"
-  | "admin.cas.requiredFields"
-  | "admin.cas.userIdRequired"
-  | "admin.cas.attributeNameRequired"
-  | "admin.cas.column.id"
-  | "admin.cas.column.name"
-  | "admin.cas.column.serviceUrl"
-  | "admin.cas.column.enabled"
-  | "admin.cas.column.attributeName"
-  | "admin.cas.column.attributeValue"

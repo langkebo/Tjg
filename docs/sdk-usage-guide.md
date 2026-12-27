@@ -17,8 +17,7 @@ Tjg 前端将 Matrix.js-SDK 的功能封装为 **Service 单例**，通过统一
 import {
   matrixSpaceService,      // Space 空间管理
   matrixVoiceService,      // 语音消息管理
-  matrixEventReportService,// 事件举报管理
-  matrixOidcService        // OIDC 认证管理
+  matrixEventReportService // 事件举报管理
 } from '@/services/matrix'
 // ⚠️ 房间摘要不在本入口：`matrixRoomSummaryService` 已于 Batch 4.3 删除，
 //    请从 '@/services/matrix/room/RoomFacade' 取 `matrixRoomReadFacade`（见 §三）。
@@ -274,46 +273,27 @@ voices.forEach((voice) => {
 
 ---
 
-## 六、OIDC 认证管理
+## 六、客户端 Proof（app_only 门禁）
 
-通过 `matrixOidcService` 访问，提供 OIDC 登录、授权等功能。
+> OIDC / SAML / CAS / SSO 登录方式已于 2026-12-27 随认证方式收敛整体删除；登录仅保留密码、二维码、Token 与 Matrix 原生流程。
 
-### 6.1 核心功能
+`app_only` 模式下服务端要求所有受保护请求携带 TJG-Client-Proof v1 请求头，前端实现分布在三处：
 
-| 方法 | 说明 |
+- `src-tauri/src/utils/device_identity.rs` + `src-tauri/src/command/device_identity_command.rs`：生成/加载每安装 P-256 设备密钥（私钥仅存系统安全存储，不返回 JS），暴露 `get_client_device_identity` 与 `sign_client_proof` 命令。
+- `src/services/matrix/network/clientAuthProof.ts`：由 `runtimeFetch` 单点调用，向 homeserver 请求附加 `X-Tjg-Proof-Version` / `X-Tjg-Install-Id` / `X-Tjg-Key-Id` / `X-Tjg-Timestamp` / `X-Tjg-Nonce` / `X-Tjg-Token-Hash` / `X-Tjg-Proof`（匿名登录/注册附带 `X-Tjg-Public-Key`）。
+- `src/bootstrap/clientProofGate.ts`：生产 `enforce` 且缺少 Tauri 运行时渲染不支持提示并终止启动。
+
+### 6.1 开关与行为
+
+| `VITE_CLIENT_PROOF_MODE` | 行为 |
 |------|------|
-| `discoverOidc(homeserverUrl)` | 发现 OIDC Provider 配置 |
-| `isOidcEnabled()` | 检查当前 HS 是否启用 OIDC |
-| `getAuthorizationUrl(params)` | 获取授权页面 URL |
-| `handleCallback(code, state)` | 处理回调，交换令牌 |
-| `getUserInfo()` | 获取当前用户信息 |
-| `logout()` | OIDC 登出 |
-| `exchangeOidcForMatrixToken(...)` | OIDC 令牌换取 Matrix Token |
+| `off`（默认） | 完全沿用现状，不调用签名命令 |
+| `audit` | 附加 Proof，签名失败仅告警并继续发送原请求 |
+| `enforce` | 强制附加 Proof；签名失败直接报错；生产构建禁止浏览器 fetch 回退与非 Tauri 启动 |
 
-### 6.2 使用示例
+### 6.2 错误处理
 
-#### 完整 OIDC 登录流程
-```typescript
-import { matrixOidcService } from '@/services/matrix'
-
-// 1. 发现并验证 OIDC 配置
-const discovery = await matrixOidcService.discoverOidc('https://matrix.example.com')
-
-// 2. 获取授权页面 URL 并跳转
-const authUrl = await matrixOidcService.getAuthorizationUrl({
-  redirectUri: 'https://app.example.com/callback',
-  // ...其他参数
-})
-if (authUrl) window.location.href = authUrl
-
-// 3. 回调处理（在回调页面）
-const tokens = await matrixOidcService.handleCallback(
-  urlParams.get('code')!,
-  urlParams.get('state')!
-)
-
-console.log(`登录成功：${tokens?.access_token}`)
-```
+`M_CLIENT_PROOF_REQUIRED` / `M_CLIENT_PROOF_REPLAY` 由 `runtimeFetch` 重新签名（新 nonce/ts）后自动重试一次；`M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH` 在 `enforce` 下触发统一登出；`M_CLIENT_FORBIDDEN` / `M_CLIENT_ATTESTATION_REQUIRED` 记录告警并由错误映射展示提示。业务代码无需直接调用 Proof API。
 
 ---
 
@@ -399,7 +379,7 @@ Service 为单例，全程驻留内存。无需手动释放。如需切换账号
 | `matrixVoiceService` | `@/services/matrix` | 语音消息管理（上传、列表、配置） |
 | `matrixEventReportService` | `@/services/matrix` | 事件举报管理（创建、查询、处理、升级） |
 | `matrixRoomReadFacade` | `@/services/matrix/room/RoomFacade` | 房间读门面（摘要 `getRoomSummary`、事件上下文等） |
-| `matrixOidcService` | `@/services/matrix` | OIDC 认证管理（登录、注册、令牌、回调） |
+| `clientAuthProof` | `@/services/matrix/network/clientAuthProof` | 客户端 Proof 注入（由 `runtimeFetch` 单点调用，业务层无需直接使用） |
 
 ### SDK 原始类型（按需导入）
 

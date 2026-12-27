@@ -36,10 +36,13 @@ export type Messages = {
     "server_unavailable": "服务器暂时不可用，请稍后重试",
     "timeout": "请求超时，请检查网络后重试",
     "uia_required": "需要完成额外身份验证后才能继续",
-    "saml_binding_required": "请先绑定本地账号后再完成登录",
-    "oidc_not_enabled": "当前服务器未启用 OIDC 登录",
-    "cas_not_enabled": "当前服务器未启用 CAS 登录",
-    "unknown": "操作失败，请稍后重试"
+    "unknown": "操作失败，请稍后重试",
+    "client_proof_required": "客户端身份校验失败，请重试",
+    "client_proof_replay": "请求校验已过期，请重试",
+    "client_forbidden": "仅支持官方桌面端或移动端访问",
+    "client_revoked": "当前设备已被吊销，请重新登录",
+    "client_attestation_required": "需要更新客户端后才能继续使用",
+    "client_binding_mismatch": "登录设备与当前会话不匹配，请重新登录"
   },
   "cmd": {
     "admin_not_logged_in": "登录状态已失效，请重新登录",
@@ -59,8 +62,6 @@ export type Messages = {
     "oauth_state_invalid": "授权状态参数无效",
     "oauth_state_invalid_chars": "授权状态参数包含非法字符",
     "oauth_local_server_start_failed": "启动本地授权服务失败（端口可能被占用）: {detail}",
-    "cas_login_scheme_invalid": "CAS 登录地址必须使用 http/https",
-    "cas_login_origin_mismatch": "CAS 登录地址必须与服务器同源",
     "screenshot_invalid_arg": "截图参数无效: {detail}",
     "upload_source_missing": "上传源文件不存在: {detail}",
     "upload_path_outside_app_data": "不允许读取应用数据目录之外的文件: {detail}",
@@ -123,10 +124,13 @@ export type KeyPaths =
   | "error.matrix.server_unavailable"
   | "error.matrix.timeout"
   | "error.matrix.uia_required"
-  | "error.matrix.saml_binding_required"
-  | "error.matrix.oidc_not_enabled"
-  | "error.matrix.cas_not_enabled"
   | "error.matrix.unknown"
+  | "error.matrix.client_proof_required"
+  | "error.matrix.client_proof_replay"
+  | "error.matrix.client_forbidden"
+  | "error.matrix.client_revoked"
+  | "error.matrix.client_attestation_required"
+  | "error.matrix.client_binding_mismatch"
   | "error.cmd.admin_not_logged_in"
   | "error.cmd.file_manager_nav_unsupported"
   | "error.cmd.directory_not_found"
@@ -144,8 +148,6 @@ export type KeyPaths =
   | "error.cmd.oauth_state_invalid"
   | "error.cmd.oauth_state_invalid_chars"
   | "error.cmd.oauth_local_server_start_failed"
-  | "error.cmd.cas_login_scheme_invalid"
-  | "error.cmd.cas_login_origin_mismatch"
   | "error.cmd.screenshot_invalid_arg"
   | "error.cmd.upload_source_missing"
   | "error.cmd.upload_path_outside_app_data"

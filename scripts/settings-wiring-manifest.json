@@ -228,27 +228,6 @@
       "kind": "cache",
       "note": "Sliding Sync 的 since token；同步管理器读写并在失效时清除"
     },
-    "oidc_homeserver_url": {
-      "owner": "src/services/matrix/auth/MatrixOidcService.ts:OIDC_HOMESERVER_STORAGE_KEY",
-      "consumers": ["src/services/matrix/auth/MatrixOidcService.ts"],
-      "kind": "credential",
-      "storage": "session",
-      "note": "OIDC 流程中的 homeserver 地址（sessionStorage）；认证服务读写"
-    },
-    "oidc_state": {
-      "owner": "src/services/matrix/auth/MatrixOidcService.ts:getAuthorizationUrl → sessionStorage.setItem('oidc_state', state)",
-      "consumers": ["src/services/matrix/auth/MatrixOidcService.ts"],
-      "kind": "credential",
-      "storage": "session",
-      "note": "OIDC 授权码流程的 CSRF state（sessionStorage）；handleCallback 读回 (:114) 与回调 state 比对，仅在换取 token 成功后 (:149) 清除——state 不匹配/缺 code_verifier 的提前返回不会清理"
-    },
-    "oidc_code_verifier": {
-      "owner": "src/services/matrix/auth/MatrixOidcService.ts:sessionStorage.setItem(oidc_code_verifier)",
-      "consumers": ["src/services/matrix/auth/MatrixOidcService.ts"],
-      "kind": "credential",
-      "storage": "session",
-      "note": "OIDC PKCE code_verifier（sessionStorage）；认证服务在同文件读回、刷新并用后清理"
-    },
     "tjg-offline-queue": {
       "owner": "src/services/offline/OfflineQueueService.ts:STORAGE_KEY",
       "consumers": ["src/services/offline/OfflineQueueService.ts", "src/composables/app/useOfflineQueueReplay.ts"],

@@ -29,15 +29,6 @@
           :user-info="userStore.userInfo"
           @login="triggerAutoLogin" />
 
-        <div v-if="uiState !== 'auto'" class="w-full flex justify-center shrink-0 login-divider">
-          <ThirdPartyLogin
-            :login-context="loginContext"
-            :cas-enabled="casAvailable"
-            :cas-login="startCasLogin"
-            :sso-enabled="ssoAvailable"
-            :sso-login="startSsoLogin" />
-        </div>
-
         <LoginBottomBar
           class="shrink-0 w-full login-divider"
           :mode="uiState"
@@ -92,7 +83,6 @@
 import { LogicalSize } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { darkTheme, lightTheme } from 'naive-ui'
-import type { Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWindow } from '@/composables/common/useWindow'
 import router from '@/router'
@@ -102,13 +92,9 @@ import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
 import { isDesktop } from '@/utils/PlatformConstants'
 import AutoLoginForm from './AutoLoginForm.vue'
-import { useCasLogin } from './hooks/useCasLogin'
-import { useSsoCallback } from './hooks/useSsoCallback'
-import { useSsoLogin } from './hooks/useSsoLogin'
 import LoginBottomBar from './LoginBottomBar.vue'
 import ManualLoginForm from './ManualLoginForm.vue'
 import ServerConfigModal from './ServerConfigModal.vue'
-import ThirdPartyLogin, { type ThirdPartyLoginContext } from './ThirdPartyLogin.vue'
 import { useLoginOrchestrator } from './useLoginOrchestrator'
 
 const logger = createLogger('Login')
@@ -121,7 +107,6 @@ const { createWebviewWindow } = useWindow()
 const {
   normalLogin,
   guestLogin,
-  ssoLogin,
   guestSupported,
   retryLogin,
   loading,
@@ -148,25 +133,6 @@ const {
   mount,
   cleanup
 } = useLoginOrchestrator()
-
-const {
-  casAvailable,
-  detect: detectCasLogin,
-  registerListener: registerCasListener,
-  startCasLogin
-} = useCasLogin({
-  onToken: ssoLogin
-})
-
-const { ssoAvailable, detect: detectSsoLogin, startSsoLogin } = useSsoLogin()
-const { handleSsoLoginCallback } = useSsoCallback({ loading, loginText, loginDisabled })
-
-const loginContext: ThirdPartyLoginContext = {
-  homeserverUrl: homeserverUrl as Ref<string>,
-  identityServerUrl: identityServerUrl as Ref<string>,
-  loading,
-  loginDisabled
-}
 
 /** 管理员 MFA 动态验证码输入 */
 const mfaCodeInput = ref('')
@@ -197,13 +163,7 @@ onBeforeMount(async () => {
 })
 
 onMounted(async () => {
-  // SSO 回调优先：URL 带 loginToken 时直接完成登录，避免与自动登录竞争
-  await handleSsoLoginCallback()
   await mount()
-  // CAS / SSO 能力探测与登录页展示不互相阻塞：探测失败时入口保持隐藏
-  await detectCasLogin()
-  await registerCasListener()
-  await detectSsoLogin()
   // 显式设置窗口尺寸为 420x580（按原型 TJG-prototype.html），覆盖 tauri-plugin-window-state 恢复的旧尺寸
   if (isDesktop() && hasTauriRuntime()) {
     try {

@@ -13,6 +13,12 @@ export const errorMessagesEn: Record<string, string> = {
   FORBIDDEN: 'You do not have permission to perform this action',
   M_GUEST_ACCESS_FORBIDDEN: 'Guests cannot perform this action, please register or log in',
   M_USER_DEACTIVATED: 'Account deactivated, please contact the administrator',
+  M_CLIENT_PROOF_REQUIRED: 'Client identity verification failed, please try again',
+  M_CLIENT_PROOF_REPLAY: 'Request verification expired, please try again',
+  M_CLIENT_FORBIDDEN: 'Only the official desktop or mobile app is supported',
+  M_CLIENT_REVOKED: 'This device has been revoked, please log in again',
+  M_CLIENT_ATTESTATION_REQUIRED: 'Please update the app to continue',
+  M_CLIENT_BINDING_MISMATCH: 'Session does not match this device, please log in again',
 
   // Rate limiting
   M_LIMIT_EXCEEDED: 'Too many requests, please try again later',

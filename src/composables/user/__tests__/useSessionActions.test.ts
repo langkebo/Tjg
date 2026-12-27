@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   mockLoginWithPassword,
-  mockLoginWithSsoToken,
   mockRestoreWithAccessToken,
   mockLogoutCurrentSession,
   mockCompleteDesktopLoginTransition,
@@ -18,14 +17,9 @@ const {
   mockResetPassword,
   mockGetLoginFlows,
   mockGetRegisterFlows,
-  mockIsUsernameAvailable,
-  mockDiscoverOidc,
-  mockGetOidcAuthorizationUrl,
-  mockHandleOidcCallback,
-  mockGetOidcUserInfo
+  mockIsUsernameAvailable
 } = vi.hoisted(() => ({
   mockLoginWithPassword: vi.fn(),
-  mockLoginWithSsoToken: vi.fn(),
   mockRestoreWithAccessToken: vi.fn(),
   mockLogoutCurrentSession: vi.fn(),
   mockCompleteDesktopLoginTransition: vi.fn(),
@@ -41,17 +35,12 @@ const {
   mockResetPassword: vi.fn(),
   mockGetLoginFlows: vi.fn(),
   mockGetRegisterFlows: vi.fn(),
-  mockIsUsernameAvailable: vi.fn(),
-  mockDiscoverOidc: vi.fn(),
-  mockGetOidcAuthorizationUrl: vi.fn(),
-  mockHandleOidcCallback: vi.fn(),
-  mockGetOidcUserInfo: vi.fn()
+  mockIsUsernameAvailable: vi.fn()
 }))
 
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
   sessionOrchestrator: {
     loginWithPassword: mockLoginWithPassword,
-    loginWithSsoToken: mockLoginWithSsoToken,
     restoreWithAccessToken: mockRestoreWithAccessToken,
     logoutCurrentSession: mockLogoutCurrentSession,
     completeDesktopLoginTransition: mockCompleteDesktopLoginTransition,
@@ -76,23 +65,11 @@ vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
   }
 }))
 
-vi.mock('@/services/matrix/auth/MatrixOidcService', () => ({
-  matrixOidcService: {
-    discoverOidc: mockDiscoverOidc,
-    getAuthorizationUrl: mockGetOidcAuthorizationUrl,
-    handleCallback: mockHandleOidcCallback,
-    getUserInfo: mockGetOidcUserInfo
-  }
-}))
-
 import {
   makeLoginResult,
   makeRegisterResult,
   makeRequestedEmailToken,
   makeStoredTokens,
-  oidcDiscoveryDocumentFixture,
-  oidcTokenResponseFixture,
-  oidcUserInfoFixture,
   submitEmailTokenSuccessFixture
 } from '@/services/matrix/auth/__tests__/fixtures/session'
 import { useSessionActions } from '../useSessionActions'
@@ -123,24 +100,6 @@ describe('useSessionActions', () => {
       await expect(
         loginWithPassword({ username: 'alice', password: 'wrong', homeserverUrl: 'https://matrix.example.com' })
       ).rejects.toThrow('invalid password')
-    })
-  })
-
-  describe('loginWithSsoToken', () => {
-    it('delegates to sessionOrchestrator.loginWithSsoToken', async () => {
-      const loginResult = makeLoginResult('@bob:server')
-      mockLoginWithSsoToken.mockResolvedValueOnce(loginResult)
-      const { loginWithSsoToken } = useSessionActions()
-      const options = { loginToken: 'token123' }
-      const result = await loginWithSsoToken(options)
-      expect(mockLoginWithSsoToken).toHaveBeenCalledWith(options)
-      expect(result).toEqual(loginResult)
-    })
-
-    it('propagates error', async () => {
-      mockLoginWithSsoToken.mockRejectedValueOnce(new Error('sso failed'))
-      const { loginWithSsoToken } = useSessionActions()
-      await expect(loginWithSsoToken({ loginToken: 'bad' })).rejects.toThrow('sso failed')
     })
   })
 
@@ -370,7 +329,7 @@ describe('useSessionActions', () => {
 
   describe('getLoginFlows', () => {
     it('delegates to MatrixAuthService.getLoginFlows', async () => {
-      const flows = [{ type: 'm.login.password' }, { type: 'm.login.sso' }]
+      const flows = [{ type: 'm.login.password' }, { type: 'm.login.token' }]
       mockGetLoginFlows.mockResolvedValueOnce(flows)
       const { getLoginFlows } = useSessionActions()
       const result = await getLoginFlows()
@@ -420,94 +379,6 @@ describe('useSessionActions', () => {
   })
 
   // ============================================================================
-  // matrixOidcService 委托方法
-  // ============================================================================
-
-  describe('discoverOidc', () => {
-    it('delegates to matrixOidcService.discoverOidc', async () => {
-      const doc = oidcDiscoveryDocumentFixture
-      mockDiscoverOidc.mockResolvedValueOnce(doc)
-      const { discoverOidc } = useSessionActions()
-      const result = await discoverOidc('https://server')
-      expect(mockDiscoverOidc).toHaveBeenCalledWith('https://server')
-      expect(result).toEqual(doc)
-    })
-
-    it('returns null when OIDC not supported', async () => {
-      mockDiscoverOidc.mockResolvedValueOnce(null)
-      const { discoverOidc } = useSessionActions()
-      const result = await discoverOidc('https://no-oidc.server')
-      expect(result).toBeNull()
-    })
-
-    it('propagates error', async () => {
-      mockDiscoverOidc.mockRejectedValueOnce(new Error('discovery failed'))
-      const { discoverOidc } = useSessionActions()
-      await expect(discoverOidc('https://bad')).rejects.toThrow('discovery failed')
-    })
-  })
-
-  describe('getOidcAuthorizationUrl', () => {
-    it('delegates to matrixOidcService.getAuthorizationUrl', async () => {
-      mockGetOidcAuthorizationUrl.mockResolvedValueOnce('https://auth.server/auth?code=abc')
-      const { getOidcAuthorizationUrl } = useSessionActions()
-      const params = { redirectUri: 'https://app/callback', scope: 'openid' }
-      const result = await getOidcAuthorizationUrl(params)
-      expect(mockGetOidcAuthorizationUrl).toHaveBeenCalledWith(params)
-      expect(result).toBe('https://auth.server/auth?code=abc')
-    })
-
-    it('returns null when URL cannot be generated', async () => {
-      mockGetOidcAuthorizationUrl.mockResolvedValueOnce(null)
-      const { getOidcAuthorizationUrl } = useSessionActions()
-      const result = await getOidcAuthorizationUrl({ redirectUri: 'https://app/callback' })
-      expect(result).toBeNull()
-    })
-  })
-
-  describe('handleOidcCallback', () => {
-    it('delegates to matrixOidcService.handleCallback', async () => {
-      const tokenResponse = oidcTokenResponseFixture
-      mockHandleOidcCallback.mockResolvedValueOnce(tokenResponse)
-      const { handleOidcCallback } = useSessionActions()
-      const result = await handleOidcCallback('auth-code', 'state123')
-      expect(mockHandleOidcCallback).toHaveBeenCalledWith('auth-code', 'state123')
-      expect(result).toEqual(tokenResponse)
-    })
-
-    it('returns null on failure', async () => {
-      mockHandleOidcCallback.mockResolvedValueOnce(null)
-      const { handleOidcCallback } = useSessionActions()
-      const result = await handleOidcCallback('bad-code', 'bad-state')
-      expect(result).toBeNull()
-    })
-
-    it('propagates error', async () => {
-      mockHandleOidcCallback.mockRejectedValueOnce(new Error('callback failed'))
-      const { handleOidcCallback } = useSessionActions()
-      await expect(handleOidcCallback('code', 'state')).rejects.toThrow('callback failed')
-    })
-  })
-
-  describe('getOidcUserInfo', () => {
-    it('delegates to matrixOidcService.getUserInfo', async () => {
-      const userInfo = oidcUserInfoFixture
-      mockGetOidcUserInfo.mockResolvedValueOnce(userInfo)
-      const { getOidcUserInfo } = useSessionActions()
-      const result = await getOidcUserInfo()
-      expect(mockGetOidcUserInfo).toHaveBeenCalled()
-      expect(result).toEqual(userInfo)
-    })
-
-    it('returns null when not available', async () => {
-      mockGetOidcUserInfo.mockResolvedValueOnce(null)
-      const { getOidcUserInfo } = useSessionActions()
-      const result = await getOidcUserInfo()
-      expect(result).toBeNull()
-    })
-  })
-
-  // ============================================================================
   // 错误传播 - 额外路径
   // ============================================================================
 
@@ -552,18 +423,6 @@ describe('useSessionActions', () => {
       mockGetRegisterFlows.mockRejectedValueOnce(new Error('register flows failed'))
       const { getRegisterFlows } = useSessionActions()
       await expect(getRegisterFlows()).rejects.toThrow('register flows failed')
-    })
-
-    it('getOidcAuthorizationUrl propagates error', async () => {
-      mockGetOidcAuthorizationUrl.mockRejectedValueOnce(new Error('auth url failed'))
-      const { getOidcAuthorizationUrl } = useSessionActions()
-      await expect(getOidcAuthorizationUrl({ redirectUri: 'https://app/callback' })).rejects.toThrow('auth url failed')
-    })
-
-    it('getOidcUserInfo propagates error', async () => {
-      mockGetOidcUserInfo.mockRejectedValueOnce(new Error('user info failed'))
-      const { getOidcUserInfo } = useSessionActions()
-      await expect(getOidcUserInfo()).rejects.toThrow('user info failed')
     })
   })
 })

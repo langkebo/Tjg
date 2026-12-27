@@ -53,7 +53,6 @@ function createMockHost(overrides?: Partial<SessionRuntimeHost>): SessionRuntime
       getHomeserverUrl: vi.fn(),
       initialize: vi.fn().mockResolvedValue(undefined),
       login: vi.fn().mockResolvedValue(true),
-      completeSSOLogin: vi.fn().mockResolvedValue(true),
       loginWithToken: vi.fn().mockResolvedValue(true),
       stopClient: vi.fn().mockResolvedValue(undefined),
       logout: vi.fn().mockResolvedValue(undefined)

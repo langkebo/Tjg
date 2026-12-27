@@ -13,8 +13,7 @@ const PUBLIC_ROUTE_PREFIXES = [
   '/mobile/splashscreen',
   '/mobile/MobileForgetPassword',
   '/mobile/serviceAgreement',
-  '/mobile/privacyAgreement',
-  '/oidc/callback'
+  '/mobile/privacyAgreement'
 ]
 
 interface AuthGuardLogger {

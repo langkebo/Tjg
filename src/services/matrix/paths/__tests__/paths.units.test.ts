@@ -19,10 +19,6 @@ describe('paths/wellKnown', () => {
   it('CLIENT 指向 matrix client 发现端点', () => {
     expect(WELL_KNOWN.CLIENT).toBe('/.well-known/matrix/client')
   })
-
-  it('OIDC_DISCOVERY 指向 openid-configuration', () => {
-    expect(WELL_KNOWN.OIDC_DISCOVERY).toBe('/.well-known/openid-configuration')
-  })
 })
 
 // 2026-10-17 Batch C-0：room 路径常量由 37 键裁到 1 键 —— 其余端点已全部收敛到

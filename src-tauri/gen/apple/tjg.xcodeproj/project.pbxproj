@@ -58,7 +58,6 @@
 		4645CDC249491BEAAA2C0A86 /* file_manager_command.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = file_manager_command.rs; sourceTree = "<group>"; };
 		4A171CB38A59E627BAA1AF5C /* user_info.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = user_info.rs; sourceTree = "<group>"; };
 		4A431BF7961EEF39D3685EBB /* im_user_repository.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = im_user_repository.rs; sourceTree = "<group>"; };
-		4B18E1536B24B0E063994231 /* oauth_command.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = oauth_command.rs; sourceTree = "<group>"; };
 		51F03346AEBB6EB6B6949B1F /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		533842E2E36421DDF8C72972 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		5822DACEC671151891D1FD54 /* init.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = init.rs; sourceTree = "<group>"; };
@@ -301,7 +300,6 @@
 				8F3E647A21DEEE355FB726A6 /* message_command.rs */,
 				E394AAC33B16EE84DB2587EA /* message_mark_command.rs */,
 				767501EA18D5A4254E687F96 /* mod.rs */,
-				4B18E1536B24B0E063994231 /* oauth_command.rs */,
 				FE81B80D6E771D60B53B656E /* request_command.rs */,
 				96631B57E3B22D739916188F /* room_member_command.rs */,
 				25EE48071FFB4D2B5331F2F6 /* setting_command.rs */,

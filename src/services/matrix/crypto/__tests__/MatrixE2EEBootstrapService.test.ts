@@ -487,7 +487,7 @@ describe('MatrixE2EEBootstrapService', () => {
       expect(matrixE2EEBootstrapService.getCrossSigningAutoBootstrapResult()).toBe('local-keys-only')
     })
 
-    it('无登录凭据（冷启动 / SSO）时跳过并记录状态，不阻塞引导', async () => {
+    it('无登录凭据（冷启动）时跳过并记录状态，不阻塞引导', async () => {
       await bootstrapWith()
 
       expect(mockedSDKAdapter.setupCrossSigning).not.toHaveBeenCalled()

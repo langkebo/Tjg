@@ -34,7 +34,7 @@
 | 新增 2.4.9 | 有意不实现的端点（**16** 条）及其 UI 处置；其中语音 `convert/optimize/transcription`、密钥备份 `verify`、审核评分、房间密钥分发必须在 UI 层隐藏 |
 | SDK 包装移除同步 | matrix-js-sdk `689147322` 已删除 9 条恒失败路由包装：`verifySecureBackup`、`scoreReport`/`updateReportScore`、语音 `convertVoiceMessage`/`optimizeVoiceMessage`/`transcribeVoiceMessage` 等；服务端接口仍注册但恒失败，结论不变（UI 继续隐藏）。语音转码/优化/转写按 MSC3245 转为客户端实现；备份口令校验改为客户端本地用口令与 `KeyBackupInfo.auth_data`（salt/iterations）派生恢复密钥后比对 `public_key` |
 | 2.4.6 订正 | MSC4140 定时状态事件已可 enforce（`state_key` 已补齐）、MSC4354 已补 expiry（上限 1h）、`M_APPSERVICE_LOGIN_UNSUPPORTED` 已落地、MSC3720 需 `experimental.msc3720_enabled`；新增账号注销 `erase:true`→501、第三方目录查询 404、`m.preview_url` 开关等边界 |
-| 页面能力注记 | 认证页补 SSO 仅在认证后可见、登录限流与 401/403/429 三分；消息页补线程、粘性事件、延迟事件与 429 熔断；加密页补 `keys/backup/secure/{id}/verify` 与 `keys/distribution` 不可用；媒体页补 `max_upload_size` 默认 50 MB 与语音转写不可用 |
+| 页面能力注记 | 认证页补登录限流与 401/403/429 三分；消息页补线程、粘性事件、延迟事件与 429 熔断；加密页补 `keys/backup/secure/{id}/verify` 与 `keys/distribution` 不可用；媒体页补 `max_upload_size` 默认 50 MB 与语音转写不可用 |
 | 登录锁定订正 | 由"5 次/300s"校正为：默认 5 次失败锁定（IP 级 30 次）、时长取 `login_lockout_duration_seconds`（代码默认 **900s**）、已锁定后每次重试会指数推高 `retry_after_ms`；429 也可能来自密码哈希超时（1s），不得一律解释为"账号被锁" |
 | 房间版本订正 | `m.room_versions.available` 并非只含 `"12"`：v1–v11 为 `stable_no_create`、v12 为 `stable`，`default = "12"`；判定可创建性看 disposition，不看条目数 |
 | 新增 5.12 | 锁屏（本地密码）与房间级防截屏水印：明确"水印警示 ≠ 阻止截屏"的事实边界与读失败降级方向 |
@@ -197,29 +197,29 @@ UI 需求不得假设后端存在未实现的能力。本节以 synapse-rust 的
 - **唯一路径**：去掉 method 后的路径数，当前 **780** 条（`246` / `233` / `301`）。`API_COVERAGE_REPORT.md` §1.1 里 v1.15–v1.19 的 `1053/832/761`、`1052/831/760`、`1047/828/757`、`1036`、`1027/814/747` 均为**历史快照且互相矛盾**，已被取消"逐版手工递增"的做法，引用时必须标注日期且不得与本节混用。
 - **逻辑端点**：再折叠版本前缀（`v1` / `v3` / `r0` / `unstable/<seg>` → `vX`）后的端点数，当前 **761** 条（`229` / `231` / `301`）。
 
-路由清单同时记录：含路由注册的模块文件 **67** 个、`registered_by` 标签 **76** 个、**19 条受运行时 profile 门控**的路由（worker 11 条 + oidc 8 条）、**2 条 worker/oidc 双档注册**、**16 条有意不实现的端点**（见 2.4.9）。根级非命名空间端点仅 `GET /`、`GET /health`、`GET /_health` 三条，客户端不得依赖其他根级路径做健康检查。
+路由清单同时记录：含路由注册的模块文件 **67** 个、`registered_by` 标签 **76** 个、**19 条受运行时 profile 门控**的路由（worker 11 条 + oidc 8 条，其中 oidc 8 条已于 2026-12-27 随认证收敛删除）、**2 条 worker/oidc 双档注册**、**16 条有意不实现的端点**（见 2.4.9）。根级非命名空间端点仅 `GET /`、`GET /health`、`GET /_health` 三条，客户端不得依赖其他根级路径做健康检查。
 
 #### 2.4.2 运行时 profile 门控（决定入口是否显示）
 
-派生表按 `always` ⊂ `worker` ⊂ `oidc` 单调分档；默认构建只注册 `always` 档。下表路由在默认构建中返回 **404 而非 405**，UI 若照常渲染入口，用户会得到“接口不存在”的错误。
+派生表按 `always` ⊂ `worker` 单调分档（原 `oidc` 档已随认证收敛删除）；默认构建只注册 `always` 档。下表路由在默认构建中返回 **404 而非 405**，UI 若照常渲染入口，用户会得到“接口不存在”的错误。
 
 | profile | 路由范围 | UI 影响 |
 |---|---|---|
 | `worker` | `/_synapse/worker/v1/*`（11 条：commands / events / replication / tasks / workers） | 无用户可见入口，仅内部拓扑 |
-| `oidc` | `/_matrix/client/v3/login/sso/redirect`、`login/sso/userinfo`、`/_matrix/client/v3/oidc/{authorize,callback,login,logout,token,userinfo}`（8 条） | 登录页 SSO/OIDC 按钮；未启用 OIDC 时必须隐藏 |
+| ~~`oidc`~~ | ~~`/_matrix/client/v3/login/sso/redirect`、`login/sso/userinfo`、`/_matrix/client/v3/oidc/*`~~（8 条，已于 2026-12-27 删除） | 无（登录页不再提供 OIDC/SSO 入口） |
 | 双档 | `/.well-known/jwks.json`、`/.well-known/openid-configuration` | 登录前置发现可用，不构成独立入口 |
 
 补充规则：
 
-- 登录方式一律以 `GET /_matrix/client/v3/login` 返回的 `flows` 为准，不在前端硬编码“支持密码 / SSO / SAML / CAS”。
-- SAML 路由虽然在默认构建中注册，但 `saml_enabled` 默认 `false`；管理后台 `/admin/saml` 与登录页 SAML 入口必须按服务端配置展示。
+- 登录方式一律以 `GET /_matrix/client/v3/login` 返回的 `flows` 为准；OIDC / SAML / CAS / SSO 已于 2026-12-27 随认证收敛删除，前端不得再渲染相关入口。
+- SAML / CAS / OIDC 相关管理页（含原 `/admin/saml`、`/admin/cas`）与登录页入口已同步移除。
 - 能力清单以 `GET /_matrix/client/v3/capabilities` 与 `GET /_matrix/client/versions` 为运行时来源。
 
 #### 2.4.3 Client API 能力域与 UI 落点
 
 | 能力域 | 后端覆盖（逐模块口径） | UI 落点 | 约束与备注 |
 |---|---|---|---|
-| 认证 | 密码登录、刷新令牌、登出、SSO/OIDC、SAML、CAS、MSC4108 rendezvous、UIA、验证码 | 5.1 认证页 | 验证码 5 条；CAS 12 条、SAML 16 条、OIDC 10 条、Rendezvous 6 条、MSC4108 4 条；`m.sso` 能力位**仅在认证后**下发 |
+| 认证 | 密码登录、刷新令牌、登出、MSC4108 rendezvous、UIA、验证码 | 5.1 认证页 | 验证码 5 条；Rendezvous 6 条、MSC4108 4 条；OIDC / SAML / CAS / SSO 已于 2026-12-27 删除 |
 | 同步 | `/sync`、Sliding Sync（MSC3575/3886）、`/notifications`、to-device、push rules、pushers、后台更新 | 5.2 消息主界面、7.1 连接状态 | 同步 3 条、Sliding Sync 4 条、推送 25 条、后台更新 19 条；MSC4222 `state_after` 需 `?use_state_after=true` 显式 opt-in |
 | 房间 | create/join/knock/leave/forget、state、tags、relations、threads、summary、aliases、hierarchy | 5.2、5.4、5.5 | 房间模块 **114** 条、标签 4 条、关联 9 条；仅 v12 可创建；`m.forget_forced_upon_leave` 恒为 true |
 | 消息 | send/edit/redact、`/messages`、receipts、typing、read markers、sendToDevice、delayed events | 5.2 时间线、6.4 输入区 | 反应 1 条、输入状态 5 条、延迟事件 7 条（含状态事件）；级联撤回仅单层不递归 |
@@ -354,7 +354,7 @@ SDK 侧能力面：
 
 | 能力位 | 说明 |
 |---|---|
-| `m.sso`（`{enabled, providers}`） | **仅认证后**下发；登录页不得依赖它判断 SSO |
+| ~~`m.sso`（`{enabled, providers}`）~~ | 已随 OIDC/SAML/CAS/SSO 删除（后端不再下发）；其余能力不变 |
 | `io.hula.friends` | 好友能力（好友 Tab、好友设置页） |
 | `io.hula.burn_after_read` | 阅后即焚（房间设置与个人配置） |
 | `io.hula.voice_extended` | 语音扩展能力 |
@@ -363,7 +363,7 @@ SDK 侧能力面：
 硬规则：
 
 - **`io.hula.*` 私有能力永不出现在 `/versions.unstable_features`**（`capability_governance.rs` 的测试钉死该不变量）。因此登录前无法从 `/versions` 判断好友/阅后即焚是否可用，**必须在登录成功后重新探测**，不得沿用登录前缓存。
-- 登录页的 SSO/SAML/CAS 按钮一律以 `GET /_matrix/client/v3/login` 返回的 `flows` 与 `m.sso.providers`（认证后）为来源，不在前端硬编码"支持密码 / SSO / SAML / CAS"。
+- 登录页不再提供 OIDC / SAML / CAS / SSO 按钮；登录方式以 `GET /_matrix/client/v3/login` 返回的 `flows` 为唯一来源。
 - `/capabilities` 在未认证时也可能返回 200，**不能**用它替代 `/login` 判断登录方式。
 
 #### 2.4.8 能力探测的加载语义与失败方向
@@ -579,7 +579,7 @@ SDK 侧能力面：
 | 注册 | `/register` | 支持基础注册表单、可用性校验、协议链接、验证码或 UIA 承接 |
 | 找回密码 | `/forgetPassword`、`/mobile/MobileForgetPassword` | 清晰区分账号输入、验证、重置结果 |
 | 二维码登录 | `/qrCode`、`/mobile/ConfirmQRLogin` | 显示扫码状态、过期状态、确认登录结果 |
-| OIDC 回调 | `/oidc/callback` | 中间态需说明正在完成登录，失败时给出重试或返回登录入口 |
+| ~~OIDC 回调~~ | ~~`/oidc/callback`~~ | 已于 2026-12-27 删除（登录页不再提供 OIDC 入口） |
 
 登录页不应暴露过多技术信息。服务器配置入口可以放在高级设置或底部辅助区域，保存后需立即影响后续登录请求。
 
@@ -588,8 +588,8 @@ SDK 侧能力面：
 | 能力 | 后端前提 | 规则 |
 |---|---|---|
 | 密码登录 | 始终可用（57 条认证类注册条目中的稳定子集） | 表单校验在前端完成；失败响应可能是 **401**（当前实现）或 **403**（规范），两者都要按"凭据错误"处理 |
-| SSO / OIDC | `oidc` profile 开启（8 条 `/_matrix/client/v3/oidc/*` 与 `login/sso/*` 路由） | 未开启时路由 **404**（不是 405）；`m.sso` 能力位**只在认证后**下发，登录页必须以 `GET /_matrix/client/v3/login` 的 `flows` 为唯一来源；回调页只在 `/oidc/callback` 命中时展示 |
-| SAML / CAS | 服务端配置 + 可选模块（SAML 16 条、CAS 12 条路由始终注册，但未启用时不可用） | 同样以 `flows` 为准；不要因为路由存在就渲染按钮 |
+| ~~SSO / OIDC~~ | 已于 2026-12-27 随认证方式收敛删除 | 相关路由返回 **404**（不是 405）；前端不再展示登录入口与回调页 |
+| ~~SAML / CAS~~ | 已于 2026-12-27 随认证方式收敛删除 | 相关路由返回 **404**；管理后台不再提供 `/admin/saml` 入口 |
 | 二维码登录 | MSC4108 rendezvous 4 条 + `/_matrix/client/v1/rendezvous/*` 6 条 | 展示扫码态、过期态与失败重试；轮询需有上限，超时后回到"刷新二维码" |
 | 验证码 | 5 条验证码路由 | 仅在服务端返回对应 UIA 流程时展示；`verified` 是 wire 字段名（不是 `is_verified`） |
 | 注册 | 注册令牌 9 条管理路由 + `registration` 子域 | 是否需要令牌、是否需要验证码，均由 `/register` 返回的 `flows` 决定，不硬编码 |

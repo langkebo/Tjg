@@ -118,8 +118,6 @@ export type {
   RoomRetentionPolicy,
   RoomStats,
   RoomStatsOverview,
-  SamlMapping,
-  SamlMappingPage,
   SpaceInfo,
   SpaceStats,
   UserMediaList,
@@ -250,8 +248,7 @@ export {
 export type { IStore } from 'matrix-js-sdk/store'
 export type { TelemetryManager } from 'matrix-js-sdk/telemetry'
 // 以下类型由 MatrixClient 访问器派生：SDK 的 package exports 未提供
-// `./cas` 与 `./invite-blocklist` 子路径，只能经客户端访问器取回管理器类型。
-export type CasManager = ReturnType<MatrixClient['getCasManager']>
+// `./invite-blocklist` 子路径，只能经客户端访问器取回管理器类型。
 export type InviteBlocklistManager = ReturnType<MatrixClient['getInviteBlocklistManager']>
 
 // 一次性邀请链接（B-9）：SDK 的 `./invite-link` 子路径未在 package exports 暴露，
@@ -265,9 +262,6 @@ export type OneTimeInviteClaimed = Awaited<ReturnType<InviteLinkManager['claimOn
 export type AccountStatusManager = ReturnType<MatrixClient['getAccountStatusManager']>
 export type AccountStatusBatchResponse = Awaited<ReturnType<AccountStatusManager['getAccountStatuses']>>
 export type AccountStatusEntry = NonNullable<AccountStatusBatchResponse['account_statuses']>[string]
-
-// SAML IdP 元数据：SDK 的 `./saml` 子路径未转发到根入口，从客户端访问器派生。
-export type SamlMetadata = Awaited<ReturnType<ReturnType<MatrixClient['getSamlAuthManager']>['getIdpMetadata']>>
 
 // 验证码管理器：SDK 的 `./captcha` 子路径未在 package exports 暴露，从客户端访问器派生类型。
 export type CaptchaManager = ReturnType<MatrixClient['getCaptchaManager']>

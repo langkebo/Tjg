@@ -6,7 +6,6 @@ const {
   currentWindowShowMock,
   routerPushMock,
   normalLoginMock,
-  loginWithSsoTokenMock,
   completeDesktopLoginTransitionMock,
   getWindowPayloadMock,
   loggerErrorMock,
@@ -18,7 +17,6 @@ const {
   currentWindowShowMock: vi.fn(),
   routerPushMock: vi.fn(),
   normalLoginMock: vi.fn(),
-  loginWithSsoTokenMock: vi.fn(),
   completeDesktopLoginTransitionMock: vi.fn(),
   getWindowPayloadMock: vi.fn(),
   loggerErrorMock: vi.fn(),
@@ -164,7 +162,6 @@ vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
 
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
   sessionOrchestrator: {
-    loginWithSsoToken: loginWithSsoTokenMock,
     completeDesktopLoginTransition: completeDesktopLoginTransitionMock
   }
 }))
@@ -250,13 +247,6 @@ vi.mock('@/enums', () => ({
   }
 }))
 
-vi.mock('../ThirdPartyLogin.vue', () => ({
-  default: {
-    name: 'ThirdPartyLogin',
-    template: '<div class="third-party-login" />'
-  }
-}))
-
 vi.mock('@/components/windows/ActionBar.vue', () => ({
   default: {
     name: 'ActionBar',
@@ -269,9 +259,8 @@ const Login = (await import('../Login.vue')).default
 describe('Login', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    history.replaceState({}, '', '/login?loginToken=sso-login-token')
+    history.replaceState({}, '', '/login')
     getWindowPayloadMock.mockResolvedValue(undefined)
-    loginWithSsoTokenMock.mockResolvedValue(undefined)
     completeDesktopLoginTransitionMock.mockResolvedValue(undefined)
     currentWindowShowMock.mockResolvedValue(undefined)
     loginLoadingRef.value = false
@@ -279,37 +268,14 @@ describe('Login', () => {
     loginDisabledRef.value = false
   })
 
-  it('consumes loginToken callback and completes desktop sso login on mount', async () => {
+  it('shows the login window on mount without consuming third-party callbacks', async () => {
     shallowMount(Login)
 
     await flushPromises()
 
     expect(currentWindowShowMock).toHaveBeenCalled()
-    expect(loginWithSsoTokenMock).toHaveBeenCalledWith({
-      loginToken: 'sso-login-token',
-      client: 'PC'
-    })
-    expect(completeDesktopLoginTransitionMock).toHaveBeenCalled()
+    expect(completeDesktopLoginTransitionMock).not.toHaveBeenCalled()
     expect(window.location.pathname).toBe('/login')
     expect(window.location.search).toBe('')
-  })
-
-  it('restores login state and shows error when sso callback fails', async () => {
-    loginWithSsoTokenMock.mockRejectedValue(new Error('boom'))
-
-    shallowMount(Login)
-
-    await flushPromises()
-
-    expect(loginWithSsoTokenMock).toHaveBeenCalledWith({
-      loginToken: 'sso-login-token',
-      client: 'PC'
-    })
-    expect(completeDesktopLoginTransitionMock).not.toHaveBeenCalled()
-    expect(showFeedbackMock).toHaveBeenCalledWith('login.sso_login_failed', 'error')
-    expect(loginLoadingRef.value).toBe(false)
-    expect(loginDisabledRef.value).toBe(false)
-    expect(loginTextRef.value).toBe('登录')
-    expect(window.location.search).toBe('?loginToken=sso-login-token')
   })
 })

@@ -6,7 +6,6 @@ const {
   invokeMock,
   routerPushMock,
   routerReplaceMock,
-  loginWithSsoTokenMock,
   hasAuthenticatedSessionMock,
   useMittEmitMock,
   useMittOnMock,
@@ -15,7 +14,6 @@ const {
   invokeMock: vi.fn(),
   routerPushMock: vi.fn(),
   routerReplaceMock: vi.fn(),
-  loginWithSsoTokenMock: vi.fn(),
   hasAuthenticatedSessionMock: vi.fn(),
   useMittEmitMock: vi.fn(),
   useMittOnMock: vi.fn(),
@@ -44,12 +42,6 @@ vi.mock('@/utils/AppHarness', () => ({
 
 vi.mock('@vueuse/core', () => ({
   useDebounceFn: (fn: (...args: unknown[]) => unknown) => fn
-}))
-
-const showFailToastMock = vi.fn()
-
-vi.mock('vant', () => ({
-  showFailToast: showFailToastMock
 }))
 
 vi.mock('pinia', async (importOriginal) => {
@@ -100,7 +92,6 @@ vi.mock('@/enums', async (importOriginal) => {
 
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
   sessionOrchestrator: {
-    loginWithSsoToken: loginWithSsoTokenMock,
     // 登录页挂载时会探测已有会话，默认未登录场景返回 false 以展示表单
     hasAuthenticatedSession: hasAuthenticatedSessionMock
   }
@@ -191,9 +182,8 @@ const MobileLogin = (await import('../login.vue')).default
 describe('mobile login', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    history.replaceState({}, '', '/mobile/login?loginToken=mobile-sso-token')
+    history.replaceState({}, '', '/mobile/login')
     invokeMock.mockResolvedValue(undefined)
-    loginWithSsoTokenMock.mockResolvedValue(undefined)
     hasAuthenticatedSessionMock.mockResolvedValue(false)
     routerPushMock.mockResolvedValue(undefined)
     routerReplaceMock.mockResolvedValue(undefined)
@@ -203,67 +193,7 @@ describe('mobile login', () => {
     mobileLoginDisabledRef.value = false
   })
 
-  it('consumes loginToken callback and completes mobile sso login on mount', async () => {
-    shallowMount(MobileLogin, {
-      global: {
-        stubs: {
-          MobileLayout: {
-            template: '<div><slot /></div>'
-          },
-          Validation: true,
-          'van-field': true,
-          'van-button': true,
-          'van-checkbox': true
-        }
-      }
-    })
-
-    await flushPromises()
-
-    expect(invokeMock).toHaveBeenCalledWith('hide_splash_screen', undefined)
-    expect(loginWithSsoTokenMock).toHaveBeenCalledWith({
-      loginToken: 'mobile-sso-token',
-      client: 'MOBILE'
-    })
-    expect(useMittEmitMock).toHaveBeenCalledWith('MSG_INIT')
-    expect(routerPushMock).toHaveBeenCalledWith('/mobile/home')
-    expect(window.location.pathname).toBe('/mobile/login')
-    expect(window.location.search).toBe('')
-  })
-
-  it('restores login state and shows toast when mobile sso callback fails', async () => {
-    loginWithSsoTokenMock.mockRejectedValue(new Error('boom'))
-
-    shallowMount(MobileLogin, {
-      global: {
-        stubs: {
-          MobileLayout: {
-            template: '<div><slot /></div>'
-          },
-          Validation: true,
-          'van-field': true,
-          'van-button': true,
-          'van-checkbox': true
-        }
-      }
-    })
-
-    await flushPromises()
-
-    expect(loginWithSsoTokenMock).toHaveBeenCalledWith({
-      loginToken: 'mobile-sso-token',
-      client: 'MOBILE'
-    })
-    expect(routerPushMock).not.toHaveBeenCalled()
-    expect(showFailToastMock).toHaveBeenCalledWith('login.sso_login_failed')
-    expect(mobileLoadingRef.value).toBe(false)
-    expect(mobileLoginDisabledRef.value).toBe(false)
-    expect(mobileLoginTextRef.value).toBe('登录')
-    expect(window.location.search).toBe('?loginToken=mobile-sso-token')
-  })
-
   it('restores the last chat room on cold start when an authenticated session exists', async () => {
-    history.replaceState({}, '', '/mobile/login')
     localStorage.setItem('tjg-mobile-last-chat-room', '!LZKsg:matrix.test')
     hasAuthenticatedSessionMock.mockResolvedValue(true)
 

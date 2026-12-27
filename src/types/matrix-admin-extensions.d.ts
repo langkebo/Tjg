@@ -5,22 +5,9 @@ import type {
   AdminSecurityEvent,
   AdminServerLogEntry
 } from '@/services/matrix/admin/AdminTypes'
-import type { SamlMapping, SamlMappingPage } from '@/services/matrix/sdk'
 
 declare module 'matrix-js-sdk/admin' {
   interface AdminManager {
-    // ==================== SAML ====================
-    getSamlConfig(): Promise<Record<string, unknown>>
-    getSamlMetadata(): Promise<Record<string, unknown>>
-    getSpMetadata(): Promise<Blob | string | null>
-    updateSamlConfig(config: Record<string, unknown>): Promise<void>
-    refreshIdpMetadata(): Promise<Record<string, unknown>>
-    listSamlMappings(options: { limit?: number; from?: string }): Promise<SamlMappingPage>
-    getSamlMapping(nameId: string): Promise<SamlMapping | null>
-    updateSamlMapping(nameId: string, updates: Record<string, unknown>): Promise<void>
-    deleteSamlMapping(nameId: string): Promise<void>
-    samlLogout(userId: string): Promise<void>
-
     // ==================== Security Events ====================
     listSecurityEvents(params: Record<string, unknown>): Promise<{
       events: AdminSecurityEvent[]

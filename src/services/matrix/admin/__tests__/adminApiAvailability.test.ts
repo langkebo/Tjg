@@ -137,24 +137,24 @@ describe('resolveAdminNavState', () => {
 
 describe('readOptionalCapabilityFlag', () => {
   it('unstable_features 缺失 ⇒ null（未知，调用方保留可见）', () => {
-    expect(readOptionalCapabilityFlag('saml', null)).toBeNull()
-    expect(readOptionalCapabilityFlag('saml', undefined)).toBeNull()
+    expect(readOptionalCapabilityFlag('worker', null)).toBeNull()
+    expect(readOptionalCapabilityFlag('worker', undefined)).toBeNull()
   })
 
   it('标志未发布 ⇒ null，不得当成 false', () => {
-    expect(readOptionalCapabilityFlag('saml', { 'io.hula.oidc': true })).toBeNull()
+    expect(readOptionalCapabilityFlag('worker', { 'io.hula.modules': true })).toBeNull()
   })
 
   it('标志明确发布时以标志为准', () => {
-    expect(readOptionalCapabilityFlag('saml', { 'io.hula.saml': true })).toBe(true)
-    expect(readOptionalCapabilityFlag('saml', { 'io.hula.saml': false })).toBe(false)
+    expect(readOptionalCapabilityFlag('worker', { 'io.hula.worker': true })).toBe(true)
+    expect(readOptionalCapabilityFlag('worker', { 'io.hula.worker': false })).toBe(false)
     expect(readOptionalCapabilityFlag('modules', { 'io.hula.modules': false })).toBe(false)
   })
 })
 
 interface TestItem {
   path: string
-  optionalCapability?: 'saml' | 'oidc' | 'worker' | 'modules'
+  optionalCapability?: 'worker' | 'modules'
 }
 
 describe('filterAdminNavGroups', () => {
@@ -162,7 +162,7 @@ describe('filterAdminNavGroups', () => {
     { label: 'core', items: [{ path: '/admin/users' }, { path: '/admin/rooms' }] as TestItem[] },
     {
       label: 'ext',
-      items: [{ path: '/admin/saml', optionalCapability: 'saml' } as TestItem]
+      items: [{ path: '/admin/app-services', optionalCapability: 'worker' } as TestItem]
     }
   ]
 

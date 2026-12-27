@@ -41,7 +41,6 @@ const {
     getClient: vi.fn(),
     initialize: vi.fn(),
     login: vi.fn(),
-    completeSSOLogin: vi.fn(),
     loginWithToken: vi.fn(),
     logout: vi.fn()
   },

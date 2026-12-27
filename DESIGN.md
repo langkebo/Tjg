@@ -525,7 +525,6 @@ Admin 面板（`/admin`）暴露 synapse-rust 管理能力。所有 admin 视图
   /server-logs           → AdminServerLogs.vue
   /maintenance           → AdminMaintenance.vue
   /retention             → AdminRetention.vue
-  /saml                  → AdminSaml.vue
   /app-services          → AdminAppServices.vue
   /modules               → AdminModules.vue
 ```
@@ -542,7 +541,7 @@ Admin 面板（`/admin`）暴露 synapse-rust 管理能力。所有 admin 视图
 4. **Federation：** Federation、Federation Monitor
 5. **Messaging：** Notices、Notifications
 6. **Security：** Audit、Security、Moderation
-7. **System：** Server Config、Server Logs、Maintenance、Retention、SAML、App Services、Modules
+7. **System：** Server Config、Server Logs、Maintenance、Retention、App Services、Modules
 
 **规则：** 每个 admin 路由必须有对应侧栏项。新增路由时同步补 `admin.nav.*` 与 `admin.nav_group.*` i18n 键。
 

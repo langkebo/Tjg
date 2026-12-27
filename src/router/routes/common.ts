@@ -84,11 +84,6 @@ export const getCommonRoutes = (): Array<RouteRecordRaw> => [
     component: () => import('@/views/loginWindow/RemoteLoginModal.vue')
   },
   {
-    path: '/oidc/callback',
-    name: 'oidcCallback',
-    component: () => import('@/views/loginWindow/OidcCallback.vue')
-  },
-  {
     path: '/:pathMatch(.*)*',
     name: 'notFound',
     component: () => import('@/views/NotFound.vue')

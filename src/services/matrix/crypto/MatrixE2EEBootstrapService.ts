@@ -116,7 +116,7 @@ class MatrixE2EEManager {
         return
       }
       if (!password) {
-        logger.info('无登录凭据，跳过交叉签名自动初始化（冷启动或 SSO 场景可在设置中手动初始化）')
+        logger.info('无登录凭据，跳过交叉签名自动初始化（冷启动场景可在设置中手动初始化）')
         this.crossSigningAutoBootstrapResult = 'no-credential'
         return
       }

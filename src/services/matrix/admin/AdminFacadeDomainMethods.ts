@@ -1,5 +1,5 @@
 import { DEFAULT_PAGE_LIMIT, LARGE_PAGE_LIMIT } from '@/common/constants'
-import type { RoomStatsOverview, SamlMetadata } from '@/services/matrix/sdk'
+import type { RoomStatsOverview } from '@/services/matrix/sdk'
 import { AdminFacadeMediaMethods } from './AdminFacadeMediaMethods'
 import type {
   AdminAccountInfo,
@@ -25,7 +25,6 @@ import type {
   UserInfo
 } from './AdminTypes'
 import type { AdminRoomService } from './RoomService'
-import type { SamlConfigResponse, SamlMetadataResponse } from './SecurityService'
 
 /**
  * AdminFacadeService 的 Domain 方法片段。
@@ -58,31 +57,6 @@ export abstract class AdminFacadeDomainMethods extends AdminFacadeMediaMethods {
     eventType?: string
   ): Promise<AdminAuditLogPage> {
     return this.security.getAuditLog(limit, from, userId, eventType)
-  }
-
-  /** 获取 SAML 元数据。 */
-  async getSamlMetadata(): Promise<SamlMetadataResponse> {
-    return this.security.getSamlMetadata()
-  }
-
-  /** 获取服务提供方（SP）元数据。 */
-  async getSpMetadata(): Promise<Blob | string | null> {
-    return this.security.getSpMetadata()
-  }
-
-  /** 刷新身份提供方（IdP）元数据。 */
-  async refreshIdpMetadata(): Promise<SamlMetadataResponse> {
-    return this.security.refreshIdpMetadata()
-  }
-
-  /** 获取 SAML 配置。 */
-  async getSamlConfig(): Promise<SamlConfigResponse> {
-    return this.security.getSamlConfig()
-  }
-
-  /** 更新 SAML 配置。 */
-  async updateSamlConfig(config: Partial<SamlMetadata>): Promise<void> {
-    return this.security.updateSamlConfig(config)
   }
 
   /** 获取指定用户加入的房间列表。 */

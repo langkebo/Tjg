@@ -54,7 +54,7 @@ function resolveCurrentWindowLabel(): string {
  * - MatrixTokenManager — token 刷新
  * - MatrixSyncManager — Sliding Sync
  * - MatrixClientLifecycle — initialize/startClient/stopClient/forceReconnect
- * - MatrixClientAuth — login/SSO/loginWithToken/logout
+ * - MatrixClientAuth — login/loginWithToken/logout
  * - MatrixClientState — getClient/getConnectionState/getUserId 等查询
  * - MatrixClientRoom — getRooms/createRoom/joinRoom/leaveRoom/canManageSpace
  * - MatrixClientTelemetry — getTelemetry/getManagerStatsList
@@ -183,16 +183,6 @@ class MatrixClientService {
   /** 注册并登录访客账号 */
   async registerGuest(deviceName?: string): Promise<LoginResult> {
     return this.auth.registerGuest(deviceName)
-  }
-
-  /** 生成 SSO 登录地址（含回调重定向与 state 校验）。 */
-  async getSSOLoginUrl(): Promise<string> {
-    return this.auth.getSSOLoginUrl()
-  }
-
-  /** 用 SSO 回调带回的 loginToken 完成登录。 */
-  async completeSSOLogin(loginToken: string): Promise<LoginResult> {
-    return this.auth.completeSSOLogin(loginToken)
   }
 
   /** 使用访问令牌登录

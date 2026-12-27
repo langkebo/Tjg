@@ -22,14 +22,12 @@ const {
     isLoggedIn: vi.fn(() => false),
     login: vi.fn(),
     loginWithToken: vi.fn(),
-    completeSSOLogin: vi.fn(),
     logout: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
     initialize: vi.fn(),
     startClient: vi.fn(),
-    stopClient: vi.fn(),
-    getSSOLoginUrl: vi.fn()
+    stopClient: vi.fn()
   }
 
   const matrixCapabilityServiceMock = {
@@ -332,39 +330,6 @@ describe('MatrixStore', () => {
     })
   })
 
-  describe('completeSSOLogin', () => {
-    it('should set credentials and return true on successful SSO login', async () => {
-      const store = useMatrixStore()
-      matrixClientServiceMock.completeSSOLogin.mockResolvedValue({
-        success: true,
-        userId: '@sso:matrix.test',
-        deviceId: 'SSODEVICE',
-        accessToken: 'sso-token'
-      })
-      matrixClientServiceMock.startClient.mockResolvedValue(undefined)
-      matrixCapabilityServiceMock.refreshCapabilities.mockResolvedValue(undefined)
-
-      const result = await store.completeSSOLogin('sso-login-token')
-
-      expect(result.success).toBe(true)
-      expect(store.userId).toBe('@sso:matrix.test')
-      expect(store.connectionState).toBe('CONNECTED')
-    })
-
-    it('should set lastError and return false on failed SSO login', async () => {
-      const store = useMatrixStore()
-      matrixClientServiceMock.completeSSOLogin.mockResolvedValue({
-        success: false,
-        error: 'Invalid login token'
-      })
-
-      const result = await store.completeSSOLogin('bad-token')
-
-      expect(result.success).toBe(false)
-      expect(store.lastError).toBe('Invalid login token')
-    })
-  })
-
   describe('logout', () => {
     it('should clear all credentials and reset state', async () => {
       const store = useMatrixStore()
@@ -500,30 +465,6 @@ describe('MatrixStore', () => {
       expect(store.userId).toBe('@alice:matrix.test')
       expect(store.deviceId).toBe('ALICEDEVICE')
       expect(store.getAccessToken()).toBe('alice-token')
-      expect(matrixClientServiceMock.startClient).toHaveBeenCalledTimes(1)
-      expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledTimes(1)
-    })
-
-    it('returns from SSO login when post-login startup continues in the background', async () => {
-      vi.useFakeTimers()
-      const store = useMatrixStore()
-
-      matrixClientServiceMock.completeSSOLogin.mockResolvedValue({
-        success: true,
-        userId: '@sso:matrix.test',
-        deviceId: 'SSODEVICE',
-        accessToken: 'sso-token'
-      })
-      matrixClientServiceMock.startClient.mockResolvedValue(undefined)
-      matrixCapabilityServiceMock.refreshCapabilities.mockReturnValue(new Promise(() => {}))
-
-      const loginPromise = store.completeSSOLogin('mock-login-token')
-      await vi.advanceTimersByTimeAsync(15_000)
-
-      await expect(loginPromise).resolves.toMatchObject({ success: true })
-      expect(store.userId).toBe('@sso:matrix.test')
-      expect(store.deviceId).toBe('SSODEVICE')
-      expect(store.getAccessToken()).toBe('sso-token')
       expect(matrixClientServiceMock.startClient).toHaveBeenCalledTimes(1)
       expect(matrixCapabilityServiceMock.refreshCapabilities).toHaveBeenCalledTimes(1)
     })

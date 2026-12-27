@@ -1,0 +1,359 @@
+/**
+ * TJG-Client-Proof v1 客户端注入适配。
+ *
+ * 协议与路由分类见 `synapse-rust/docs/CLIENT_ACCESS_SECURITY_OPTIMIZATION_2026-12-27.md`：
+ * - 私钥由 Rust 侧 `device_identity` 安全存储保管，JS 只调用 `sign_client_proof` 拿签名头；
+ * - `VITE_CLIENT_PROOF_MODE=off`（默认）时不调用任何命令、不修改请求；
+ * - `audit` 仅附加头并记录失败，不阻断请求；
+ * - `enforce` 下签名失败直接抛错，且生产构建禁止浏览器回退与非 Tauri 启动。
+ */
+import { invoke } from '@tauri-apps/api/core'
+import { CLIENT_VERSIONS, MATRIX_ROOT, PREFIX_CLIENT, PREFIX_V3 } from '@/services/matrix/paths/prefixes'
+import { hasTauriRuntime } from '@/utils/AppHarness'
+import { APP_VERSION } from '@/utils/appVersion'
+import { createLogger } from '@/utils/Logger'
+
+const PREFIX_R0 = `${PREFIX_CLIENT}/r0`
+const SYNAPSE_ADMIN_V1 = '/_synapse/admin/v1'
+
+const logger = createLogger('ClientProof')
+
+export type ClientProofMode = 'off' | 'audit' | 'enforce'
+type ClientProofRouteKind = 'anonymous' | 'refresh' | 'access'
+
+/** 客户端 Proof 处理失败（enforce 模式抛出，供上层展示错误）。 */
+export class ClientProofError extends Error {
+  readonly reason: string
+
+  constructor(message: string, reason = 'client_proof_failed', options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'ClientProofError'
+    this.reason = reason
+  }
+}
+
+export interface ClientProofHeadersResponse {
+  proofVersion: string
+  installId: string
+  keyId: string
+  timestamp: string
+  nonce: string
+  tokenHash: string
+  proof: string
+  publicKey?: string | null
+}
+
+export interface ClientDeviceIdentityView {
+  installId: string
+  keyId: string
+  publicKey: string
+  algorithm: string
+  proofVersion: string
+}
+
+/** 与后端中间件 `proof_route_kind` 保持一致的匿名路由集合。 */
+const ANONYMOUS_PATHS: ReadonlySet<string> = new Set([
+  `${PREFIX_V3}/login`,
+  `${PREFIX_R0}/login`,
+  `${PREFIX_V3}/register`,
+  `${PREFIX_R0}/register`,
+  `${PREFIX_V3}/register/available`,
+  `${PREFIX_R0}/register/available`,
+  `${PREFIX_V3}/register/email/requestToken`,
+  `${PREFIX_R0}/register/email/requestToken`,
+  `${PREFIX_V3}/register/email/submitToken`,
+  `${PREFIX_R0}/register/email/submitToken`,
+  `${PREFIX_V3}/account/password`,
+  `${PREFIX_R0}/account/password`,
+  `${PREFIX_V3}/account/password/email/requestToken`,
+  `${PREFIX_R0}/account/password/email/requestToken`,
+  `${PREFIX_V3}/account/password/email/submitToken`,
+  `${PREFIX_R0}/account/password/email/submitToken`,
+  `${SYNAPSE_ADMIN_V1}/register`,
+  `${SYNAPSE_ADMIN_V1}/register/nonce`
+])
+
+let warnedSigningFailure = false
+
+function isProductionBuild(): boolean {
+  const prod: unknown = import.meta.env.PROD
+  return prod === true || prod === 'true'
+}
+
+/** 解析 `VITE_CLIENT_PROOF_MODE`，非法值回退 `off`。 */
+export function resolveClientProofMode(raw: string | undefined): ClientProofMode {
+  const normalized = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+  if (normalized === 'audit' || normalized === 'enforce') return normalized
+  return 'off'
+}
+
+/** 读取构建期 `VITE_CLIENT_PROOF_MODE` 开关；未配置或非法值一律按 `off` 处理。 */
+export function getClientProofMode(): ClientProofMode {
+  return resolveClientProofMode(import.meta.env.VITE_CLIENT_PROOF_MODE)
+}
+
+/** 关闭模式下不注入任何 Proof 逻辑。 */
+export function isClientProofEnabled(): boolean {
+  return getClientProofMode() !== 'off'
+}
+
+/** 当前是否处于 `enforce`（生产强制 Proof）模式。 */
+export function isClientProofEnforced(): boolean {
+  return getClientProofMode() === 'enforce'
+}
+
+/** 生产构建 + `enforce` 且缺少 Tauri 运行时：应停止应用初始化。 */
+export function isClientProofRuntimeBlocked(): boolean {
+  return isProductionBuild() && isClientProofEnforced() && !hasTauriRuntime()
+}
+
+/** 生产构建 + `enforce` 时禁止运行时回退到浏览器 fetch。 */
+export function isClientProofBrowserFallbackForbidden(): boolean {
+  return isProductionBuild() && isClientProofEnforced()
+}
+
+function resolveMethod(input: URL | RequestInfo | undefined, init: RequestInit | undefined): string {
+  if (typeof init?.method === 'string' && init.method.length > 0) {
+    return init.method.toUpperCase()
+  }
+  if (typeof Request !== 'undefined' && input instanceof Request && input.method.length > 0) {
+    return input.method.toUpperCase()
+  }
+  return 'GET'
+}
+
+interface ResolvedRequestPath {
+  pathname: string
+  pathWithQuery: string
+}
+
+function resolveRequestPath(url: string): ResolvedRequestPath | null {
+  try {
+    const parsed = new URL(url, 'http://client.invalid')
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    if (!parsed.pathname.startsWith('/')) return null
+    return { pathname: parsed.pathname, pathWithQuery: `${parsed.pathname}${parsed.search}` }
+  } catch {
+    return null
+  }
+}
+
+/** 仅对 Matrix / Synapse API 路径签名；健康检查、版本、联邦与内部通道直接放行。 */
+function isProofApplicablePath(pathname: string): boolean {
+  if (!pathname.startsWith(`${MATRIX_ROOT}/`) && !pathname.startsWith('/_synapse/')) return false
+  if (pathname.startsWith(`${MATRIX_ROOT}/federation/`) || pathname.startsWith(`${MATRIX_ROOT}/key/`)) return false
+  if (pathname.startsWith('/_synapse/worker/')) return false
+  if (pathname === CLIENT_VERSIONS || pathname === `${PREFIX_V3}/versions`) return false
+  return true
+}
+
+function classifyProofRoute(method: string, pathname: string): ClientProofRouteKind {
+  if (method === 'POST' && pathname.endsWith('/refresh')) return 'refresh'
+  if (ANONYMOUS_PATHS.has(pathname)) return 'anonymous'
+  return 'access'
+}
+
+function headersToRecord(headers: HeadersInit | undefined): Record<string, string> {
+  const record: Record<string, string> = {}
+  if (!headers) return record
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      record[key] = value
+    })
+    return record
+  }
+  if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      record[key] = value
+    }
+    return record
+  }
+  return { ...(headers as Record<string, string>) }
+}
+
+function readHeaderValue(init: RequestInit | undefined, name: string): string | null {
+  const headers = init?.headers
+  if (!headers) return null
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    return headers.get(name)
+  }
+  if (Array.isArray(headers)) {
+    const found = headers.find(([key]) => key.toLowerCase() === name.toLowerCase())
+    return found ? found[1] : null
+  }
+  const record = headers as Record<string, string>
+  const key = Object.keys(record).find((candidate) => candidate.toLowerCase() === name.toLowerCase())
+  return key === undefined ? null : record[key]
+}
+
+function extractBearerToken(input: URL | RequestInfo | undefined, init: RequestInit | undefined): string | null {
+  let authorization = readHeaderValue(init, 'authorization')
+  if (!authorization && typeof Request !== 'undefined' && input instanceof Request) {
+    authorization = input.headers.get('authorization')
+  }
+  if (!authorization) return null
+  const match = /^Bearer\s+(.+)$/i.exec(authorization.trim())
+  return match?.[1]?.trim() || null
+}
+
+async function readBodyText(
+  input: URL | RequestInfo | undefined,
+  init: RequestInit | undefined
+): Promise<string | null> {
+  const body = init?.body
+  if (typeof body === 'string') return body
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString()
+  if (typeof Request !== 'undefined' && input instanceof Request) {
+    try {
+      return await input.clone().text()
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+async function extractRefreshToken(
+  input: URL | RequestInfo | undefined,
+  init: RequestInit | undefined
+): Promise<string | null> {
+  const raw = await readBodyText(input, init)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as { refresh_token?: unknown }
+    if (typeof parsed.refresh_token === 'string' && parsed.refresh_token.length > 0) {
+      return parsed.refresh_token
+    }
+  } catch {
+    // 非 JSON 请求体：继续尝试表单编码
+  }
+  try {
+    const params = new URLSearchParams(raw)
+    const token = params.get('refresh_token')
+    return token && token.length > 0 ? token : null
+  } catch {
+    return null
+  }
+}
+
+function resolvePlatformLabel(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  if (/android/i.test(ua)) return 'android'
+  if (/iphone|ipad|ipod/i.test(ua)) return 'ios'
+  if (/macintosh|mac os x/i.test(ua)) return 'macos'
+  if (/windows/i.test(ua)) return 'windows'
+  if (/linux/i.test(ua)) return 'linux'
+  return 'desktop'
+}
+
+function mergeClientProofHeaders(init: RequestInit | undefined, proofHeaders: ClientProofHeadersResponse): RequestInit {
+  const headers = headersToRecord(init?.headers)
+  headers['X-Tjg-Proof-Version'] = proofHeaders.proofVersion
+  headers['X-Tjg-Install-Id'] = proofHeaders.installId
+  headers['X-Tjg-Key-Id'] = proofHeaders.keyId
+  headers['X-Tjg-Timestamp'] = proofHeaders.timestamp
+  headers['X-Tjg-Nonce'] = proofHeaders.nonce
+  headers['X-Tjg-Token-Hash'] = proofHeaders.tokenHash
+  headers['X-Tjg-Proof'] = proofHeaders.proof
+  if (proofHeaders.publicKey) {
+    headers['X-Tjg-Public-Key'] = proofHeaders.publicKey
+  } else {
+    delete headers['X-Tjg-Public-Key']
+  }
+  headers['X-Tjg-Platform'] = headers['X-Tjg-Platform'] ?? resolvePlatformLabel()
+  headers['X-Tjg-App-Version'] = headers['X-Tjg-App-Version'] ?? APP_VERSION
+  return { ...init, headers }
+}
+
+async function invokeSignClientProof(args: {
+  method: string
+  path: string
+  token: string | null
+  includePublicKey: boolean
+}): Promise<ClientProofHeadersResponse> {
+  try {
+    return await invoke<ClientProofHeadersResponse>('sign_client_proof', args)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new ClientProofError(`client proof signing failed: ${detail}`, 'sign_failed', { cause: error })
+  }
+}
+
+/**
+ * 为单次请求生成并注入 TJG-Client-Proof v1 头（每次发送/重试都应重新调用以刷新时间戳与 nonce）。
+ *
+ * - `off`：原样返回 `init`（同一引用，零副作用）；
+ * - `audit`：附加 Proof，失败只记录日志并继续发送；
+ * - `enforce`：附加 Proof，失败抛出 {@link ClientProofError} 阻止未签名请求。
+ */
+export async function applyClientProofHeaders(
+  url: string,
+  init: RequestInit | undefined,
+  input?: URL | RequestInfo
+): Promise<RequestInit | undefined> {
+  const mode = getClientProofMode()
+  if (mode === 'off') return init
+  const resolvedPath = resolveRequestPath(url)
+  if (!resolvedPath || !isProofApplicablePath(resolvedPath.pathname)) return init
+  if (!hasTauriRuntime()) {
+    if (mode === 'enforce') {
+      throw new ClientProofError('client proof requires the Tauri runtime', 'runtime_unavailable')
+    }
+    return init
+  }
+  const method = resolveMethod(input, init)
+  const routeKind = classifyProofRoute(method, resolvedPath.pathname)
+  let token: string | null = null
+  if (routeKind === 'access') {
+    token = extractBearerToken(input, init)
+  } else if (routeKind === 'refresh') {
+    token = await extractRefreshToken(input, init)
+    if (!token) {
+      if (mode === 'enforce') {
+        throw new ClientProofError('refresh request is missing refresh_token', 'refresh_token_missing')
+      }
+      return init
+    }
+  }
+  const includePublicKey = routeKind === 'anonymous'
+  try {
+    const proofHeaders = await invokeSignClientProof({
+      method,
+      path: resolvedPath.pathWithQuery,
+      token,
+      includePublicKey
+    })
+    return mergeClientProofHeaders(init, proofHeaders)
+  } catch (error) {
+    if (mode === 'enforce') {
+      throw error instanceof ClientProofError
+        ? error
+        : new ClientProofError('client proof signing failed', 'sign_failed', { cause: error })
+    }
+    if (!warnedSigningFailure) {
+      warnedSigningFailure = true
+      const detail = error instanceof Error ? error.message : String(error)
+      logger.warn(`客户端 Proof 生成失败（audit 模式继续发送）: ${detail}`)
+    }
+    return init
+  }
+}
+
+/** 读取当前安装实例的公开设备身份（不含私钥材料）。 */
+export async function getClientDeviceIdentity(): Promise<ClientDeviceIdentityView> {
+  try {
+    return await invoke<ClientDeviceIdentityView>('get_client_device_identity')
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new ClientProofError(`client device identity unavailable: ${detail}`, 'identity_unavailable', {
+      cause: error
+    })
+  }
+}
+
+/** 测试用：重置日志节流状态。 */
+export function __resetClientProofWarningsForTests(): void {
+  warnedSigningFailure = false
+}

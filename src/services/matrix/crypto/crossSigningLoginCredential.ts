@@ -60,7 +60,7 @@ export function clearSessionUiaPassword(): void {
 /**
  * 用会话级密码构造 UIA authData。
  *
- * 无 userId 或无可用密码（如 OIDC / 访客登录）时返回 undefined，由调用方按无凭据处理。
+ * 无 userId 或无可用密码（如访客登录）时返回 undefined，由调用方按无凭据处理。
  */
 export function buildSessionUiaAuthData(userId: string | null | undefined): MatrixAuthData | undefined {
   const password = sessionUiaPassword

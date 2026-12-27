@@ -3,7 +3,6 @@
  *
  * 承载 MatrixClientService 的认证相关职责：
  * - login：用户名密码登录（含 HTTP fallback）
- * - getSSOLoginUrl / completeSSOLogin：SSO 登录流程
  * - loginWithToken：基于已有 token 登录（含 refresh token 续期、whoami 预解析）
  * - logout：登出并清理本地状态
  *
@@ -12,7 +11,6 @@
  * 不再让主类直接承载这些方法的实现细节。
  */
 
-import { useI18nGlobal } from '@/services/i18n'
 import { clearSenderDeviceCache } from '@/services/matrix/crypto/messageTrustCache'
 import type { LoginResponse } from '@/services/matrix/sdk'
 import { clearSecretStorageKeys } from '@/services/matrix/secretStorageKeyVault'
@@ -187,97 +185,6 @@ export class MatrixClientAuth {
       connectionManager.updateConnectionState('ERROR')
       const errorMessage = err instanceof Error ? err.message : '访客登录失败'
       logger.error(`访客登录失败: ${errorMessage}`)
-      return {
-        success: false,
-        error: errorMessage
-      }
-    }
-  }
-
-  /** 获取 SSO 登录 URL
-   *
-   * W-06 收口（2026-10-10）：`client.getSsoLoginUrl()` 已删除 `idpId` 形参、且第二参是
-   * **`loginType`（会拼进 URL 路径段）**而不是设备名 —— 旧调用传 `'Tjg Client'` 会拼出
-   * `/_matrix/client/v3/login/Tjg%20Client/redirect/…` ⇒ **404**（后端只注册
-   * `/login/sso/redirect` 与 `/login/sso/redirect/{cas|saml}`）。
-   * 本方法只需默认的 `loginType="sso"`，故不再接受任何 IdP 参数
-   * （本后端的 IdP 选择靠路径段，无查询参数落点）。
-   */
-  async getSSOLoginUrl(): Promise<string> {
-    const { connectionManager } = this.deps
-    const client = connectionManager.getClient()
-    if (!client) {
-      throw new Error(useI18nGlobal().t('matrix_error.common.client_not_initialized'))
-    }
-
-    try {
-      const loginFlow = await client.loginFlows()
-      const ssoFlow = loginFlow.flows.find((flow) => flow.type === 'm.login.sso')
-
-      if (!ssoFlow) {
-        throw new Error(useI18nGlobal().t('matrix_error.auth.sso_not_supported'))
-      }
-
-      const ssoUrl = client.getSsoLoginUrl(window.location.href)
-
-      logger.info('获取 SSO 登录 URL 成功')
-      return ssoUrl
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : '获取 SSO 登录 URL 失败'
-      logger.error(errorMessage)
-      throw err
-    }
-  }
-
-  /** 使用登录令牌完成 SSO 登录
-   */
-  async completeSSOLogin(loginToken: string): Promise<LoginResult> {
-    const { connectionManager, tokenManager, lifecycle } = this.deps
-    const client = connectionManager.getClient()
-    if (!client) {
-      return { success: false, error: '客户端未初始化' }
-    }
-
-    try {
-      connectionManager.updateConnectionState('CONNECTING')
-
-      // R1：SSO 令牌交换统一走 SDK `getAccountManager().login('m.login.token', …)`
-      // （内部调用 loginRequest 并写入 accessToken / userId），不再自行 HTTP 重放。
-      const loginResponse: LoginResponse = await client.getAccountManager().login('m.login.token', {
-        token: loginToken
-      })
-
-      logger.info(`SSO 登录成功: ${loginResponse.user_id}`)
-
-      await lifecycle.initialize({
-        ...connectionManager.getConfig()!,
-        accessToken: loginResponse.access_token,
-        userId: loginResponse.user_id,
-        deviceId: loginResponse.device_id ?? generateDeviceId()
-      })
-
-      // SSO 登录成功后持久化 deviceId，供后续登录复用
-      if (loginResponse.user_id && loginResponse.device_id) {
-        persistDeviceId(loginResponse.user_id, loginResponse.device_id)
-      }
-
-      connectionManager.updateConnectionState('CONNECTED')
-      const expiresInMs = resolveTokenExpiryMs(loginResponse)
-      if (loginResponse.refresh_token && expiresInMs > 0) {
-        tokenManager.schedule(connectionManager.getClient()!, loginResponse.refresh_token, expiresInMs)
-      }
-
-      return {
-        success: true,
-        userId: loginResponse.user_id,
-        deviceId: loginResponse.device_id,
-        accessToken: loginResponse.access_token,
-        refreshToken: loginResponse.refresh_token
-      }
-    } catch (err) {
-      connectionManager.updateConnectionState('ERROR')
-      const errorMessage = err instanceof Error ? err.message : 'SSO 登录失败'
-      logger.error(errorMessage)
       return {
         success: false,
         error: errorMessage

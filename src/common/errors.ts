@@ -203,7 +203,12 @@ export function toAppError(err: unknown, options: { resource?: string; field?: s
     // `recoverable` 决定 UI 是否引导「重新登录」。凭证缺失/失效类都属可恢复；
     // `M_UNAUTHORIZED`（synapse-rust 的非规范 401 码）同样是「没带/带错 token」，
     // 漏掉它会让用户看到「不可恢复的权限错误」而不是登录引导。
-    const recoverable = errcode === 'M_UNKNOWN_TOKEN' || errcode === 'M_MISSING_TOKEN' || errcode === 'M_UNAUTHORIZED'
+    const recoverable =
+      errcode === 'M_UNKNOWN_TOKEN' ||
+      errcode === 'M_MISSING_TOKEN' ||
+      errcode === 'M_UNAUTHORIZED' ||
+      errcode === 'M_CLIENT_REVOKED' ||
+      errcode === 'M_CLIENT_BINDING_MISMATCH'
     return { kind: 'auth', code: errcode, recoverable, message: e.message || errcode, i18nKey: I18N_KEY_MAP[errcode] }
   }
   if (errcode === 'M_NOT_FOUND' || errcode === 'M_THREEPID_NOT_FOUND' || httpStatus === 404) {
@@ -235,8 +240,7 @@ export function toAppError(err: unknown, options: { resource?: string; field?: s
     field: e.field,
     resource: e.resource,
     message: e.message,
-    options,
-    createCorrelationId: newCorrelationId
+    options
   })
   if (sdkMapped) return sdkMapped
 

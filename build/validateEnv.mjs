@@ -97,6 +97,11 @@ export function validateEnv(bag) {
     push('error', 'VITE_PERF_BUDGET_PROFILE', `must be 'desktop' or 'mobile' (got '${budget}')`)
   }
 
+  const proofMode = bag.VITE_CLIENT_PROOF_MODE
+  if (proofMode !== undefined && proofMode !== '' && proofMode !== 'off' && proofMode !== 'audit' && proofMode !== 'enforce') {
+    push('error', 'VITE_CLIENT_PROOF_MODE', `must be 'off', 'audit' or 'enforce' (got '${proofMode}')`)
+  }
+
   return {
     issues,
     ok: issues.every((i) => i.severity !== 'error'),

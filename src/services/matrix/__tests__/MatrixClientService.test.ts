@@ -42,12 +42,6 @@ describe('MatrixClientService', () => {
     })
   })
 
-  describe('getSSOLoginUrl', () => {
-    it('should throw error when client is not initialized', async () => {
-      await expect(matrixClientService.getSSOLoginUrl()).rejects.toThrow('客户端未初始化')
-    })
-  })
-
   describe('getUser', () => {
     it('should return null when client is not initialized', () => {
       expect(matrixClientService.getUser('@user:server')).toBeNull()

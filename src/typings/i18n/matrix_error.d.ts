@@ -18,11 +18,7 @@ export type Messages = {
     "user_id_missing": "缺少用户ID，无法恢复登录会话",
     "session_restore_failed": "基于访问令牌恢复 Matrix 会话失败",
     "session_info_incomplete": "登录成功但会话信息不完整",
-    "sso_token_missing": "缺少 SSO 登录令牌",
-    "sso_login_failed": "SSO 登录失败，请稍后重试",
-    "sso_session_incomplete": "SSO 登录成功但会话信息不完整",
     "user_id_missing_for_init": "缺少用户ID，无法初始化登录状态",
-    "sso_not_supported": "服务器不支持 SSO 登录",
     "login_failed_check_network": "登录失败，请检查网络连接或服务器配置",
     "guest_login_failed": "访客登录失败，请稍后重试",
     "guest_upgrade_failed": "访客账号升级失败，请稍后重试",
@@ -120,11 +116,7 @@ export type KeyPaths =
   | "matrix_error.auth.user_id_missing"
   | "matrix_error.auth.session_restore_failed"
   | "matrix_error.auth.session_info_incomplete"
-  | "matrix_error.auth.sso_token_missing"
-  | "matrix_error.auth.sso_login_failed"
-  | "matrix_error.auth.sso_session_incomplete"
   | "matrix_error.auth.user_id_missing_for_init"
-  | "matrix_error.auth.sso_not_supported"
   | "matrix_error.auth.login_failed_check_network"
   | "matrix_error.auth.guest_login_failed"
   | "matrix_error.auth.guest_upgrade_failed"

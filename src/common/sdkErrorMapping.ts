@@ -10,7 +10,6 @@ export interface SdkErrorMappingInput {
   resource?: string | undefined
   message: string
   options: { resource?: string; field?: string }
-  createCorrelationId: () => string
 }
 
 /**
@@ -21,7 +20,7 @@ export interface SdkErrorMappingInput {
  * 返回 `undefined` 表示不是已知 typed error，由调用方继续走 HTTP 状态兜底。
  */
 export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefined {
-  const { name, errcode, httpStatus, retryAfterMs, field, resource, message, options, createCorrelationId } = input
+  const { name, errcode, httpStatus, retryAfterMs, field, resource, message, options } = input
 
   if (name === 'ValidationError' || name === 'InvalidParamError' || errcode === 'VALIDATION_ERROR') {
     return {
@@ -78,33 +77,5 @@ export function mapSdkTypedError(input: SdkErrorMappingInput): AppError | undefi
       i18nKey: 'error.matrix.uia_required'
     }
   }
-  if (name === 'SamlBindingRequiredError' || errcode === 'M_SAML_BINDING_REQUIRED') {
-    return {
-      kind: 'auth',
-      code: 'M_SAML_BINDING_REQUIRED',
-      recoverable: false,
-      message: message || 'SAML account binding required',
-      i18nKey: 'error.matrix.saml_binding_required'
-    }
-  }
-  if (name === 'OidcNotEnabledError') {
-    return {
-      kind: 'fatal',
-      code: 'OIDC_NOT_ENABLED',
-      message: message || 'OIDC is not enabled',
-      correlationId: createCorrelationId(),
-      i18nKey: 'error.matrix.oidc_not_enabled'
-    }
-  }
-  if (name === 'CasNotEnabledError') {
-    return {
-      kind: 'fatal',
-      code: 'CAS_NOT_ENABLED',
-      message: message || 'CAS is not enabled',
-      correlationId: createCorrelationId(),
-      i18nKey: 'error.matrix.cas_not_enabled'
-    }
-  }
-
   return undefined
 }

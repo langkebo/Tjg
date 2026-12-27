@@ -268,8 +268,7 @@ describe('E2E 旁路与后台权限', () => {
 })
 
 describe('isPublicRoute', () => {
-  it('matches oidc callback and nested public paths', () => {
-    expect(isPublicRoute('/oidc/callback')).toBe(true)
+  it('matches nested public paths', () => {
     expect(isPublicRoute('/capture')).toBe(true)
     expect(isPublicRoute('/checkupdate')).toBe(true)
     expect(isPublicRoute('/mobile/privacyAgreement/detail')).toBe(true)

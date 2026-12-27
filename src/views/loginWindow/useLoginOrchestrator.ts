@@ -16,7 +16,6 @@ import { createLogger } from '@/utils/Logger'
 import { isDesktop, isMac } from '@/utils/PlatformConstants'
 import { useTimerManager } from '@/utils/TimerManager'
 import { useAutoLogin } from './hooks/useAutoLogin'
-import { useSsoCallback } from './hooks/useSsoCallback'
 
 const logger = createLogger('LoginOrchestrator')
 
@@ -37,7 +36,6 @@ export function useLoginOrchestrator() {
   const {
     normalLogin,
     guestLogin,
-    ssoLogin,
     retryLogin,
     selectAccount: giveAccount,
     loading,
@@ -77,12 +75,6 @@ export function useLoginOrchestrator() {
       normalLogin,
       timerManager
     })
-
-  const { handleSsoLoginCallback } = useSsoCallback({
-    loading,
-    loginText,
-    loginDisabled
-  })
 
   const cancelAutoLoginAndShowManual = () => {
     cancelAutoLogin()
@@ -272,10 +264,6 @@ export function useLoginOrchestrator() {
       }
     }
 
-    if (await handleSsoLoginCallback()) {
-      return
-    }
-
     if (settingStore.autoLoginEnabled) {
       uiState.value = 'auto'
       startAutoLoginCountdown()
@@ -303,7 +291,6 @@ export function useLoginOrchestrator() {
   return {
     normalLogin,
     guestLogin,
-    ssoLogin,
     guestSupported,
     retryLogin,
     loading,

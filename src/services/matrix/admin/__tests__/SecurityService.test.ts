@@ -11,8 +11,6 @@ import {
   makeFeatureFlagPage,
   makeFederationDestination,
   makeIpBlock,
-  makeSamlMapping,
-  makeSamlMappingPage,
   makeSecurityEvent,
   makeSecurityEventsPage
 } from '@/services/matrix/admin/__tests__/fixtures/security'
@@ -36,21 +34,11 @@ const makeAdmin = () =>
     updateFeatureFlag: vi.fn(),
     deleteFeatureFlag: vi.fn(),
     getAuditEvent: vi.fn(),
-    listSamlMappings: vi.fn(),
     listSecurityEvents: vi.fn(),
     blockIp: vi.fn(),
     unblockIp: vi.fn(),
     listIpBlocks: vi.fn(),
-    getIpReputation: vi.fn(),
-    getSamlConfig: vi.fn(),
-    getSamlMetadata: vi.fn(),
-    getSpMetadata: vi.fn(),
-    updateSamlConfig: vi.fn(),
-    refreshIdpMetadata: vi.fn(),
-    getSamlMapping: vi.fn(),
-    updateSamlMapping: vi.fn(),
-    deleteSamlMapping: vi.fn(),
-    samlLogout: vi.fn()
+    getIpReputation: vi.fn()
   }) as unknown as AdminManager
 
 describe('AdminSecurityService', () => {
@@ -265,16 +253,6 @@ describe('AdminSecurityService', () => {
 
     await expect(service.getFederationServerStatus('server.com')).resolves.toEqual(destination)
     expect((admin as any).getFederationDestination).toHaveBeenCalledWith('server.com', false)
-  })
-
-  it('maps saml mappings pagination response', async () => {
-    const mapping = makeSamlMapping('n1')
-    ;(admin as any).listSamlMappings.mockResolvedValueOnce(makeSamlMappingPage([mapping], 'tok'))
-
-    await expect(service.getSamlMappings(10, 'from')).resolves.toEqual({
-      mappings: [mapping],
-      nextToken: 'tok'
-    })
   })
 
   it('merges security filters and pagination', async () => {

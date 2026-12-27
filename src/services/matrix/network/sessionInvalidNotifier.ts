@@ -92,6 +92,17 @@ export function notifySessionInvalid(url: string, response: Response, accessToke
     })
 }
 
+/**
+ * `app_only` 下服务端返回 `M_CLIENT_REVOKED` / `M_CLIENT_BINDING_MISMATCH`：
+ * 设备已被吊销或 Token 与设备不匹配，本地会话无法继续使用，与 401 共用统一登出流程。
+ */
+export function notifyClientProofSessionInvalid(errcode: string, accessToken: string | null = null): void {
+  if (Date.now() - sessionInvalidNotifiedAt < SESSION_INVALID_NOTIFY_COOLDOWN_MS) return
+  sessionInvalidNotifiedAt = Date.now()
+  logger.warn(`客户端 Proof 会话失效（${errcode}），触发统一登出回到登录页`)
+  useMitt.emit(MittEnum.SESSION_AUTH_INVALID, { accessToken, reason: errcode })
+}
+
 /** 测试用：重置会话失效广播的冷却时间。 */
 export function __resetSessionInvalidNotifierForTests(): void {
   sessionInvalidNotifiedAt = 0

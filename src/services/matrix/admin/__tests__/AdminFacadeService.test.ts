@@ -103,11 +103,6 @@ describe('adminService facade', () => {
       quarantineUserMedia: vi.fn().mockResolvedValue({ user_id: '@u:a', quarantined: true }),
       listAuditEvents: vi.fn().mockResolvedValue({ events: [], next_batch: undefined }),
       getAuditEvent: vi.fn().mockResolvedValue(null),
-      listSamlMappings: vi.fn().mockResolvedValue({ mappings: [], next_token: undefined }),
-      getSamlMapping: vi.fn().mockResolvedValue(null),
-      updateSamlMapping: vi.fn().mockResolvedValue(undefined),
-      deleteSamlMapping: vi.fn().mockResolvedValue(undefined),
-      samlLogout: vi.fn().mockResolvedValue(undefined),
       listApplicationServices: vi.fn().mockResolvedValue({ services: [], next_token: undefined }),
       registerApplicationService: vi.fn().mockResolvedValue({ id: 'as1' }),
       getApplicationService: vi.fn().mockResolvedValue(null),
@@ -189,8 +184,6 @@ describe('adminService facade', () => {
       updateAccount: vi.fn().mockResolvedValue({}),
       isAdmin: vi.fn().mockResolvedValue(false),
       listLoginFailures: vi.fn().mockResolvedValue({ failures: [], next_token: undefined }),
-      getSamlConfig: vi.fn().mockResolvedValue({}),
-      updateSamlConfig: vi.fn().mockResolvedValue(undefined),
       listFeatureFlags: vi.fn().mockResolvedValue({ flags: [] }),
       getFeatureFlag: vi.fn().mockResolvedValue(null),
       setFeatureFlag: vi.fn().mockResolvedValue({}),
@@ -792,29 +785,6 @@ describe('adminService facade', () => {
         // 因此无 mac 时必须传空串占位，而不是 `undefined`（旧断言会让 JSON 丢掉该键）。
         mac: ''
       })
-    })
-  })
-
-  describe('SAML Extended', () => {
-    it('should get saml mappings via SDK', async () => {
-      mockAdminManager.listSamlMappings.mockResolvedValue({
-        mappings: [{ name_id: 'n1' }],
-        next_token: 'n'
-      })
-      const result = await adminService.getSamlMappings(25, 'tok')
-      expect(result.mappings).toHaveLength(1)
-      expect(result.nextToken).toBe('n')
-      expect(mockAdminManager.listSamlMappings).toHaveBeenCalledWith({ limit: 25, from: 'tok' })
-    })
-
-    it('should delete saml mapping via SDK', async () => {
-      await adminService.deleteSamlMapping('n1')
-      expect(mockAdminManager.deleteSamlMapping).toHaveBeenCalledWith('n1')
-    })
-
-    it('should saml logout via SDK', async () => {
-      await adminService.samlLogout('@user:server')
-      expect(mockAdminManager.samlLogout).toHaveBeenCalledWith('@user:server')
     })
   })
 

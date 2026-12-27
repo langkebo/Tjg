@@ -21,6 +21,10 @@ export enum TauriCommand {
   /** 更新消息撤回状态 */
   /** 获取用户 tokens */
   GET_USER_TOKENS = 'get_user_tokens',
+  /** 获取客户端设备公开身份（客户端门禁 Proof） */
+  GET_CLIENT_DEVICE_IDENTITY = 'get_client_device_identity',
+  /** 为单次请求签发客户端门禁 Proof 头 */
+  SIGN_CLIENT_PROOF = 'sign_client_proof',
   /** 更新 token */
   UPDATE_TOKEN = 'update_token',
   /** 移除 token */

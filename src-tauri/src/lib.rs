@@ -133,6 +133,7 @@ pub fn get_secure_storage_service_name() -> String {
 use crate::command::chat_history_command::query_chat_history;
 use crate::command::contact_command::list_contacts_command;
 use crate::command::database_command::{migrate_user_database, switch_user_database};
+use crate::command::device_identity_command::{get_client_device_identity, sign_client_proof};
 use crate::command::file_manager_command::debug_message_stats;
 use crate::command::file_manager_command::get_navigation_items;
 use crate::command::file_manager_command::query_files;
@@ -144,8 +145,6 @@ use crate::command::message_command::save_msg;
 use crate::command::message_command::send_msg;
 use crate::command::message_command::update_message_recall_status;
 use crate::command::message_mark_command::save_message_mark;
-use crate::command::oauth_command::OauthServerState;
-use crate::command::oauth_command::start_oauth_server;
 
 use tauri::AppHandle;
 use tauri::Emitter;
@@ -684,8 +683,6 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
         });
     }
 
-    app_handle.manage(OauthServerState::default());
-
     #[cfg(desktop)]
     tray::create_tray(&app_handle)?;
 
@@ -824,8 +821,6 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         get_window_payload,
         #[cfg(desktop)]
         update_tray_menu_labels,
-        #[cfg(desktop)]
-        crate::desktops::cas_login::open_cas_login_window,
         get_files_meta,
         #[cfg(desktop)]
         get_directory_usage_info_with_progress,
@@ -863,8 +858,6 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         // AI 相关命令
         ai_message_cancel_stream,
         check_openclaw_installation,
-        // OAuth
-        start_oauth_server,
         // Markdown 相关命令
         parse_markdown,
         get_readme_html,
@@ -903,6 +896,8 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         check_secure_storage_available,
         session_secret_encrypt,
         session_secret_decrypt,
+        get_client_device_identity,
+        sign_client_proof,
     ]
 }
 

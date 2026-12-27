@@ -21,7 +21,7 @@ const logger = createLogger('MatrixStore')
 const POST_LOGIN_STARTUP_TIMEOUT_MS = 15_000
 
 /**
- * D2-R：把登录（或 token 登录 / SSO）拿到的凭证落到 Rust 侧（DB + secure_store）。
+ * D2-R：把登录（或 token 登录）拿到的凭证落到 Rust 侧（DB + secure_store）。
  *
  * 历史缺陷：store 里四个登录入口成功后都只调 `rememberWebToken()`，而它在 Tauri 运行期
  * 是 no-op（`isWebSessionStoreEnabled()` 默认 false）。有持久化逻辑的 `SessionLoginService`
@@ -78,7 +78,7 @@ export const useMatrixStore = defineStore(
      * B1 续：**refreshToken 也不再存**。它只在登录响应里出现一次，此前为了让
      * `SessionLoginService` 能持久化而在 store 里存了一份 ref，但 `MatrixTokenManager`
      * 续期后只更新 Rust 侧、不回写这份 ref ⇒ 又是一份会陈旧的副本。
-     * 现在由 `login/completeSSOLogin/registerGuest` 的返回值直接交给调用方。
+     * 现在由 `login/registerGuest` 的返回值直接交给调用方。
      */
     const homeserverUrl = ref<string | null>(null)
     const lastError = ref<string | null>(null)
@@ -254,45 +254,6 @@ export const useMatrixStore = defineStore(
       }
     }
 
-    async function getSSOLoginUrl(): Promise<string> {
-      try {
-        return await matrixClientService.getSSOLoginUrl()
-      } catch (error) {
-        logger.error('获取 SSO 登录 URL 失败:', error)
-        throw error
-      }
-    }
-
-    async function completeSSOLogin(loginToken: string): Promise<LoginResult> {
-      try {
-        lastError.value = null
-        connectionState.value = 'CONNECTING'
-        const result = await matrixClientService.completeSSOLogin(loginToken)
-
-        if (result.success) {
-          userId.value = result.userId ?? null
-          deviceId.value = result.deviceId ?? null
-          rememberWebToken(result.accessToken)
-          await persistNativeTokens(result)
-          connectionState.value = 'CONNECTED'
-          isGuest.value = false
-
-          await settlePostLoginStartup()
-          return { success: true, refreshToken: result.refreshToken }
-        } else {
-          connectionState.value = 'ERROR'
-          lastError.value = result.error ?? 'SSO 登录失败'
-          logger.error('SSO 登录失败:', result.error)
-          return { success: false }
-        }
-      } catch (error) {
-        connectionState.value = 'ERROR'
-        lastError.value = error instanceof Error ? error.message : 'SSO 登录失败'
-        logger.error('SSO 登录异常:', error)
-        return { success: false }
-      }
-    }
-
     async function loginWithToken(token: string, uid: string, refreshTokenParam?: string): Promise<boolean> {
       try {
         lastError.value = null
@@ -445,8 +406,6 @@ export const useMatrixStore = defineStore(
       loginWithToken,
       registerGuest,
       applyGuestUpgrade,
-      getSSOLoginUrl,
-      completeSSOLogin,
       logout,
       startClient,
       stopClient,

@@ -186,13 +186,13 @@ describe('AdminLayout 导航五态', () => {
 
   it('可选能力被服务端明确关闭时剔除对应菜单项', () => {
     setProbe('available')
-    capabilityState().unstableFeatures = { 'io.hula.saml': false }
+    capabilityState().unstableFeatures = { 'io.hula.modules': false }
 
     const wrapper = mountLayout()
 
     const paths = wrapper.findAll('.admin-nav-item').map((item) => item.attributes('href'))
-    expect(paths).not.toContain('/admin/saml')
-    expect(paths).toContain('/admin/modules')
+    expect(paths).not.toContain('/admin/modules')
+    expect(paths).toContain('/admin/users')
   })
 
   it('可选能力未发布时保留菜单项', () => {
@@ -201,7 +201,6 @@ describe('AdminLayout 导航五态', () => {
     const wrapper = mountLayout()
 
     const paths = wrapper.findAll('.admin-nav-item').map((item) => item.attributes('href'))
-    expect(paths).toContain('/admin/saml')
     expect(paths).toContain('/admin/modules')
   })
 

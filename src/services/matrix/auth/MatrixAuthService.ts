@@ -18,12 +18,9 @@ import {
 } from './authHelpers'
 import * as captchaApi from './MatrixAuthCaptcha'
 import * as passwordApi from './MatrixAuthPassword'
-import * as samlApi from './MatrixAuthSaml'
-import { parseSsoProviders, type SsoIdentityProvider } from './ssoFlow'
 
 // 类型再导出：保持对外 API 不变（useSessionActions 等仍从此处导入类型）
 export type { MatrixRegisterResult, MatrixRequestedEmailTokenResult } from './authHelpers'
-export type { SsoIdentityProvider } from './ssoFlow'
 
 /** 邮箱令牌提交结果（SDK `AccountManager.submitEmailToken` 响应）。 */
 export interface SubmitEmailTokenResponse {
@@ -33,8 +30,8 @@ export interface SubmitEmailTokenResponse {
 /**
  * Matrix 认证服务（facade）。
  *
- * 主文件仅承载核心登录/注册/会话流程；验证码、密码重置、SAML 子领域
- * 通过类属性委托到 `MatrixAuthCaptcha` / `MatrixAuthPassword` / `MatrixAuthSaml`。
+ * 主文件仅承载核心登录/注册/会话流程；验证码、密码重置子领域
+ * 通过类属性委托到 `MatrixAuthCaptcha` / `MatrixAuthPassword`。
  * 辅助函数与错误归一化分别在 `authHelpers` / `authErrors` 中。
  */
 export class MatrixAuthService {
@@ -42,7 +39,7 @@ export class MatrixAuthService {
     return generateClientSecret()
   }
 
-  // ===== Captcha / Password / SAML — 委托到拆分模块 =====
+  // ===== Captcha / Password — 委托到拆分模块 =====
   static readonly sendCaptcha = captchaApi.sendCaptcha
   static readonly startRegistrationSession = captchaApi.startRegistrationSession
   static readonly verifyCaptcha = captchaApi.verifyCaptcha
@@ -52,11 +49,6 @@ export class MatrixAuthService {
   static readonly requestPasswordEmailToken = passwordApi.requestPasswordEmailToken
   static readonly forgetPassword = passwordApi.forgetPassword
   static readonly resetPassword = passwordApi.resetPassword
-
-  static readonly getSamlRedirect = samlApi.getSamlRedirect
-  static readonly handleSamlCallback = samlApi.handleSamlCallback
-  static readonly samlLogout = samlApi.samlLogout
-  static readonly getSamlMetadata = samlApi.getSamlMetadata
 
   // ===== 核心登录 / 注册 =====
 
@@ -219,68 +211,6 @@ export class MatrixAuthService {
     } catch (err) {
       throw normalizeSdkMatrixError(err, '获取登录流程失败')
     }
-  }
-
-  /**
-   * 探测服务端是否支持 CAS 登录。探测失败按不支持处理，避免登录页渲染死按钮。
-   */
-  static async hasCasLoginFlow(): Promise<boolean> {
-    try {
-      const flows = await MatrixAuthService.getLoginFlows()
-      return flows.some((flow) => flow.type === 'm.login.cas')
-    } catch {
-      return false
-    }
-  }
-
-  static async getCasLoginUrl(redirectAfter = '/'): Promise<string> {
-    const client = createTemporaryMatrixClient()
-    return client.getAccountManager().getCasLoginUrl(redirectAfter)
-  }
-
-  /**
-   * 探测服务端 `m.login.sso` 登录流及其 IdP 列表（CAP-03）。
-   *
-   * OIDC / SAML / 自定义 IdP 在 Matrix 中都收敛为 `m.login.sso`；
-   * 服务端把可用 IdP 放在该 flow 的 `identity_providers` 里。
-   * `supported` 表示 flow 是否存在（存在但无 IdP 时仍为 true，由服务端选择页兜底），
-   * 探测失败时整体按不支持处理，登录页据此隐藏 SSO 入口（避免死按钮）。
-   */
-  static async getSsoLoginFlow(): Promise<{ supported: boolean; providers: SsoIdentityProvider[] }> {
-    try {
-      const flows = await MatrixAuthService.getLoginFlows()
-      const ssoFlow = flows.find((flow) => flow.type === 'm.login.sso')
-      if (!ssoFlow) {
-        return { supported: false, providers: [] }
-      }
-
-      const providers = (ssoFlow as { identity_providers?: unknown }).identity_providers
-      if (!Array.isArray(providers)) {
-        return { supported: true, providers: [] }
-      }
-
-      return { supported: true, providers: parseSsoProviders(providers) }
-    } catch {
-      return { supported: false, providers: [] }
-    }
-  }
-
-  /**
-   * 生成 SSO 跳转地址（CAP-03）。
-   *
-   * `idpId` 为空时走 `/login/sso/redirect`（服务端展示 IdP 选择页），
-   * 传入时走 `/login/sso/redirect/{idpId}` 直连指定 IdP。
-   * 纯 URL 拼接（无网络请求），由调用方决定用系统浏览器打开。
-   *
-   * 命名刻意避开 `getSsoLoginUrl`：见 `MatrixAuthService.test.ts` 的 W-04 守卫，
-   * 该名字此前是自建 HTTP 拼接的坏实现，唯一合法入口收敛到
-   * `MatrixClientAuth.getSSOLoginUrl()`。但后者依赖已初始化的客户端且不支持
-   * 指定 IdP，登录前（无客户端）无法使用，故这里保留一个显式命名为「构建」的
-   * SDK 委托方法，与同组的 `getCasLoginUrl` 对称。
-   */
-  static async buildSsoLoginUrl(redirectAfter: string, idpId?: string): Promise<string> {
-    const client = createTemporaryMatrixClient()
-    return client.getSsoLoginUrl(redirectAfter, idpId)
   }
 
   /**

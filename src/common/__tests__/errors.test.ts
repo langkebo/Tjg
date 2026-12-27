@@ -424,31 +424,6 @@ describe('errors', () => {
         expect((result as AppErrorAuth).code).toBe('M_UIA_REQUIRED')
         expect((result as AppErrorAuth).i18nKey).toBe('error.matrix.uia_required')
       })
-
-      it('maps OidcNotEnabledError / CasNotEnabledError to readable capability errors', () => {
-        const oidc = toAppError(Object.assign(new Error('oidc off'), { name: 'OidcNotEnabledError' }))
-        expect(oidc.kind).toBe('fatal')
-        expect((oidc as AppErrorFatal).code).toBe('OIDC_NOT_ENABLED')
-        expect((oidc as AppErrorFatal).i18nKey).toBe('error.matrix.oidc_not_enabled')
-
-        const cas = toAppError(Object.assign(new Error('cas off'), { name: 'CasNotEnabledError' }))
-        expect(cas.kind).toBe('fatal')
-        expect((cas as AppErrorFatal).code).toBe('CAS_NOT_ENABLED')
-        expect((cas as AppErrorFatal).i18nKey).toBe('error.matrix.cas_not_enabled')
-      })
-
-      it('maps SamlBindingRequiredError to readable binding hint', () => {
-        const err = Object.assign(new Error('SAML account binding required'), {
-          name: 'SamlBindingRequiredError',
-          errorCode: 'M_SAML_BINDING_REQUIRED',
-          statusCode: 302
-        })
-        const result = toAppError(err)
-        expect(result.kind).toBe('auth')
-        expect((result as AppErrorAuth).code).toBe('M_SAML_BINDING_REQUIRED')
-        expect((result as AppErrorAuth).recoverable).toBe(false)
-        expect((result as AppErrorAuth).i18nKey).toBe('error.matrix.saml_binding_required')
-      })
     })
   })
 

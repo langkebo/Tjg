@@ -90,11 +90,6 @@
       </n-flex>
     </template>
 
-    <!-- 第三方登录 -->
-    <div class="w-full pb-22px pt-14px">
-      <ThirdPartyLogin :extra-disabled="thirdPartyExtraDisabled" :login-context="loginContext" />
-    </div>
-
     <!-- 底部操作栏 -->
     <n-flex justify="center" class="text-14px" data-tauri-drag-region>
       <div v-clickable class="color-[--tjg-color-primary-500] cursor-pointer" @click="router.push('/login')">
@@ -136,10 +131,8 @@ import {
 } from '@/services/matrix/auth/MatrixQrLoginSdkService'
 import { useServerCapability } from '@/services/matrix/MatrixCapabilityService'
 import { getEnhancedFingerprint } from '@/services/secure/fingerprint'
-import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useGlobalStore } from '@/stores/domains/widget/global'
-import ThirdPartyLogin, { type ThirdPartyLoginContext } from './ThirdPartyLogin.vue'
 
 const globalStore = useGlobalStore()
 const settingStore = useSettingStore()
@@ -187,13 +180,6 @@ const scanStatus = ref<{
 const scanStatusText = computed(() =>
   scanStatus.value.textKey ? t(`login.qr.overlay.${scanStatus.value.textKey}`) : ''
 )
-
-const { loading: loginLoading, loginDisabled } = useLoginFlow()
-const loginContext: ThirdPartyLoginContext = {
-  loading: loginLoading,
-  loginDisabled
-}
-const thirdPartyExtraDisabled = computed(() => loading.value)
 
 // Subscribe to MSC4108 status changes for UI updates.
 matrixQrLoginSdkService.onStatusChange((status: QrLoginStatus) => {
