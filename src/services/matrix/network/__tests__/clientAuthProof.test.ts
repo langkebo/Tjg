@@ -7,6 +7,7 @@ import {
   isClientProofEnabled,
   isClientProofEnforced
 } from '../clientAuthProof'
+import proofFixture from './fixtures/tjg-client-proof-v1-vectors.json'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn()
@@ -217,5 +218,41 @@ describe('clientAuthProof', () => {
       })
     ).rejects.toBeInstanceOf(ClientProofError)
     expect(invokeMock).not.toHaveBeenCalled()
+  })
+
+  it('maps shared TJG-Client-Proof v1 contract fixture headers one-to-one', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    stubTauriWindow()
+    const vector = proofFixture.vectors.find((item) => item.name === 'anonymous_login_first_binding')
+    expect(vector).toBeDefined()
+    const expectedHeaders = vector?.headers as Record<string, string>
+    const verify = vector?.verify as { method: string; path: string }
+    invokeMock.mockResolvedValue({
+      proofVersion: expectedHeaders['X-Tjg-Proof-Version'],
+      installId: expectedHeaders['X-Tjg-Install-Id'],
+      keyId: expectedHeaders['X-Tjg-Key-Id'],
+      timestamp: expectedHeaders['X-Tjg-Timestamp'],
+      nonce: expectedHeaders['X-Tjg-Nonce'],
+      tokenHash: expectedHeaders['X-Tjg-Token-Hash'],
+      proof: expectedHeaders['X-Tjg-Proof'],
+      publicKey: expectedHeaders['X-Tjg-Public-Key']
+    })
+
+    const result = await applyClientProofHeaders(`http://localhost:8008${verify.path}`, {
+      method: verify.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    })
+
+    expect(invokeMock).toHaveBeenCalledWith('sign_client_proof', {
+      method: verify.method,
+      path: verify.path,
+      token: null,
+      includePublicKey: true
+    })
+    const headers = result?.headers as Record<string, string>
+    for (const name of Object.keys(expectedHeaders)) {
+      expect(headers[name]).toBe(expectedHeaders[name])
+    }
   })
 })

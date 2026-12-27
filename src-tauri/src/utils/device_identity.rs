@@ -889,4 +889,70 @@ mod tests {
         );
         assert_eq!(ANONYMOUS_TOKEN_HASH, "anonymous");
     }
+
+    #[test]
+    fn shared_protocol_fixture_vectors_verify_with_device_identity() {
+        let raw = include_str!(
+            "../../../src/services/matrix/network/__tests__/fixtures/tjg-client-proof-v1-vectors.json"
+        );
+        let fixture: serde_json::Value = serde_json::from_str(raw).expect("fixture json");
+        let jwk = fixture["test_key"]["canonical_public_jwk"]
+            .as_str()
+            .expect("canonical jwk");
+        let expected_key_id = fixture["test_key"]["key_id"].as_str().expect("key_id");
+        assert_eq!(key_id_for_jwk(jwk), expected_key_id);
+        let verifying_key = parse_public_jwk(jwk).expect("fixture public key");
+        let vectors = fixture["vectors"].as_array().expect("vectors");
+        assert!(vectors.len() >= 9);
+        for vector in vectors {
+            let name = vector["name"].as_str().expect("name");
+            let payload = &vector["payload"];
+            let signing_input = format!(
+                "v1\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                payload["install_id"].as_str().expect("install_id"),
+                payload["key_id"].as_str().expect("key_id"),
+                payload["ts"].as_i64().expect("ts"),
+                payload["nonce"].as_str().expect("nonce"),
+                payload["method"].as_str().expect("method"),
+                payload["path"].as_str().expect("path"),
+                payload["token_hash"].as_str().expect("token_hash"),
+            );
+            assert_eq!(
+                signing_input,
+                vector["signing_input"].as_str().expect("signing_input"),
+                "{name}"
+            );
+            assert_eq!(payload["key_id"].as_str(), Some(expected_key_id), "{name}");
+            let proof = vector["headers"]["X-Tjg-Proof"].as_str().expect("proof");
+            let mut parts = proof.split('.');
+            assert_eq!(parts.next(), Some("v1"), "{name}");
+            let payload_b64 = parts.next().expect("payload");
+            let signature_b64 = parts.next().expect("signature");
+            assert!(parts.next().is_none(), "{name}");
+            let decoded_payload: serde_json::Value = serde_json::from_slice(
+                &URL_SAFE_NO_PAD.decode(payload_b64).expect("decode payload"),
+            )
+            .expect("payload json");
+            assert_eq!(&decoded_payload, payload, "{name}");
+            let signature_bytes = URL_SAFE_NO_PAD
+                .decode(signature_b64)
+                .expect("decode signature");
+            assert_eq!(signature_bytes.len(), SIGNATURE_BYTES, "{name}");
+            let signature = Signature::from_slice(&signature_bytes).expect("signature encoding");
+            let verify_result = verifying_key.verify(signing_input.as_bytes(), &signature);
+            let expected_valid = vector["expected"]["valid"]
+                .as_bool()
+                .expect("expected.valid");
+            if expected_valid {
+                verify_result.unwrap_or_else(|_| panic!("{name}: valid vector must verify"));
+            } else {
+                // 无效向量覆盖的是服务端上下文校验（时间窗 / 路径 / key_id / token_hash），
+                // 因此这里只断言向量确实带有明确期望错误码；个别向量签名本身也会失败。
+                assert!(
+                    vector["expected"]["matrix_code"].as_str().is_some(),
+                    "{name}: invalid vector must declare matrix_code"
+                );
+            }
+        }
+    }
 }

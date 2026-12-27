@@ -24,6 +24,10 @@ const liveHomeserverUrl = process.env.MATRIX_LIVE_HOMESERVER_URL?.trim()
  */
 const APP_URL_MOBILE = 'http://127.0.0.1:5210'
 const APP_URL_DESKTOP = 'http://127.0.0.1:5211'
+/** 客户端 Proof 强制模式专用 dev server：不影响常规 E2E，只在独立项目里跑 client-proof.spec.ts。 */
+const APP_URL_DESKTOP_PROOF = 'http://127.0.0.1:5212'
+const APP_URL_MOBILE_PROOF = 'http://127.0.0.1:5213'
+const PROOF_SPEC_IGNORE = /\/client-proof\.spec\.ts$/
 
 const MOBILE_ONLY_SPECS_IGNORE = specIgnorePattern(MOBILE_ONLY_SPECS)
 const DESKTOP_ONLY_SPECS_IGNORE = specIgnorePattern(DESKTOP_ONLY_SPECS)
@@ -74,6 +78,28 @@ export default defineConfig({
       url: APP_URL_DESKTOP,
       reuseExistingServer: !process.env.CI,
       timeout: 120 * 1000
+    },
+    {
+      command: 'pnpm dev --host 127.0.0.1 --port 5212 --bypass-lock',
+      env: {
+        ...serverBaseEnv,
+        TAURI_ENV_PLATFORM: 'windows',
+        VITE_CLIENT_PROOF_MODE: 'enforce'
+      },
+      url: APP_URL_DESKTOP_PROOF,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120 * 1000
+    },
+    {
+      command: 'pnpm dev --host 127.0.0.1 --port 5213 --bypass-lock',
+      env: {
+        ...serverBaseEnv,
+        TAURI_ENV_PLATFORM: 'android',
+        VITE_CLIENT_PROOF_MODE: 'enforce'
+      },
+      url: APP_URL_MOBILE_PROOF,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120 * 1000
     }
   ],
   projects: [
@@ -83,18 +109,30 @@ export default defineConfig({
       // ⚠️ 项目级 testIgnore 会**整体覆盖**全局 testIgnore（Playwright 行为），
       // 因此这里必须把全局的两条也一起列上，否则 `e2e/support/__tests__/*.test.ts`
       // 这类 vitest 文件会被当成 Playwright 用例收集（实测报 `reading 'config'`）。
-      testIgnore: [...BASE_IGNORE, MOBILE_ONLY_SPECS_IGNORE]
+      testIgnore: [...BASE_IGNORE, MOBILE_ONLY_SPECS_IGNORE, PROOF_SPEC_IGNORE]
     },
     {
       name: 'mobile-chromium',
       use: { ...devices['Pixel 7'], baseURL: APP_URL_MOBILE },
       // 同 desktop-chromium 的注意点：项目级 testIgnore 覆盖全局，必须带上 BASE_IGNORE
-      testIgnore: [...BASE_IGNORE, DESKTOP_ONLY_SPECS_IGNORE]
+      testIgnore: [...BASE_IGNORE, DESKTOP_ONLY_SPECS_IGNORE, PROOF_SPEC_IGNORE]
     },
     {
       name: 'mobile-safari',
       use: { ...devices['iPhone 14'], baseURL: APP_URL_MOBILE },
-      testIgnore: [...BASE_IGNORE, DESKTOP_ONLY_SPECS_IGNORE]
+      testIgnore: [...BASE_IGNORE, DESKTOP_ONLY_SPECS_IGNORE, PROOF_SPEC_IGNORE]
+    },
+    {
+      name: 'desktop-proof',
+      use: { ...devices['Desktop Chrome'], baseURL: APP_URL_DESKTOP_PROOF },
+      testMatch: /\/client-proof\.spec\.ts$/,
+      testIgnore: BASE_IGNORE
+    },
+    {
+      name: 'mobile-proof',
+      use: { ...devices['Pixel 7'], baseURL: APP_URL_MOBILE_PROOF },
+      testMatch: /\/client-proof\.spec\.ts$/,
+      testIgnore: BASE_IGNORE
     }
   ]
 })
