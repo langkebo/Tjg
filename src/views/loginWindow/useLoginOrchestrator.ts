@@ -45,6 +45,7 @@ export function useLoginOrchestrator() {
     lastLoginError,
     passwordLoginSupported,
     passwordLoginNotice,
+    loadLoginFlowTypes,
     mfaRequired,
     mfaError,
     submitMfaCode,
@@ -264,6 +265,8 @@ export function useLoginOrchestrator() {
 
     // 能力探测不阻塞登录页展示；探测未完成/失败时入口保持隐藏
     void detectGuestSupport()
+    // 登录页按服务端 /login flows 门控密码登录；请求失败保留兜底
+    void loadLoginFlowTypes()
 
     if (hasTauriRuntime()) {
       const currentWindow = getCurrentWebviewWindow()

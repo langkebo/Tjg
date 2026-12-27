@@ -22,6 +22,14 @@ export interface EnvValidationResult {
   resolvedEnv: HulaEnv
 }
 
-export const validateEnv: (bag: Record<string, string | undefined>) => EnvValidationResult = impl.validateEnv
+export interface EnvValidationOptions {
+  /** 生产构建（`NODE_ENV=production`）时，缺失 `VITE_HULA_ENV` 按 `prod` 档校验 */
+  productionBuild?: boolean
+}
+
+export const validateEnv: (
+  bag: Record<string, string | undefined>,
+  options?: EnvValidationOptions
+) => EnvValidationResult = impl.validateEnv
 
 export const formatIssues: (result: EnvValidationResult) => string = impl.formatIssues

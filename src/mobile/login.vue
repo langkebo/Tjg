@@ -104,6 +104,7 @@ const {
   loginDisabled,
   passwordLoginSupported,
   passwordLoginNotice,
+  loadLoginFlowTypes,
   info: userInfo,
   homeserverUrl,
   selectAccount,
@@ -200,6 +201,8 @@ onMounted(async () => {
     return
   }
 
+  // 按服务端 /login flows 门控密码登录；请求失败保留兜底
+  void loadLoginFlowTypes()
   await invokeSilently('hide_splash_screen')
 
   // 已有可用会话时不再展示登录表单：登录页可能被深链/历史回退/通知冷启动带到前台，

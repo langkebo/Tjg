@@ -15,6 +15,9 @@ export interface LoginFlowSupport {
  *
  * - 服务端明确声明 flows 但不含 `m.login.password`：标记不支持并禁用提交；
  * - flows 请求失败（离线/端点异常）或未声明：保留密码登录兜底，不阻断登录。
+ *
+ * 不在创建时自动请求：`useLoginFlow` 也被布局/锁屏等非登录场景实例化，
+ * 由登录页显式调用 `loadLoginFlowTypes()` 触发探测。
  */
 export function useLoginFlowSupport(unsupportedMessage: () => string): LoginFlowSupport {
   const passwordLoginSupported = ref(true)
@@ -32,7 +35,6 @@ export function useLoginFlowSupport(unsupportedMessage: () => string): LoginFlow
     }
   }
 
-  void loadLoginFlowTypes()
   return { passwordLoginSupported, passwordLoginNotice, loadLoginFlowTypes }
 }
 

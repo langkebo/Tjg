@@ -162,6 +162,7 @@ vi.mock('@/shared/composables/useLoginFlow', () => ({
     loginDisabled: mobileLoginDisabledRef,
     passwordLoginSupported: ref(true),
     passwordLoginNotice: ref<string | null>(null),
+    loadLoginFlowTypes: vi.fn(async () => {}),
     info: ref({
       account: '',
       password: '',

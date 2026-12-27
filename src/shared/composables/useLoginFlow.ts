@@ -114,7 +114,7 @@ export const useLoginFlow = () => {
   const historyFillSource = ref<{ account: string; uid: string } | null>(null)
   const isHistoryFillInUse = (account?: string | null): boolean =>
     isHistoryFillInUseForSource(historyFillSource.value, account)
-  const { passwordLoginSupported, passwordLoginNotice } = useLoginFlowSupport(() =>
+  const { passwordLoginSupported, passwordLoginNotice, loadLoginFlowTypes } = useLoginFlowSupport(() =>
     t('login.flow.password_unsupported')
   )
   const uiState = ref<'manual' | 'auto'>('manual')
@@ -559,6 +559,7 @@ export const useLoginFlow = () => {
     mfaError,
     passwordLoginSupported,
     passwordLoginNotice,
+    loadLoginFlowTypes,
     submitMfaCode,
     cancelMfa,
     info,

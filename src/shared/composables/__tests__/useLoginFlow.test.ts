@@ -371,10 +371,19 @@ describe('useLoginFlow — 服务端登录 flows 门禁', () => {
     h.getLoginFlowTypes.mockImplementation(async () => ['m.login.password'])
   })
 
+  it('构造时不主动请求 /login flows（由登录页显式触发）', async () => {
+    const flow = useLoginFlow()
+    await flushFlows()
+
+    expect(h.getLoginFlowTypes).not.toHaveBeenCalled()
+    expect(flow.passwordLoginSupported.value).toBe(true)
+    expect(flow.passwordLoginNotice.value).toBeNull()
+  })
+
   it('/login flows 请求失败 ⇒ 保留密码登录兜底', async () => {
     h.getLoginFlowTypes.mockRejectedValueOnce(new Error('network down'))
     const flow = useLoginFlow()
-    await flushFlows()
+    await flow.loadLoginFlowTypes()
 
     expect(flow.passwordLoginSupported.value).toBe(true)
     expect(flow.passwordLoginNotice.value).toBeNull()
@@ -390,7 +399,7 @@ describe('useLoginFlow — 服务端登录 flows 门禁', () => {
   it('服务端 flows 不含 m.login.password ⇒ 展示不支持并禁用提交', async () => {
     h.getLoginFlowTypes.mockResolvedValueOnce(['m.login.sso', 'm.login.token'])
     const flow = useLoginFlow()
-    await flushFlows()
+    await flow.loadLoginFlowTypes()
 
     expect(flow.passwordLoginSupported.value).toBe(false)
     expect(flow.passwordLoginNotice.value).toBe('login.flow.password_unsupported')
@@ -407,7 +416,7 @@ describe('useLoginFlow — 服务端登录 flows 门禁', () => {
   it('服务端 flows 含 m.login.password ⇒ 正常允许密码登录', async () => {
     h.getLoginFlowTypes.mockResolvedValueOnce(['m.login.password', 'm.login.sso'])
     const flow = useLoginFlow()
-    await flushFlows()
+    await flow.loadLoginFlowTypes()
 
     expect(flow.passwordLoginSupported.value).toBe(true)
     expect(flow.passwordLoginNotice.value).toBeNull()
