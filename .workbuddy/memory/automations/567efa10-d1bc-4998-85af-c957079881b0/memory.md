@@ -54,3 +54,11 @@
   - Trae 18:37/18:47：进程 35703 在、`/tmp/t15compat` 无 Trae 新文件（最新是我脚本的 shots 18:43）、窗口 4000002【继续】+ 隐私框、辅助访问未授权 → **未发出「继续」**。
   - 证据：`/tmp/auto1836/evidence/{suite-api29.json,whitespace29.json,d44-geom29.json,mac-matrix.json,mac-form.json}`、`/tmp/auto1836/trae-screen-1905.png`。
 - 下次要点：先修 D-44（安全区/软键盘）或 D-40（ChatRoomLayout 缺 startMessageKeepAlive）——两者都在源码内可改可单测；D-46 只能等 WebView≥96 或改 JS crypto；API29 上跑套件前先确认已登录且 `homeserverUrl=http://127.0.0.1:8008`（否则重登）；`#message-input` 是 contenteditable，清空用 `innerHTML=''`+`InputEvent`，插入用点焦点 + `Input.insertText`。
+
+- 2026-12-28 15:38~15:46 本轮：
+  - 开工核对：计划 v2.6（§79.13 基线）、执行记录至 §18.4、台账最新 §79.13；D 表 54 项：关闭 53、开放 1（D-36）；B-04 not-run / B-05/B-08 blocked / B-12 blocked / O-10 部分。`/tmp/t15compat` 已不存在（30 天清理），旧自动化 `/tmp/auto1436` 等仍在。
+  - 尝试推进阶段二 B-04 + 阶段三 X-02~X-12 复核：`MATRIX_LIVE_E2E=1 … npx playwright test e2e/sas-cross-device-live.spec.ts --project=desktop-chromium --workers=1` → **FAIL 403**：本地 homeserver 12-28 切到 `CLIENT_ACCESS_MODE=app_only` + `CLIENT_ACCESS_MTLS_MODE=required`（容器 `synapse-app`），`registerLiveAccount` 走明文 `http://127.0.0.1:8008` 被 `M_CLIENT_FORBIDDEN: client certificate (mTLS) verification is required`；本机有 `~/Library/Application Support/com.tjg.pc/client-mtls/client-tjg.{pem,key}`，但明文入口不能校验 mTLS；`https://127.0.0.1:8443` 返回 nginx 401；`synapse-nginx` 只监听 `10.168.1.231:443/8448`。→ 本轮 live 复测 **BLOCKED（环境）**。
+  - Redmi 真机在线（`nrfmrkduzps4859x`，APK 3.0.10 12-27 10:03）但停在登录页「登录失效（账号已在其他设备登录）」，设备端 15 用例 **BLOCKED**；模拟器均未在线（adb 只列出真机）。
+  - 写入：执行记录 §19、Android 专项记录 §13、台账 §79.14 + 头部「最近刷新 2026-12-28」+ 统计行 D 表说明 + B-04/B-12 行日期与状态、计划 v2.7 修订记录；`check:doc-paths` / `check:doc-coverage` 通过；`task15-evidence.mjs --check` 报 2 处既存 invalidStatus（line 455/501，非本轮新增，未改）。提交 `928ae7c16`（仅 4 个测试文档，无 `--no-verify`；`git merge-base --is-ancestor` 复核通过；未 push）。
+  - Trae：进程在（主 63080，12-27 08:46 起；`/tmp/t15compat` 不存在）；15:39~15:45 截图显示 Trae 处于**活跃执行态**（`正在思考 Mobile` → `已读取 65 个文件，搜索 4 次，执行 102 条命令` → `Now implementing the SMS captcha support…` + `正在执行命令 Run TypeScript type check`，侧栏有 18 个文件待审查；`src/composables/user/useAuthFlows.ts`、`MatrixAuthService.ts` 等 WIP 在动）→ 判定**正常运行，只记录不打扰，未发「继续」**。cliclick 仍报辅助访问未授权（未使用）。
+  - 证据：`/tmp/auto1538/{evidence.txt,redmi-now.png,trae-1545.png,trae-screen.png}`、`/tmp/auto1538/trae2.png`。
