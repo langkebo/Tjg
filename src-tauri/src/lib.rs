@@ -656,6 +656,7 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
     // 文件 fallback 必须落到应用私有数据目录，否则只能写临时目录甚至失败。
     if let Ok(dir) = app_handle.path().app_data_dir() {
         tracing::info!("[STORAGE] App data dir resolved: {}", dir.display());
+        crate::utils::client_mtls::set_app_data_dir(&dir);
         crate::utils::crypto::init_app_data_dir(dir);
     } else {
         tracing::warn!("[STORAGE] App data dir unavailable, encrypted storage will fall back");
@@ -703,6 +704,11 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
 
         match initialize_app_data(init_handle.clone()).await {
             Ok((db, user_info, settings)) => {
+                let backend_base_url = {
+                    let config = settings.read().await;
+                    config.backend.base_url.clone()
+                };
+                crate::utils::client_mtls::configure(&backend_base_url).await;
                 init_handle.manage(AppData {
                     db_conn: db,
                     user_info,

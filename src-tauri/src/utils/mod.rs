@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 pub mod android_keystore;
 pub mod client_attestation;
+pub mod client_mtls;
 pub mod config_loader;
 pub mod crypto;
 pub mod device_identity;

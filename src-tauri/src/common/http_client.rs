@@ -56,9 +56,14 @@ pub fn relaxed_tls_target(url: &str) -> bool {
             .any(|suffix| host.ends_with(suffix))
 }
 
-/// 构建客户端：debug 构建下仅对本地开发目标放宽 TLS 校验。
+/// 构建客户端：debug 构建下仅对本地开发目标放宽 TLS 校验；命中允许名单时附带
+/// 客户端 mTLS 证书。
 pub fn builder_for(url: &str) -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
+    let builder = match crate::utils::client_mtls::identity_for_url(url) {
+        Some(identity) => builder.identity(identity),
+        None => builder,
+    };
     if cfg!(debug_assertions) && relaxed_tls_target(url) {
         builder.danger_accept_invalid_certs(true)
     } else {
