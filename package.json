@@ -90,6 +90,8 @@
     "check:live-manifest": "node scripts/check-live-manifest.mjs",
     "live:baseline": "node scripts/lib/live-env.mjs",
     "verify:sdk-pin": "node scripts/verify-sdk-pin.mjs",
+    "mtls:provision": "node scripts/provision-client-mtls.mjs",
+    "mtls:status": "node scripts/provision-client-mtls.mjs --status",
     "verify:macos-signing": "node scripts/verify-macos-signing.mjs",
     "verify:env": "node scripts/verify-env.mjs",
     "audit:build-secrets": "node scripts/check-build-secrets.mjs",

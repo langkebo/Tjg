@@ -104,7 +104,24 @@ Unix 上私钥文件权限宽于 `0600` 时记 warning。
 ### 4.4 未覆盖范围与后续
 
 - 当前 SDK / 客户端 HTTP 流量均经 HTTP（long-poll）而非 WebSocket，无独立 WS 客户端证书注入面；若后续启用 WS，需在 rustls 连接器上以 `with_client_auth_cert` 注入同一证书/私钥；
-- 证书轮换/吊销由后端 CA 与 CRL 负责，客户端按文件/环境变量更新后重启或切换后端地址生效。
+- 当前不监听证书文件变化做热重载：替换证书文件后需重启应用，或修改设置触发 `configure(base_url)` 重新装载；
+- 证书轮换/吊销由后端 CA 与 CRL 负责，客户端按下方流程更新文件。
+
+### 4.5 获取 / 轮换 / 吊销恢复（`scripts/provision-client-mtls.mjs`）
+
+```bash
+# 获取/轮换：校验证书与私钥匹配且未过期，原子写入 <app_data_dir>/client-mtls/（key 0600）
+pnpm mtls:provision -- --cert certs/client-mtls/client-tjg.pem --key certs/client-mtls/client-tjg.key
+# 仅校验不写入；指定其他数据目录（默认与 Tauri app_data_dir 一致：darwin 为 ~/Library/Application Support/com.tjg.pc）
+node scripts/provision-client-mtls.mjs --cert ... --key ... --data-dir <dir> --dry-run
+# 查看已安装状态（不匹配/过期/损坏时退出码 1）
+pnpm mtls:status
+```
+
+- 写入前先用 Node 内置 `crypto` 校验证书/私钥匹配与有效期，先写临时文件再 `rename`，写入失败不破坏已安装有效证书；
+- **轮换**：后端 `bash scripts/ops/client_mtls_cert.sh issue <cn> <days>` 签发新证书 → 运行 `pnpm mtls:provision` 覆盖 → 重启应用；
+- **吊销恢复**：后端 `bash scripts/ops/client_mtls_cert.sh revoke <cn>` 并刷新 CRL（客户端握手被拒，返回 `403 M_CLIENT_FORBIDDEN`）→ 重新 `issue` → `pnpm mtls:provision` 覆盖 → 重启应用；若吊销期间客户端已重置设备身份，重启后按正常流程重新绑定；
+- 环境变量/自定义目录（`TJG_CLIENT_MTLS_CERT/KEY`、`TJG_CLIENT_MTLS_DIR`）仍按 §4.1 优先级生效，脚本只负责默认数据目录。
 
 ## 5. 验证入口
 
@@ -118,7 +135,12 @@ pnpm vitest run src/services/matrix/network/__tests__/clientAuthProof.test.ts \
   src/services/matrix/network/__tests__/sessionInvalidNotifier.test.ts \
   src/__tests__/buildSecretScan.test.ts \
   tests/lint/validate-env-hardening.test.ts \
-  tests/lint/check-tauri-plugin-parity.test.ts
+  tests/lint/check-tauri-plugin-parity.test.ts \
+  tests/lint/provision-client-mtls.test.ts
+
+# 证书供应脚本（校验真实证书但不写入）
+node scripts/provision-client-mtls.mjs --cert certs/client-mtls/client-tjg.pem \
+  --key certs/client-mtls/client-tjg.key --data-dir /tmp/tjg-mtls-dry --dry-run
 
 # E2E（需本地服务与凭据）
 pnpm test:e2e --grep "client proof"
