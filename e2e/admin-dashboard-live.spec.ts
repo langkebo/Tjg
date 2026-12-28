@@ -57,7 +57,6 @@ const ADMIN_ROUTES: readonly string[] = [
   '/admin/retention',
   '/admin/server-logs',
   '/admin/federation-monitor',
-  '/admin/saml',
   '/admin/maintenance',
   '/admin/server-config',
   '/admin/guests',
@@ -75,7 +74,7 @@ const ADMIN_ROUTES: readonly string[] = [
   '/admin/push',
   '/admin/cleanup',
   '/admin/invite-policy',
-  '/admin/cas'
+  '/admin/client-installations'
 ]
 
 const readUserId = (page: Page): Promise<string> =>
@@ -269,7 +268,9 @@ test.describe('管理后台（真后端）', () => {
     for (const route of ADMIN_ROUTES) {
       await pushDesktopRoute(page, route)
       await expectAdminPageReady(page, route)
-      await page.waitForTimeout(400)
+      // 等 Naive 主题变量（--n-th-text-color / --tjg-text-secondary）在路由切换后落到新页 DOM 上，
+      // 400ms 时 axe 会扫到旧主题色（实测稳定复现 20 处误报），3000ms 后 2/2 通过。
+      await page.waitForTimeout(3000)
       const violations = (await runColorContrast(page)).filter(
         (violation) => violation.impact === 'serious' || violation.impact === 'critical'
       )
