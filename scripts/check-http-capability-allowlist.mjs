@@ -238,6 +238,34 @@ export function evaluateHttpCapabilityAllowlist({
   }
 }
 
+/** 外部媒体探测 host（RFC 2606 保留域，不参与 .test 登记） */
+const EXTERNAL_MEDIA_PROBE_HOST = 'external-media.example'
+
+/**
+ * 外部 HTTP 缩略图/表情经 `runtimeFetch` 走 `tauri-plugin-http` 原生通道。
+ * allow 必须以 scheme 级通配放行任意外部 host；否则用户消息里的任意外部图片域名会被
+ * ACL 拒绝，回退浏览器 fetch 又受 CORS 限制，最终表现为图片加载失败。
+ */
+export function evaluateExternalMediaHttpCoverage({ allowLists } = {}) {
+  const problems = []
+  const files = Object.keys(allowLists ?? {})
+  if (files.length < 2) {
+    problems.push(`外部媒体覆盖检查基数不足：只读到 ${files.length} 个含 http:default 的 capability 文件（期望 ≥2）`)
+  }
+  for (const file of files) {
+    const entries = allowLists?.[file] ?? []
+    for (const scheme of ['http', 'https']) {
+      if (!coversHost(entries, scheme, EXTERNAL_MEDIA_PROBE_HOST)) {
+        problems.push(
+          `${file} 的 http:default.allow 未以 ${scheme}://* 通配覆盖外部媒体域名` +
+            `（缩略图/表情经 runtimeFetch 走原生 HTTP，未覆盖的域名会表现为图片加载失败）`
+        )
+      }
+    }
+  }
+  return { ok: problems.length === 0, problems, probeHost: EXTERNAL_MEDIA_PROBE_HOST, requiredSchemes: ['http', 'https'] }
+}
+
 /** `tauri-plugin-http` 明确禁止启用的 feature（会打开危险请求能力/绕过 header 校验） */
 export const FORBIDDEN_HTTP_FEATURES = ['dangerous-settings', 'unsafe-headers']
 
@@ -473,7 +501,8 @@ async function main() {
     sanctionedTestHosts
   })
   const cspConsistency = evaluateDesktopCspConsistency({ cspEntries })
-  result.problems.push(...hardening.problems, ...cspConsistency.problems)
+  const externalMediaCoverage = evaluateExternalMediaHttpCoverage({ allowLists })
+  result.problems.push(...hardening.problems, ...cspConsistency.problems, ...externalMediaCoverage.problems)
   result.ok = result.problems.length === 0
 
   if (jsonOutput) {
@@ -485,7 +514,8 @@ async function main() {
           cspFiles: Object.keys(cspEntries),
           homeserverSource: homeserver.source,
           hardening,
-          cspConsistency
+          cspConsistency,
+          externalMediaCoverage
         },
         null,
         2
@@ -496,6 +526,7 @@ async function main() {
       `[http-allowlist] OK — ${Object.keys(allowLists).length} 份 capability 一致；` +
         `homeserver=${result.homeserver.url ?? '(未配置)'} (${homeserver.source ?? 'n/a'}) 已覆盖；` +
         `${Object.keys(cspEntries).length} 份桌面 CSP 均为 scheme 级放行且含 IPC/图标源；` +
+        `外部媒体通配=${externalMediaCoverage.ok ? 'http/https 已覆盖' : '缺失'}；` +
         `frame-src=${hardening.frameSrc.join(' | ')}；http features=[${hardening.httpFeatures.join(', ')}]`
     )
   } else {

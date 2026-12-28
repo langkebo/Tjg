@@ -7,6 +7,7 @@ import {
   coversHost,
   DESKTOP_TAURI_CONF_FILES,
   evaluateDesktopCspConsistency,
+  evaluateExternalMediaHttpCoverage,
   evaluateHttpCapabilityAllowlist,
   evaluateHttpTransportHardening,
   extractCargoFeatures,
@@ -310,6 +311,40 @@ describe('check-http-capability-allowlist: coversHost', () => {
   })
 })
 
+describe('check-http-capability-allowlist: evaluateExternalMediaHttpCoverage', () => {
+  const wildcardAllow = ['https://*', 'https://*:**', 'http://*', 'http://*:**', ...BASE_ALLOW]
+
+  it('http/https scheme 级通配覆盖任意外部媒体 host ⇒ 通过', () => {
+    const result = evaluateExternalMediaHttpCoverage({ allowLists: lists(wildcardAllow) })
+    expect(result.ok).toBe(true)
+    expect(result.problems).toEqual([])
+    expect(result.requiredSchemes).toEqual(['http', 'https'])
+  })
+
+  it('缺少 scheme 级通配 ⇒ 报出外部缩略图/表情图片加载失败风险', () => {
+    const result = evaluateExternalMediaHttpCoverage({ allowLists: lists(BASE_ALLOW) })
+    expect(result.ok).toBe(false)
+    const joined = result.problems.join('\n')
+    expect(joined).toContain('http://*')
+    expect(joined).toContain('https://*')
+    expect(joined).toContain('缩略图/表情')
+  })
+
+  it('只有单 scheme 通配 ⇒ 失败并指出缺失 scheme', () => {
+    const allow = wildcardAllow.filter((entry) => !entry.startsWith('http://*'))
+    const result = evaluateExternalMediaHttpCoverage({ allowLists: lists(allow) })
+    expect(result.ok).toBe(false)
+    expect(result.problems.join('\n')).toContain('http://*')
+    expect(result.problems.join('\n')).not.toContain('https://*')
+  })
+
+  it('基数不足 ⇒ 失败', () => {
+    const result = evaluateExternalMediaHttpCoverage({ allowLists: { [CAPABILITY_FILES[0]]: wildcardAllow } })
+    expect(result.ok).toBe(false)
+    expect(result.problems.join('\n')).toContain('基数不足')
+  })
+})
+
 describe('check-http-capability-allowlist: evaluateDesktopCspConsistency', () => {
   const baseCsp = (connectSrc: string, frameSrc = "'none'") =>
     `default-src 'self'; connect-src ${connectSrc}; frame-src ${frameSrc};`
@@ -397,6 +432,14 @@ describe('check-http-capability-allowlist: 真实仓库自洽', () => {
     })
     expect(result.problems).toEqual([])
     expect(result.ok).toBe(true)
+  })
+
+  it('两端 capability 均以 http/https 通配覆盖外部缩略图/表情域名', () => {
+    const result = evaluateExternalMediaHttpCoverage({ allowLists: capabilityAllowLists })
+    expect(result.problems).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(coversHost(trackedEntries, 'http', 'cdn.external.example')).toBe(true)
+    expect(coversHost(trackedEntries, 'https', 'cdn.external.example')).toBe(true)
   })
 
   it('默认 dev homeserver（matrix.test）靠 scheme 级通配覆盖，无需硬编码 host', () => {

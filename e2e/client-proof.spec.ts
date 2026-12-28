@@ -39,6 +39,28 @@ interface CapturedRequest {
   headers: Array<[string, string]>
 }
 
+interface CapabilityFile {
+  permissions?: Array<string | { identifier?: string; allow?: Array<string | { url?: string }> }>
+}
+
+/** 从真实 capability 读取 http:default.allow，供 shim 模拟 tauri-plugin-http scope 校验。 */
+const readHttpScopeAllowlist = (capabilityName: string): string[] => {
+  const parsed = JSON.parse(
+    readFileSync(join(process.cwd(), `src-tauri/capabilities/${capabilityName}.json`), 'utf8')
+  ) as CapabilityFile
+  const entries: string[] = []
+  for (const permission of parsed.permissions ?? []) {
+    if (typeof permission !== 'object' || permission.identifier !== 'http:default') continue
+    for (const item of permission.allow ?? []) {
+      const url = typeof item === 'string' ? item : item.url
+      if (url) entries.push(url)
+    }
+  }
+  return entries
+}
+
+const httpScopeAllowlist = readHttpScopeAllowlist('network')
+
 const fixture = JSON.parse(
   readFileSync(
     join(process.cwd(), 'src/services/matrix/network/__tests__/fixtures/tjg-client-proof-v1-vectors.json'),
@@ -167,7 +189,7 @@ const assertValidProofHeaders = (rawHeaders: Record<string, string>, expected: E
  */
 const installProofRuntime = async (page: Page): Promise<void> => {
   await page.addInitScript(
-    ({ privateJwk, canonicalPublicJwk, keyId, installId }) => {
+    ({ privateJwk, canonicalPublicJwk, keyId, installId, httpScopePatterns }) => {
       const toBase64Url = (bytes: Uint8Array): string => {
         let binary = ''
         for (const byte of bytes) binary += String.fromCharCode(byte)
@@ -189,6 +211,8 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         status: number
         body: unknown
         headers?: Array<[string, string]>
+        /** 直接作为响应体 UTF-8 文本返回（用于 SVG 等文本图片，避免 JSON 序列化包裹）。 */
+        bodyText?: string
       }
       interface ProofState {
         captured: Array<{ method: string; url: string; headers: Array<[string, string]> }>
@@ -220,6 +244,32 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         resetCount: 0
       }
       ;(window as unknown as { __e2eProof: ProofState }).__e2eProof = state
+
+      /** 按 tauri-plugin-http URL scope 语义校验：支持 scheme 级通配 host 与 :** 端口通配。 */
+      const isHttpScopeAllowed = (rawUrl: string): boolean => {
+        let target: URL
+        try {
+          target = new URL(rawUrl)
+        } catch {
+          return false
+        }
+        const targetScheme = target.protocol.replace(/:$/, '').toLowerCase()
+        const targetHost = target.hostname.toLowerCase()
+        const targetPort = target.port
+        return httpScopePatterns.some((pattern) => {
+          const match = /^(https?):\/\/([^/]+)/i.exec(pattern)
+          if (!match) return false
+          if (match[1].toLowerCase() !== targetScheme) return false
+          const authority = match[2]
+          const colonIndex = authority.lastIndexOf(':')
+          const hostPattern = (colonIndex >= 0 ? authority.slice(0, colonIndex) : authority).toLowerCase()
+          const portPattern = colonIndex >= 0 ? authority.slice(colonIndex + 1) : null
+          if (hostPattern !== '*' && hostPattern !== targetHost) return false
+          if (!portPattern) return true
+          if (portPattern === '**' || portPattern === '*') return true
+          return targetPort === portPattern
+        })
+      }
 
       const identityView = () => ({
         installId: state.identity.installId,
@@ -324,6 +374,9 @@ const installProofRuntime = async (page: Page): Promise<void> => {
         if (cmd === 'plugin:http|fetch') {
           const config = (args as { clientConfig: { method: string; url: string; headers: Array<[string, string]> } })
             .clientConfig
+          if (!isHttpScopeAllowed(config.url)) {
+            throw new Error(`url not allowed on the configured scope: ${config.url}`)
+          }
           const rid = state.nextRid++
           state.captured.push({ method: config.method, url: config.url, headers: config.headers })
           state.byResponseRid.set(rid, {
@@ -349,7 +402,8 @@ const installProofRuntime = async (page: Page): Promise<void> => {
           if (!entry) return [1]
           if (entry.bodyEmitted) return [1]
           entry.bodyEmitted = true
-          const bytes = Array.from(new TextEncoder().encode(JSON.stringify(entry.response.body ?? {})))
+          const rawText = entry.response.bodyText ?? JSON.stringify(entry.response.body ?? {})
+          const bytes = Array.from(new TextEncoder().encode(rawText))
           return [...bytes, 0]
         }
         if (cmd.startsWith('plugin:http|')) return null
@@ -360,7 +414,8 @@ const installProofRuntime = async (page: Page): Promise<void> => {
       privateJwk: fixture.test_key.private_key_jwk,
       canonicalPublicJwk: fixture.test_key.canonical_public_jwk,
       keyId: fixture.test_key.key_id,
-      installId: INSTALL_ID
+      installId: INSTALL_ID,
+      httpScopePatterns: httpScopeAllowlist
     }
   )
 }
@@ -936,5 +991,79 @@ test.describe('TJG-Client-Proof v1 E2E', () => {
     })
     expect(new Set(nonces).size).toBe(3)
     expect(result.rejectedEvents).toEqual([])
+  })
+
+  test('外部 HTTP 缩略图与表情经带 scope 校验的 runtimeFetch 拉取并渲染为 blob URL', async ({ page }) => {
+    for (const capabilityName of ['network', 'mobile']) {
+      const allowlist = readHttpScopeAllowlist(capabilityName)
+      expect(allowlist, `${capabilityName} capability 必须放行任意外部 HTTP 媒体域名`).toContain('http://*')
+      expect(allowlist, `${capabilityName} capability 必须放行任意外部 HTTPS 媒体域名`).toContain('https://*')
+    }
+    await openProofRuntimePage(page)
+    const thumbSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="#f00"/></svg>'
+    const emojiSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8" fill="#0f0"/></svg>'
+    const thumbUrl = 'http://cdn.external.example/thumb.svg'
+    const emojiUrl = 'http://cdn.external.example/emoji.svg'
+    const result = await page.evaluate(
+      async ({ thumbSvg, emojiSvg, thumbUrl, emojiUrl }) => {
+        const media = (await import('/src/services/matrix/media/authMediaCache.ts')) as {
+          ensureAuthenticatedMediaObjectUrl: (
+            client: null,
+            sourceUrl: string,
+            width?: number,
+            height?: number
+          ) => Promise<string | null>
+          resolveAuthenticatedDisplayUrl: (
+            client: null,
+            sourceUrl: string,
+            width?: number,
+            height?: number
+          ) => string | null
+        }
+        const state = (
+          window as unknown as {
+            __e2eProof: { responses: unknown[]; captured: CapturedRequest[] }
+          }
+        ).__e2eProof
+        state.responses.push(
+          { status: 200, body: null, bodyText: thumbSvg, headers: [['content-type', 'image/svg+xml']] },
+          { status: 200, body: null, bodyText: emojiSvg, headers: [['content-type', 'image/svg+xml']] }
+        )
+        const thumbBlob = await media.ensureAuthenticatedMediaObjectUrl(null, thumbUrl, 64, 64)
+        const emojiBlob = await media.ensureAuthenticatedMediaObjectUrl(null, emojiUrl)
+        const cachedThumb = media.resolveAuthenticatedDisplayUrl(null, thumbUrl, 64, 64)
+        const loadImage = (src: string): Promise<{ loaded: boolean; width: number; height: number }> =>
+          new Promise((resolve) => {
+            const img = document.createElement('img')
+            img.onload = () => resolve({ loaded: true, width: img.naturalWidth, height: img.naturalHeight })
+            img.onerror = () => resolve({ loaded: false, width: 0, height: 0 })
+            img.src = src
+            document.body.appendChild(img)
+          })
+        const thumbImage = thumbBlob ? await loadImage(thumbBlob) : { loaded: false, width: 0, height: 0 }
+        const emojiImage = emojiBlob ? await loadImage(emojiBlob) : { loaded: false, width: 0, height: 0 }
+        return { thumbBlob, emojiBlob, cachedThumb, thumbImage, emojiImage, captured: state.captured }
+      },
+      { thumbSvg, emojiSvg, thumbUrl, emojiUrl }
+    )
+    expect(result.thumbBlob).toMatch(/^blob:/)
+    expect(result.emojiBlob).toMatch(/^blob:/)
+    expect(result.cachedThumb).toBe(result.thumbBlob)
+    expect(result.thumbImage).toEqual({ loaded: true, width: 12, height: 12 })
+    expect(result.emojiImage).toEqual({ loaded: true, width: 16, height: 16 })
+    expect(result.captured).toHaveLength(2)
+    expect(result.captured.map((item) => item.url)).toEqual([thumbUrl, emojiUrl])
+    for (const request of result.captured) {
+      const headers = lowerHeaders(Object.fromEntries(request.headers))
+      expect(headers.authorization).toBeUndefined()
+      expect(headers['x-tjg-proof']).toBeUndefined()
+      expect(headers['x-tjg-install-id']).toBeUndefined()
+      expect(headers['x-tjg-token-hash']).toBeUndefined()
+      expect(headers['x-tjg-public-key']).toBeUndefined()
+      expect(headers['x-tjg-key-backing']).toBeUndefined()
+      expect(headers['x-tjg-attestation']).toBeUndefined()
+    }
   })
 })
