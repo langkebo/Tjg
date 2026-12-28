@@ -28,7 +28,12 @@ import type { MatrixCryptoStateTracker } from './MatrixCryptoStateTracker'
 import type { MatrixEventRouter } from './MatrixEventRouter'
 import type { MatrixSyncManager } from './MatrixSyncManager'
 import { type MatrixTokenManager, resolveTokenExpiryMs } from './MatrixTokenManager'
-import { refreshAccessToken } from './MatrixTokenRefreshCoordinator'
+import {
+  clearAccessTokenFreshness,
+  getReusableTokenRemainingMs,
+  markAccessTokenFresh,
+  refreshAccessToken
+} from './MatrixTokenRefreshCoordinator'
 
 export type { LoginResult } from './auth/authLoginTypes'
 export { resolveStableDeviceId } from './auth/authLoginTypes'
@@ -103,6 +108,7 @@ export class MatrixClientAuth {
       connectionManager.updateConnectionState('CONNECTED')
       // 规范字段是 `expires_in`（秒），不能只读 `expires_in_ms`（见 resolveTokenExpiryMs）。
       const expiresInMs = resolveTokenExpiryMs(loginResponse)
+      markAccessTokenFresh(loginResponse.user_id, expiresInMs)
       if (loginResponse.refresh_token && expiresInMs > 0) {
         tokenManager.schedule(connectionManager.getClient()!, loginResponse.refresh_token, expiresInMs)
       } else if (loginResponse.refresh_token) {
@@ -170,6 +176,7 @@ export class MatrixClientAuth {
 
       connectionManager.updateConnectionState('CONNECTED')
       const expiresInMs = resolveTokenExpiryMs(response)
+      markAccessTokenFresh(response.user_id, expiresInMs)
       if (response.refresh_token && expiresInMs > 0) {
         tokenManager.schedule(connectionManager.getClient()!, response.refresh_token, expiresInMs)
       }
@@ -263,17 +270,28 @@ export class MatrixClientAuth {
         if (refreshToken) {
           const client = connectionManager.getClient()
           if (client) {
-            try {
-              // P-26：统一走刷新协调器。登录/恢复会与定时刷新、其他窗口形成并发，
-              // 必须共享单一执行者，否则旧 refresh token 重放会触发服务端全量吊销。
-              const refreshed = await refreshAccessToken(client, userId, refreshToken, 'loginWithToken')
-              activeAccessToken = refreshed.accessToken
-              if (refreshed.expiresInMs > 0) {
-                tokenManager.schedule(client, refreshed.refreshToken, refreshed.expiresInMs)
+            // 刚由登录/刷新签发且仍在有效期内的 token 直接复用，避免恢复路径立刻轮换 token：
+            // 轮换会让其他窗口/在途请求携带的旧 token 被服务端判定绑定不匹配，触发误登出。
+            const freshnessUid = client.getUserId?.() ?? userId
+            const remainingMs = getReusableTokenRemainingMs(freshnessUid)
+            if (remainingMs > 0) {
+              tokenManager.schedule(client, refreshToken, remainingMs)
+              logger.info(
+                `[MatrixClientAuth] 复用仍在有效期内的新 token（uid=${freshnessUid}, remainingMs=${remainingMs}），跳过立即刷新`
+              )
+            } else {
+              try {
+                // P-26：统一走刷新协调器。登录/恢复会与定时刷新、其他窗口形成并发，
+                // 必须共享单一执行者，否则旧 refresh token 重放会触发服务端全量吊销。
+                const refreshed = await refreshAccessToken(client, userId, refreshToken, 'loginWithToken')
+                activeAccessToken = refreshed.accessToken
+                if (refreshed.expiresInMs > 0) {
+                  tokenManager.schedule(client, refreshed.refreshToken, refreshed.expiresInMs)
+                }
+              } catch (err) {
+                // 服务器不支持 refresh 或刷新失败，不影响登录；但必须留痕，便于定位并发/吊销问题
+                logger.warn(`[MatrixClientAuth] 恢复会话时刷新 token 失败，继续使用原 access token: ${err}`)
               }
-            } catch (err) {
-              // 服务器不支持 refresh 或刷新失败，不影响登录；但必须留痕，便于定位并发/吊销问题
-              logger.warn(`[MatrixClientAuth] 恢复会话时刷新 token 失败，继续使用原 access token: ${err}`)
             }
           }
         }
@@ -311,6 +329,7 @@ export class MatrixClientAuth {
     const deviceId = client.getDeviceId?.() ?? null
 
     tokenManager.clear()
+    clearAccessTokenFreshness()
 
     try {
       await client.logout()

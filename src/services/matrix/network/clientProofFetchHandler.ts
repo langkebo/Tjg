@@ -4,6 +4,7 @@
  * 由 `runtimeFetch.ts` 组合进 fetch 链路；依赖 `clientAuthProof` 的 mode / 审计计数。
  */
 import { toAppError } from '@/common/errors'
+import { getMatrixAccessToken } from '@/services/matrix/matrixClientAccessor'
 import {
   calibrateClientClockFromResponse,
   getClientProofMode,
@@ -61,6 +62,12 @@ async function handleClientProofFailure(errcode: string, url: string, accessToke
           logger.warn(`撤销后重置设备身份失败: ${String(error)}`)
         }
       }
+      return
+    }
+    // 旧 access token 的在途请求（如刷新轮换后迟到返回）不应触发当前会话登出
+    const currentToken = getMatrixAccessToken()
+    if (accessToken && currentToken && currentToken !== accessToken) {
+      logger.warn(`忽略旧 access token 的 ${errcode} 会话失效处理: ${url}`)
       return
     }
     notifyClientProofSessionInvalid(errcode, accessToken)

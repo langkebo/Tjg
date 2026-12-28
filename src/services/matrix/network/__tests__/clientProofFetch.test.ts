@@ -16,6 +16,14 @@ const { warnMock, debugMock, emitMock } = vi.hoisted(() => ({
   emitMock: vi.fn()
 }))
 
+const { getAccessTokenMock } = vi.hoisted(() => ({
+  getAccessTokenMock: vi.fn<() => string | null>(() => null)
+}))
+
+vi.mock('@/services/matrix/matrixClientAccessor', () => ({
+  getMatrixAccessToken: getAccessTokenMock
+}))
+
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn()
 }))
@@ -174,6 +182,23 @@ describe('runtimeFetch client proof integration', () => {
       accessToken: 'token-1',
       reason: 'M_CLIENT_REVOKED'
     })
+  })
+
+  it('ignores M_CLIENT_BINDING_MISMATCH from a stale token when the session token has rotated', async () => {
+    vi.stubEnv('VITE_CLIENT_PROOF_MODE', 'enforce')
+    mockSignedHeaders()
+    getAccessTokenMock.mockReturnValue('token-2')
+    nativeFetchMock.mockResolvedValue(jsonErrorResponse(403, 'M_CLIENT_BINDING_MISMATCH'))
+
+    const runtimeFetch = getRuntimeAwareFetch()
+    const response = await runtimeFetch('http://localhost:8008/_matrix/client/v3/sync', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token-1' }
+    })
+
+    expect(response.status).toBe(403)
+    expect(emitMock).not.toHaveBeenCalledWith(MittEnum.SESSION_AUTH_INVALID, expect.anything())
+    getAccessTokenMock.mockReturnValue(null)
   })
 
   it('resets the device identity when login is rejected with M_CLIENT_REVOKED', async () => {

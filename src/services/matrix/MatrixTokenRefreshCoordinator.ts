@@ -60,6 +60,57 @@ const LEASE_POLL_INTERVAL_MS = 100
 
 const clientStates = new WeakMap<RefreshCapableClient, ClientRefreshState>()
 
+/** 记录刚签发/刷新 access token 的到期时间，跨窗口共享（同一 webview 源 localStorage）。 */
+const TOKEN_FRESHNESS_STORAGE_KEY = 'tjg.session.tokenFreshness'
+/** 剩余有效期低于该阈值时不再复用，直接走 refresh 轮换。 */
+const TOKEN_FRESH_MIN_REMAINING_MS = 5 * 60_000
+
+/**
+ * 记录 uid 当前 access token 的到期时间戳。
+ *
+ * 登录/刷新成功后调用，供其他窗口或登录恢复路径判断 token 是否仍在有效期内，
+ * 避免刚签发的 token 被立刻再次刷新（旧 token 在途请求会被服务端拒绝并触发会话失效）。
+ */
+export function markAccessTokenFresh(uid: string, expiresInMs: number): void {
+  if (!uid || !(expiresInMs > 0)) return
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(TOKEN_FRESHNESS_STORAGE_KEY, JSON.stringify({ uid, expiresAt: Date.now() + expiresInMs }))
+  } catch {
+    // localStorage 不可用时降级：不影响登录/刷新本身
+  }
+}
+
+/**
+ * 返回 uid 当前 access token 可安全复用的剩余毫秒数。
+ *
+ * 非同一账号、记录缺失、已过期或剩余不足安全阈值时返回 0（调用方应执行 refresh）。
+ */
+export function getReusableTokenRemainingMs(uid: string): number {
+  if (!uid) return 0
+  try {
+    if (typeof localStorage === 'undefined') return 0
+    const raw = localStorage.getItem(TOKEN_FRESHNESS_STORAGE_KEY)
+    if (!raw) return 0
+    const parsed = JSON.parse(raw) as { uid?: unknown; expiresAt?: unknown }
+    if (parsed.uid !== uid || typeof parsed.expiresAt !== 'number') return 0
+    const remaining = parsed.expiresAt - Date.now()
+    return remaining > TOKEN_FRESH_MIN_REMAINING_MS ? remaining : 0
+  } catch {
+    return 0
+  }
+}
+
+/** 清除 token 新鲜度记录（登出/切换账号时调用）。 */
+export function clearAccessTokenFreshness(): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.removeItem(TOKEN_FRESHNESS_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * 解析 token 有效期（毫秒）。
  *
@@ -256,6 +307,7 @@ async function runRefresh(
     }
     if (tokens.accessToken) {
       applyAccessToken(client, tokens)
+      markAccessTokenFresh(uid, tokens.expiresInMs)
       rememberRecent(state, key, tokens)
       logger.info(`[TokenRefresh] 复用其他窗口已轮换的 token（source=${source}, uid=${uid}）`)
       return { ...tokens, refreshed: false }
@@ -288,6 +340,7 @@ async function runRefresh(
     }
 
     applyAccessToken(client, tokens)
+    markAccessTokenFresh(uid, tokens.expiresInMs)
     if (uid) {
       try {
         await persistRefreshedToken(uid, tokens.accessToken, tokens.refreshToken)

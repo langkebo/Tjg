@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { senderDeviceCache } from '@/services/matrix/crypto/messageTrustCache'
 import { MatrixClientAuth, resolveStableDeviceId } from '@/services/matrix/MatrixClientAuth'
+import { markAccessTokenFresh } from '@/services/matrix/MatrixTokenRefreshCoordinator'
 import { persistRefreshedToken } from '@/services/matrix/matrixClientPlatform'
 import { clearSecretStorageKeys } from '@/services/matrix/secretStorageKeyVault'
 import { clearCryptoStorageKeyCache, deleteCryptoStorageKey } from '@/services/secure/cryptoStorageKey'
@@ -245,10 +246,12 @@ describe('MatrixClientAuth.login', () => {
 
 describe('MatrixClientAuth.loginWithToken', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     // 清理其他用例写入的持久化设备，避免干扰「配置无 deviceId + whoami」路径
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('tjg.persistedDeviceId:')) localStorage.removeItem(key)
     }
+    localStorage.removeItem('tjg.session.tokenFreshness')
   })
 
   it('无配置时返回配置未初始化', async () => {
@@ -349,6 +352,24 @@ describe('MatrixClientAuth.loginWithToken', () => {
     expect(deps.tokenManager.schedule).toHaveBeenCalledWith(client, 'new-rt', 7200000)
     expect(result.success).toBe(true)
     expect(result.accessToken).toBe('new-token')
+  })
+
+  it('刚签发的 token 仍在有效期内时跳过立即刷新并排期剩余有效期', async () => {
+    const { auth, deps, client } = makeAuth()
+    deps.connectionManager.getConfig.mockReturnValue({ homeserverUrl: 'https://hs', deviceId: 'DEV1' })
+    deps.connectionManager.getClient.mockReturnValue(client)
+    markAccessTokenFresh('@alice:hs', 3_600_000)
+
+    const result = await auth.loginWithToken('tok', '@alice:hs', 'rt')
+
+    expect(client.refreshToken).not.toHaveBeenCalled()
+    expect(persistRefreshedToken).not.toHaveBeenCalled()
+    expect(deps.tokenManager.schedule).toHaveBeenCalledWith(client, 'rt', expect.any(Number))
+    const scheduledMs = deps.tokenManager.schedule.mock.calls[0][2] as number
+    expect(scheduledMs).toBeGreaterThan(3_500_000)
+    expect(scheduledMs).toBeLessThanOrEqual(3_600_000)
+    expect(result.success).toBe(true)
+    expect(result.accessToken).toBe('tok')
   })
 
   it('refreshToken 不支持时静默降级仍返回成功', async () => {
