@@ -207,10 +207,17 @@ const checkEnv = () => {
 /** prod：交给 tauri CLI（它负责 dist→assets、custom-protocol、gradle，缺一不可） */
 const buildProd = (toolchain) => {
   if (skipRust) log('⚠️  prod 模式忽略 --skip-rust：CLI 自己编 Rust，dist→assets 的同步也在这一步')
-  log('\n── 1/2 tauri android build（前端打进 APK）')
+  const proofMode = process.env.VITE_CLIENT_PROOF_MODE?.trim()
+  if (proofMode && proofMode !== 'enforce') {
+    fail(
+      `Android prod 构建必须启用客户端 Proof：VITE_CLIENT_PROOF_MODE=enforce（当前显式设置为 ${proofMode}）。\n` +
+        `   否则 APK 在 app_only 后端会因缺少 TJG-Client-Proof 头被 401 M_CLIENT_PROOF_REQUIRED 拒绝。`
+    )
+  }
+  log('\n── 1/2 tauri android build（前端打进 APK，VITE_CLIENT_PROOF_MODE=enforce）')
   const args = ['exec', 'tauri', 'android', 'build', '--apk', '--target', ...targets]
   if (!release) args.push('--debug')
-  run('pnpm', args)
+  run('pnpm', args, { env: { VITE_CLIENT_PROOF_MODE: 'enforce' } })
 
   log('\n── 2/2 校验')
   // CLI 产出的是 universal flavor：apk/universal/<profile>/app-universal-<profile>.apk

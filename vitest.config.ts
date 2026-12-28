@@ -3,6 +3,10 @@
 import { defineConfig, mergeConfig } from 'vitest/config'
 import { baseVitestConfig } from './build/config/vitest.config.base.ts'
 
+// 单元测试默认关闭客户端 Proof，避免开发者本地 .env.local 的
+// VITE_CLIENT_PROOF_MODE=enforce 污染测试基线；需要校验签名的用例通过 vi.stubEnv 显式开启。
+process.env.VITE_CLIENT_PROOF_MODE = 'off'
+
 export default defineConfig(
   mergeConfig(baseVitestConfig, {
     test: {
