@@ -15,6 +15,7 @@ import { buildExportFileName, buildMessageHtml } from '@/utils/messageHtmlExport
 import { isMac } from '@/utils/PlatformConstants'
 import { deleteLocalMessage, isLocalOrFailedMessage } from './contextMessageLocalActions'
 import type { MessageMenuDeps } from './contextMessageMenuTypes'
+import { createEditMessageMenuItem } from './editMessageMenuItem'
 
 const logger = createLogger('ChatContextMenus')
 
@@ -71,7 +72,8 @@ export const createMessageMenus = (deps: MessageMenuDeps) => {
       click: (item: MessageType) => {
         handleForward(item)
       },
-      visible: (item: MessageType) => isDesktop && !isNoticeMessage(item)
+      /** F-17：移动端长按菜单同样提供转发，桌面右键保持原行为 */
+      visible: (item: MessageType) => !isNoticeMessage(item)
     },
     {
       label: () => t('menu.reply'),
@@ -80,6 +82,12 @@ export const createMessageMenus = (deps: MessageMenuDeps) => {
         useMitt.emit(MittEnum.REPLY_MEG, item)
       }
     },
+    createEditMessageMenuItem({
+      label: () => t('menu.edit'),
+      userId: userStore.userInfo?.uid,
+      isHistoryMode,
+      onClick: (item: MessageType) => useMitt.emit(MittEnum.EDIT_MEG, item)
+    }),
     {
       label: (item: MessageType) => (isRecallExpired(item) ? t('menu.recall_expired') : t('menu.recall')),
       icon: 'corner-down-left',

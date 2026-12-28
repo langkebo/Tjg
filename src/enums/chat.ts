@@ -39,6 +39,8 @@ export enum MittEnum {
   DETAILS_SHOW = 'detailsShow',
   /** 回复消息 */
   REPLY_MEG = 'replyMsg',
+  /** 编辑消息（右键/长按菜单进入就地编辑） */
+  EDIT_MEG = 'editMsg',
   /** 手动触发InfoPopover */
   INFO_POPOVER = 'infoPopover',
   /** 打开个人信息编辑窗口 */

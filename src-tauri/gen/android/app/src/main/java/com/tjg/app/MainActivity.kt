@@ -1,10 +1,18 @@
 package com.tjg.app
 
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private var appWebView: WebView? = null
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    appWebView = webView
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -21,6 +29,24 @@ class MainActivity : TauriActivity() {
           if (!hasWindowFocus()) {
             return
           }
+          // F-20：系统返回键先交给 Web 层逐级消费（关闭弹层 / 路由回退）；
+          // Web 层返回 false 表示已在根 Tab 页，才走原有退出到系统行为。
+          val webView = appWebView
+          if (webView != null) {
+            webView.evaluateJavascript(
+              "(function(){try{return window.__TJG_ANDROID_BACK__ ? String(window.__TJG_ANDROID_BACK__()) : 'false'}catch(e){return 'false'}})()"
+            ) { result ->
+              if (result != "true" && result != "\"true\"") {
+                exitToSystem()
+              }
+            }
+            return
+          }
+          exitToSystem()
+        }
+
+        private fun exitToSystem() {
+          if (!isEnabled) return
           isEnabled = false
           onBackPressedDispatcher.onBackPressed()
           isEnabled = true

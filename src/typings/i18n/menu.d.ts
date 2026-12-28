@@ -24,6 +24,7 @@ export type Messages = {
   "add_sticker": "添加表情",
   "forward": "转发",
   "reply": "回复",
+  "edit": "编辑",
   "recall": "撤回",
   "recall_expired": "撤回（已超时）",
   "copy": "复制",
@@ -180,6 +181,7 @@ export type KeyPaths =
   | "menu.add_sticker"
   | "menu.forward"
   | "menu.reply"
+  | "menu.edit"
   | "menu.recall"
   | "menu.recall_expired"
   | "menu.copy"

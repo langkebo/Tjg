@@ -1,7 +1,7 @@
 <template>
   <div
     class="header-bar tjg-glass tjg-glass--nav box-border w-full h-[56px] flex items-center gap-8px z-2 text-[--tjg-text-primary]">
-    <div v-clickable @click="handleBack" class="flex items-center shrink-0 min-h-[44px]">
+    <div v-clickable="t('common.back')" @click="handleBack" class="flex items-center shrink-0 min-h-[44px]">
       <svg class="iconpark-icon w-24px h-24px ms-16px p-5px" aria-hidden="true">
         <use href="#fanhui" class="text-foreground"></use>
       </svg>
@@ -15,7 +15,7 @@
       <!-- 标题可点（查看房间信息），但文字盒只有 28×21：用伪元素纵向扩到 45px，
            既满足 44px 触控下限，又不改变顶栏高度与视觉排版 -->
       <div
-        v-clickable
+        v-clickable="t('home.chat_header.chat_info')"
         @click="handleRoomNameClick"
         :class="[
           'relative justify-center after:absolute after:inset-x-0 after:-inset-y-12px after:content-[\'\']',
@@ -86,6 +86,7 @@ interface HeaderBarProps {
   enableDefaultBackground?: boolean | undefined
   enableShadow?: boolean | undefined
   roomName?: string | false | undefined
+  roomId?: string | undefined
   border?: boolean | undefined
   privateModeActive?: boolean | undefined
   /**
@@ -111,6 +112,7 @@ const props = withDefaults(defineProps<HeaderBarProps>(), {
   enableDefaultBackground: true,
   enableShadow: true,
   roomName: false,
+  roomId: '',
   border: false,
   privateModeActive: false,
   burnEligible: true,
@@ -139,7 +141,11 @@ const handleBack = () => {
 }
 
 const handleMoreClick = () => {
-  router.push(`/mobile/chatRoom/setting`)
+  if (props.roomId) {
+    router.push({ name: 'mobileChatSetting', query: { roomId: props.roomId } })
+    return
+  }
+  router.push({ name: 'mobileChatSetting' })
 }
 </script>
 

@@ -4,6 +4,7 @@
       <HeaderBar
         ref="headerBar"
         :room-name="currentSession?.remark || currentSession?.name || ''"
+        :room-id="globalStore.currentSessionRoomId"
         :msg-count="roomUnreadCount"
         :is-official="globalStore.currentSessionRoomId === '1'"
         :is-group="isGroupSession"
@@ -93,6 +94,7 @@ import { useGlobalStore } from '@/stores/domains/widget/global'
 import { isAppBackgrounded } from '@/utils/appForegroundState'
 import { createLogger } from '@/utils/Logger'
 import { extractServerName } from '@/utils/userIdentity'
+import { handleMobileMenuForwardRequest } from './mobileMenuForward'
 import { useMobileChatRouteSession } from './useMobileChatRouteSession'
 
 const logger = createLogger('MobileChatMain')
@@ -145,6 +147,7 @@ const { resolveRoomId, openRoomFromRoute, cancelRouteOpen } = useMobileChatRoute
 
 onMounted(() => {
   useMitt.on(MittEnum.PRIVATE_MODE_CHANGED, onPrivateModeChanged)
+  useMitt.on(MittEnum.MSG_MULTI_CHOOSE, onMenuForwardRequest)
   void openRoomFromRoute(props.roomId)
 })
 
@@ -159,6 +162,7 @@ watch(
 onUnmounted(() => {
   cancelRouteOpen()
   useMitt.off(MittEnum.PRIVATE_MODE_CHANGED, onPrivateModeChanged)
+  useMitt.off(MittEnum.MSG_MULTI_CHOOSE, onMenuForwardRequest)
   if (readReceiptTimer) {
     clearTimeout(readReceiptTimer)
     readReceiptTimer = null
@@ -313,6 +317,19 @@ const handleBatchMergeForward = (payload: { eventId: string; roomId: string; eve
   reactionRoomId.value = payload.roomId
   forwardEventIds.value = payload.eventIds
   showForwardDialog.value = true
+}
+
+/**
+ * F-17：长按菜单「转发」复用桌面 handleForward 的 MSG_MULTI_CHOOSE(open-forward) 契约。
+ * 移动端不渲染桌面 ChatMsgMultiChoose，这里收起多选态并直接打开转发对话框。
+ */
+const onMenuForwardRequest = (payload?: { action?: string }): void => {
+  const forwardPayload = handleMobileMenuForwardRequest(
+    chatStore,
+    payload,
+    globalStore.currentSessionRoomId || resolveRoomId(props.roomId) || ''
+  )
+  if (forwardPayload) handleBatchForward(forwardPayload)
 }
 
 /** 多选模式退出处理 */

@@ -127,8 +127,10 @@ import { showConfirmDialog, showToast } from 'vant'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuotaStats } from '@/composables/useMediaQuotaStats'
-import { MessageStatusEnum, MsgEnum } from '@/enums'
+import { MsgEnum } from '@/enums'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
+import { collectMobileFiles, type IndexedMobileFile, mergeMobileFiles } from '@/mobile/views/my/mobileFileIndex'
+import { loadMobileRemoteFiles } from '@/mobile/views/my/mobileRemoteFileIndex'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { matrixMessageService } from '@/services/matrix/messaging/MatrixMessageService'
 import { useChatStore } from '@/stores/domains/chat/chat'
@@ -165,6 +167,8 @@ const globalStore = useGlobalStore()
 const fileDownloadStore = useFileDownloadStore()
 /** 本地已删除的文件（消息本身不受影响，仅从本页移除） */
 const removedIds = ref<Set<string>>(new Set())
+/** 服务端扫描出的文件（冷启动内存里没有各房间消息时仍能展示历史文件） */
+const remoteFiles = ref<IndexedMobileFile[]>([])
 
 const uploadInputRef = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -173,7 +177,13 @@ const { state: quotaState, stats: quota, load: loadQuota } = useMediaQuotaStats(
 
 onMounted(() => {
   void loadQuota()
+  void loadRemoteFiles()
 })
+
+async function loadRemoteFiles(): Promise<void> {
+  const roomIds = (chatStore.sessionList ?? []).map((session) => session.roomId)
+  remoteFiles.value = await loadMobileRemoteFiles(roomIds)
+}
 
 const documentIconShellStyle = {
   backgroundColor: 'var(--tjg-color-info-100)'
@@ -183,49 +193,19 @@ const documentIconShellStyle = {
  * 从本地已同步的聊天消息中汇总媒体与文件。
  *
  * 之前这里是写死的演示数据（含 picsum 占位图），用户看到的并非自己的文件。
- * 服务层暂无「全局文件」查询接口，因此以本地缓存消息为数据源。
+ * 服务层暂无「全局文件」查询接口，因此以本地缓存消息为数据源；
+ * F-21：`chatMessageListByRoomId` 是按 roomId 取值的 getter，必须按会话逐个遍历，
+ * 否则（Object.values 取函数）列表恒为空。
  */
 const files = computed<MobileFile[]>(() => {
-  const result: MobileFile[] = []
-  const seen = new Set<string>()
-  for (const messages of Object.values(chatStore.chatMessageListByRoomId)) {
-    for (const item of messages ?? []) {
-      const msg = item.message
-      if (!msg?.id || seen.has(msg.id)) continue
-      if (msg.status === MessageStatusEnum.FAILED || removedIds.value.has(msg.id)) continue
-
-      const type = toFileType(msg.type)
-      if (!type) continue
-      seen.add(msg.id)
-      const mxcUrl = msg.body.url ?? ''
-      result.push({
-        id: msg.id,
-        name: msg.body.fileName || msg.body.body || msg.body.content || msg.id,
-        type,
-        size: msg.body.size ?? 0,
-        time: msg.sendTime,
-        url: resolveMediaUrl(mxcUrl),
-        mxcUrl
-      })
-    }
-  }
-  return result.sort((a, b) => b.time - a.time)
+  const messagesByRoom = (chatStore.sessionList ?? []).map((session) =>
+    chatStore.chatMessageListByRoomId(session.roomId)
+  )
+  const indexed = mergeMobileFiles(remoteFiles.value, collectMobileFiles(messagesByRoom, removedIds.value))
+  return indexed
+    .filter((file) => !removedIds.value.has(file.id))
+    .map((file) => ({ ...file, url: resolveMediaUrl(file.mxcUrl) }))
 })
-
-function toFileType(msgType: MsgEnum): string | null {
-  switch (msgType) {
-    case MsgEnum.IMAGE:
-      return 'image'
-    case MsgEnum.VIDEO:
-      return 'video'
-    case MsgEnum.VOICE:
-      return 'audio'
-    case MsgEnum.FILE:
-      return 'document'
-    default:
-      return null
-  }
-}
 
 function resolveMediaUrl(mxcUrl?: string): string {
   if (!mxcUrl) return ''

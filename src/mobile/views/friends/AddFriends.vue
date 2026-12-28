@@ -114,6 +114,7 @@
 import { emitTo } from '@tauri-apps/api/event'
 import { useI18n } from 'vue-i18n'
 import FloatBlockList from '@/components/common/FloatBlockList.vue'
+import { openMsgSession, openMsgSessionByRoomId } from '@/composables/chat/openMsgSession'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useClipboard } from '@/composables/common/useClipboard'
 import { type FriendSearchResult, useFriends } from '@/composables/useFriends'
@@ -236,14 +237,19 @@ const handleEditProfile = () => {
 }
 
 const handleSendMessage = async (item: FriendSearchResult) => {
-  emitTo('home', 'search_to_msg', { uid: item.uid, roomType: RoomTypeEnum.SINGLE })
+  try {
+    await openMsgSession(item.uid || '', RoomTypeEnum.SINGLE)
+  } catch {
+    showFeedback(t('mobile_contact.open_chat_failed'), 'warning')
+  }
 }
 
 const handleSendGroupMessage = async (item: FriendSearchResult) => {
-  emitTo('home', 'search_to_msg', {
-    uid: item.roomId,
-    roomType: RoomTypeEnum.GROUP
-  })
+  try {
+    await openMsgSessionByRoomId(item.roomId || '')
+  } catch {
+    showFeedback(t('mobile_contact.open_chat_failed'), 'warning')
+  }
 }
 
 onMounted(async () => {

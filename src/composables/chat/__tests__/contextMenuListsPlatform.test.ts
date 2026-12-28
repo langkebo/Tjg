@@ -34,12 +34,12 @@ vi.mock('@/utils/AttachmentSaver', () => ({
 
 import { createContextMenuLists } from '@/composables/chat/contextMenuLists'
 
-const makeLists = (isDesktop: boolean) =>
+const makeLists = (isDesktop: boolean, overrides?: { isHistoryMode?: boolean; userStore?: unknown }) =>
   createContextMenuLists({
     t: ((key: string) => key) as never,
     showFeedback: vi.fn() as never,
     isDesktop,
-    isHistoryMode: true,
+    isHistoryMode: overrides?.isHistoryMode ?? true,
     disableHistoryActions: false,
     downloadFile: vi.fn() as never,
     fileDownload: {
@@ -57,7 +57,7 @@ const makeLists = (isDesktop: boolean) =>
     } as never,
     chatStore: {} as never,
     emojiStore: {} as never,
-    userStore: {} as never,
+    userStore: (overrides?.userStore ?? {}) as never,
     globalStore: {} as never,
     groupStore: {} as never,
     settingStore: {} as never,
@@ -91,13 +91,56 @@ const textMessage = { message: { type: MsgEnum.TEXT } }
 const noticeMessage = { message: { type: MsgEnum.NOTICE } }
 
 describe('右键菜单桌面专属项的平台门控', () => {
-  it('通用菜单「转发」：桌面可见，移动端不可见，通知消息两端都不可见', () => {
+  it('通用菜单「转发」：两端均可见（F-17），通知消息两端都不可见', () => {
     const desktop = pickMenu(makeLists(true).commonMenuList.value, 'menu.forward')
     const mobile = pickMenu(makeLists(false).commonMenuList.value, 'menu.forward')
 
     expect(isVisible(desktop, textMessage)).toBe(true)
-    expect(isVisible(mobile, textMessage)).toBe(false)
+    expect(isVisible(mobile, textMessage)).toBe(true)
     expect(isVisible(desktop, noticeMessage)).toBe(false)
+    expect(isVisible(mobile, noticeMessage)).toBe(false)
+  })
+
+  it('通用菜单「编辑」：仅自己的已发送文本消息可见（F-17）', () => {
+    const userStore = { userInfo: { uid: '@me:hs' } }
+    const makeNormal = (isDesktop: boolean) => makeLists(isDesktop, { isHistoryMode: false, userStore })
+    const ownText = { message: { type: MsgEnum.TEXT, body: { content: 'hi' } }, fromUser: { uid: '@me:hs' } }
+    const otherText = { message: { type: MsgEnum.TEXT, body: { content: 'hi' } }, fromUser: { uid: '@other:hs' } }
+    const imageMessage = { message: { type: MsgEnum.IMAGE, body: { content: 'hi' } }, fromUser: { uid: '@me:hs' } }
+    const emptyText = { message: { type: MsgEnum.TEXT, body: {} }, fromUser: { uid: '@me:hs' } }
+    const burnText = {
+      message: { type: MsgEnum.TEXT, body: { content: 'hi' }, burnAfterRead: true },
+      fromUser: { uid: '@me:hs' }
+    }
+
+    for (const isDesktop of [true, false]) {
+      const edit = pickMenu(makeNormal(isDesktop).menuList.value, 'menu.edit')
+      expect(isVisible(edit, ownText)).toBe(true)
+      expect(isVisible(edit, otherText)).toBe(false)
+      expect(isVisible(edit, imageMessage)).toBe(false)
+      expect(isVisible(edit, emptyText)).toBe(false)
+      expect(isVisible(edit, burnText)).toBe(false)
+    }
+
+    // 历史记录模式不提供编辑入口
+    const historyEdit = pickMenu(makeLists(false).menuList.value, 'menu.edit')
+    expect(isVisible(historyEdit, ownText)).toBe(false)
+  })
+
+  it('移动端长按菜单包含转发与编辑入口（F-17）', () => {
+    const userStore = { userInfo: { uid: '@me:hs' } }
+    const lists = makeLists(false, { isHistoryMode: false, userStore })
+    const mobileLabels = lists.menuList.value
+      .filter((menu) =>
+        isVisible(menu, {
+          message: { type: MsgEnum.TEXT, body: { content: 'hi' }, id: '$1', roomId: '!r:hs' },
+          fromUser: { uid: '@me:hs' }
+        })
+      )
+      .map(resolveLabel)
+
+    expect(mobileLabels).toContain('menu.forward')
+    expect(mobileLabels).toContain('menu.edit')
   })
 
   it('视频菜单「复制」：仅桌面可见', () => {

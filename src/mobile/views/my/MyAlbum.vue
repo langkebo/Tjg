@@ -60,6 +60,10 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import ImagePreview from '@/mobile/components/ImagePreview.vue'
 import { scanLocalAlbum } from '@/mobile/services/localAlbumScanner'
+import { collectMobileFiles, mergeMobileFiles } from '@/mobile/views/my/mobileFileIndex'
+import { loadMobileRemoteFiles } from '@/mobile/views/my/mobileRemoteFileIndex'
+import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
+import { useChatStore } from '@/stores/domains/chat/chat'
 import { useUserStore } from '@/stores/domains/user/user'
 import { useFileStore } from '@/stores/domains/widget/file'
 import { useGlobalStore } from '@/stores/domains/widget/global'
@@ -73,6 +77,7 @@ const { showFeedback } = useActionFeedback()
 const fileStore = useFileStore()
 const globalStore = useGlobalStore()
 const userStore = useUserStore()
+const chatStore = useChatStore()
 
 const PAGE_SIZE = 40
 
@@ -138,20 +143,43 @@ const getAllImages = async () => {
 
     const roomFilesMap = fileStore.roomFilesMap
     const imagesList: Array<{ displayUrl: string; originalUrl: string; id: string; roomId: string }> = []
+    const seen = new Set<string>()
+
+    // F-21：本机尚未缓存媒体文件时，本地扫描结果为空；补充服务端房间附件与内存消息里的图片，
+    // 否则从「我的-相册」进入永远是空列表（与文件页共用同一远端扫描口径）。
+    const roomIds = (chatStore.sessionList ?? []).map((session) => session.roomId)
+    const remoteFiles = await loadMobileRemoteFiles(roomIds)
+    const messagesByRoom = roomIds.map((roomId) => chatStore.chatMessageListByRoomId(roomId))
+    const indexed = mergeMobileFiles(remoteFiles, collectMobileFiles(messagesByRoom, new Set()))
+    const chatImages = indexed
+      .filter((file) => file.type === 'image' && file.mxcUrl)
+      .map((file) => ({
+        displayUrl: matrixMediaService.getMediaDisplayUrl(file.mxcUrl, 240, 240) ?? '',
+        originalUrl: matrixMediaService.getMediaDisplayUrl(file.mxcUrl) ?? '',
+        id: file.id,
+        roomId: file.roomId ?? ''
+      }))
+    for (const image of chatImages) {
+      if (seen.has(image.id)) continue
+      seen.add(image.id)
+      imagesList.push(image)
+    }
 
     for (const roomId in roomFilesMap) {
       const files = await fileStore.getRoomFilesForDisplay(roomId)
 
       const images = files.filter((file) => file.type === 'image')
 
-      imagesList.push(
-        ...images.map((img) => ({
+      for (const img of images) {
+        if (seen.has(img.id)) continue
+        seen.add(img.id)
+        imagesList.push({
           displayUrl: img.displayUrl,
           originalUrl: img.originalUrl,
           id: img.id,
           roomId: img.roomId
-        }))
-      )
+        })
+      }
     }
 
     allImages.value = imagesList

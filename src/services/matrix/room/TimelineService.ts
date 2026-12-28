@@ -4,8 +4,9 @@ import { matrixMediaService } from '../media/MatrixMediaService'
 import { Direction } from '../sdkRuntimeConstants'
 import type { RoomEventEncryptionOutcome } from './eventEncryptionInfo'
 import { buildEventEncryptionInfo } from './eventEncryptionInfo'
+import { decryptRoomFilePage } from './roomFileEventDecrypt'
 import type { RoomFilesOutcome } from './timelineFileOutcomes'
-import { normalizeRoomFilesPage } from './timelineFileOutcomes'
+import { isMessagesFilterUnsupportedError, normalizeRoomFilesPage } from './timelineFileOutcomes'
 import type {
   RoomCallInfo,
   RoomEventMediaUrl,
@@ -299,12 +300,22 @@ export class MatrixRoomTimelineService extends BaseMatrixService {
   async getRoomFiles(roomId: string, options?: { from?: string; limit?: number }): Promise<RoomFilesOutcome> {
     try {
       const client = this.getClient()
-      const result = await client
-        .getEventManager()
-        .createMessagesRequest(roomId, options?.from ?? null, options?.limit ?? 50, Direction.Backward, {
+      const eventManager = client.getEventManager()
+      const from = options?.from ?? null
+      const limit = options?.limit ?? 50
+      let result: unknown
+      try {
+        result = await eventManager.createMessagesRequest(roomId, from, limit, Direction.Backward, {
           types: ['m.room.message']
         })
-      const page = normalizeRoomFilesPage(result, (mxcUrl) => matrixMediaService.getMediaUrl(mxcUrl))
+      } catch (err) {
+        // synapse-rust 的 /messages 不支持 filter 参数（400），退回无过滤分页并在客户端筛附件
+        if (!isMessagesFilterUnsupportedError(err)) throw err
+        result = await eventManager.createMessagesRequest(roomId, from, limit, Direction.Backward)
+      }
+      // F-21：E2EE 房间的附件在原始分页里是 m.room.encrypted，需先经 SDK 解密再归一化
+      const decrypted = await decryptRoomFilePage(client, roomId, result)
+      const page = normalizeRoomFilesPage(decrypted, (mxcUrl) => matrixMediaService.getMediaUrl(mxcUrl))
       // 缺 `chunk` 属协议违例，按失败处理，不把它渲染成「没有文件」
       return page ? { status: 'ok', page } : { status: 'error' }
     } catch (err) {

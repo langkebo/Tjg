@@ -35,6 +35,15 @@ export interface RoomFileEntry {
   encryptedFile: MatrixEncryptedAttachmentLike | null
 }
 
+/**
+ * `/messages` 是否因服务端不支持 `filter` 参数被拒（如 synapse-rust 返回 400）。
+ * 命中时调用方应退回无过滤分页，在客户端筛出附件消息。
+ */
+export function isMessagesFilterUnsupportedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '')
+  return /filter.*not supported/i.test(message)
+}
+
 /** 单页扫描结果：`nextToken` 非空表示还有更早的历史可继续翻。 */
 export interface RoomFilesPage {
   files: RoomFileEntry[]

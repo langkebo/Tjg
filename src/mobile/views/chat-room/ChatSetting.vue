@@ -135,6 +135,7 @@ import { showConfirmDialog } from 'vant'
 import { useI18n } from 'vue-i18n'
 import MobileListManagementDialog from '#/views/chat-room/MobileListManagementDialog.vue'
 import MobileRoomUpgradeDialog from '#/views/chat-room/MobileRoomUpgradeDialog.vue'
+import { useMobileChatRouteSession } from '#/views/chat-room/useMobileChatRouteSession'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useMitt } from '@/composables/common/useMitt'
 import { useRoomListManagement } from '@/composables/room/useRoomListManagement'
@@ -172,6 +173,17 @@ const groupStore = useGroupStore()
 const announcementStore = useAnnouncementStore()
 const contactStore = useContactStore()
 const userStore = useUserStore()
+const { openRoomFromRoute, cancelRouteOpen } = useMobileChatRouteSession()
+
+const routeRoomId = (() => {
+  const raw = router.currentRoute.value?.query?.roomId
+  return typeof raw === 'string' ? raw.trim() : ''
+})()
+
+if (routeRoomId && globalStore.currentSessionRoomId !== routeRoomId) {
+  globalStore.updateCurrentSessionRoomId(routeRoomId)
+}
+
 const { currentSessionRoomId } = storeToRefs(globalStore)
 
 type GroupAnnouncementListResponse = Awaited<ReturnType<typeof announcementStore.getGroupAnnouncementList>>
@@ -445,6 +457,10 @@ const handleSearchChatContent = () => {
 }
 
 onMounted(async () => {
+  if (routeRoomId && !chatStore.getSession(routeRoomId)) {
+    await openRoomFromRoute(routeRoomId)
+    if (router.currentRoute.value?.name !== 'mobileChatSetting') return
+  }
   await handleLoadGroupAnnoun()
   if (isGroup.value) {
     await loadGroupDetails()
@@ -452,6 +468,8 @@ onMounted(async () => {
     initialRoomRemark.value = friend.value?.remark || ''
   }
 })
+
+onUnmounted(cancelRouteOpen)
 </script>
 
 <style scoped lang="scss">

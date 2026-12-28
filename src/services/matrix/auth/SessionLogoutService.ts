@@ -12,12 +12,25 @@ import { matrixWsBridge } from '@/services/matrix/MatrixWsBridge'
 import { patchMatrixSessionSnapshot } from '@/services/matrix/matrixSessionState'
 import { clearAuthenticatedMediaCache } from '@/services/matrix/media/authMediaCache'
 import { clearDndMirrorCache } from '@/services/matrix/notifications/dndMirror'
+import { clearPrivateRoomRegistry } from '@/services/matrix/privateChat/privateRoomRegistry'
+import { deleteMatrixSyncStore } from '@/services/matrix/storeFactory'
 import { clearInvitePolicyCache } from '@/services/matrix/user/invitePolicy'
 import { matrixPresenceService } from '@/services/matrix/user/MatrixPresenceService'
 import { lockSecretChatSession, stopSecretChatAutoLock } from '@/stores/domains/settings/secretChatSession'
+import { resetBurnedEventCache } from '@/utils/burnedMessages'
+import { resetBurnLedgerCache } from '@/utils/burnLedger'
+import { resetClearedRoomHistoryCache } from '@/utils/clearedRoomHistory'
 import { createLogger } from '@/utils/Logger'
+import { resetLocallyDeletedCache } from '@/utils/localDeletedMessages'
 import { removeUserEncryptedMediaCache } from '@/utils/PathUtil'
 import { isDesktop, isMac } from '@/utils/PlatformConstants'
+import {
+  BURN_LEDGER_STORAGE_PREFIX,
+  BURNED_MESSAGES_STORAGE_KEY,
+  CLEARED_ROOM_HISTORY_STORAGE_KEY,
+  LOCAL_DELETED_MESSAGES_STORAGE_KEY,
+  PENDING_BURN_READS_STORAGE_KEY
+} from '@/utils/storageKeys'
 import { invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
 import { beginSessionLogout, endSessionLogout } from './sessionLogoutState'
 import type {
@@ -69,6 +82,22 @@ export class SessionLogoutService {
       // 邀请策略缓存按 userId 隔离，登出必须回收当前账号那一条：
       // 否则同设备换账号后仍可能读到上一个账号的策略（与未读账本同理，主动回收）。
       clearInvitePolicyCache(port.matrix.getUserId())
+
+      // F-22：本地用户元数据（私密房间投影 / 仅本地删除 / 清空水位 / 焚毁账本）按账号或设备
+      // 残留会在换账号后串味；登出必须同时清模块级内存缓存与 localStorage 键。
+      clearPrivateRoomRegistry()
+      resetLocallyDeletedCache()
+      resetClearedRoomHistoryCache()
+      resetBurnedEventCache()
+      resetBurnLedgerCache()
+      localStorage.removeItem(LOCAL_DELETED_MESSAGES_STORAGE_KEY)
+      localStorage.removeItem(CLEARED_ROOM_HISTORY_STORAGE_KEY)
+      localStorage.removeItem(BURNED_MESSAGES_STORAGE_KEY)
+      localStorage.removeItem(PENDING_BURN_READS_STORAGE_KEY)
+      const currentUserId = port.matrix.getUserId()
+      if (currentUserId) {
+        localStorage.removeItem(`${BURN_LEDGER_STORAGE_PREFIX}${currentUserId}`)
+      }
       // 释放认证媒体 blob: 对象 URL，避免登出/切换账号后残留上一会话的媒体内存占用与可达引用
       clearAuthenticatedMediaCache()
 
@@ -100,6 +129,12 @@ export class SessionLogoutService {
 
       port.setting.closeAutoLogin()
       port.user.clearUser()
+      // F-22：clearUser 置空后 pinia 持久化插件仍会把 `{"userInfo":null}` 写回 `user`
+      // 键；等持久化 flush 后移除该键，保证登出后不残留任何旧账号字段。
+      if (!preserveTokens) {
+        await nextTick()
+        localStorage.removeItem('user')
+      }
       // 群/成员缓存（membersMap + groupInfoMap + 成员加载错误映射）必须随登出一起丢弃：
       // 此前只有登录 bootstrap 会清 membersMap，登出到下次登录之间旧账号成员仍留在内存，
       // 且 `memberLoadErrors` 两处都没清 ⇒ 换账号后进同一 roomId 会看到上个账号的失败横幅。
@@ -145,6 +180,8 @@ export class SessionLogoutService {
     const port = this.host.port
     const { resetLocalState = true, preserveTokens = false } = options
     const { resizeWindow, createWebviewWindow } = useWindow()
+    // F-22：在 resetLocalSessionState / logout 清掉会话前记录 userId，用于登出后删除 SDK IndexedDB
+    const userIdForStoreCleanup = port.matrix.getUserId()
 
     stopPresenceHeartbeat()
     matrixWsBridge.stop()
@@ -197,6 +234,14 @@ export class SessionLogoutService {
       // D11：登出必须丢弃所有已登记/进行中的验证事务，避免下一次登录
       // 仍能从残留的 transactionId 里「取第一条」并操作旧请求。
       matrixVerificationService.reset()
+    }
+    // F-22：client 已停止后删除旧账号的 SDK IndexedDB sync store，避免换账号残留。
+    if (userIdForStoreCleanup) {
+      try {
+        await deleteMatrixSyncStore(userIdForStoreCleanup)
+      } catch (err) {
+        logger.warn(`登出时删除 SDK sync store 失败: ${err}`)
+      }
     }
 
     if (isDesktop()) {

@@ -16,7 +16,6 @@
 </template>
 
 <script setup lang="ts">
-import { listen } from '@tauri-apps/api/event'
 import { cancel, Format, scan } from '@tauri-apps/plugin-barcode-scanner'
 import { showDialog } from 'vant'
 import { useI18n } from 'vue-i18n'
@@ -124,10 +123,10 @@ const startScan = async () => {
   }
 }
 
-let unlistenAndroidBack: (() => void) | null = null
+let onAndroidBack: (() => void) | null = null
 let originalAppBg = ''
 
-onMounted(async () => {
+onMounted(() => {
   // 使相机预览可见：将根容器背景设为透明，避免遮挡
   const appContainer = document.querySelector('.appContainer') as HTMLElement | null
   if (appContainer) {
@@ -138,27 +137,21 @@ onMounted(async () => {
   isActive.value = true
   startScan()
 
-  // 仅在 Android 设备监听返回键，避免在 iOS/Safari 环境报错
-  const isAndroid = /Android/i.test(navigator.userAgent)
-  if (isAndroid) {
-    try {
-      unlistenAndroidBack = await listen('tauri://android-back', () => {
-        isActive.value = false
-        cancel().catch((e) => {
-          logger.warn('Failed to call cancel()', e)
-        })
-      })
-    } catch (e) {
-      logger.warn('Failed to listen for Android back event', e)
-    }
+  // F-20：返回键由 androidBackBridge 转派为 DOM 事件，先取消扫码再离开页面
+  onAndroidBack = () => {
+    isActive.value = false
+    cancel().catch((e) => {
+      logger.warn('Failed to call cancel()', e)
+    })
   }
+  window.addEventListener('tjg:android-back', onAndroidBack)
 })
 
 onUnmounted(() => {
   isActive.value = false
-  if (unlistenAndroidBack) {
-    unlistenAndroidBack()
-    unlistenAndroidBack = null
+  if (onAndroidBack) {
+    window.removeEventListener('tjg:android-back', onAndroidBack)
+    onAndroidBack = null
   }
   // 恢复应用根容器背景色
   const appContainer = document.querySelector('.appContainer') as HTMLElement | null

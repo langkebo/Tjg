@@ -14,7 +14,7 @@ import { matrixClientService } from '../MatrixClientService'
 import { resolveAuthenticatedDisplayUrl } from '../media/authMediaCache'
 import { MatrixThreadApi } from './MatrixThreadApi'
 import { MatrixThreadState } from './MatrixThreadState'
-import { collectChildEvents } from './relationEventSource'
+import { mergeThreadReplyEvents } from './threadReplyMerge'
 import { buildThreadsFromTimeline } from './threadTimelineScan'
 import type {
   IContent,
@@ -158,12 +158,8 @@ class MatrixThreadService extends BaseMatrixService {
     // D14：开启 threadSupport 后 thread 回复不再进入房间主 timeline，
     // 优先读 SDK 的 Thread 模型（liveTimeline 持有回复，且合并了 relations store 里该 root 的子事件）；
     // Thread 尚未建立时读关系容器，容器也没有（sync 窗口外的老回复）才回退扫 timeline。
-    const sdkThread = room.getThread(threadRootId)
-    if (sdkThread && sdkThread.events.length > 0) {
-      return [...sdkThread.events].sort((a, b) => a.getTs() - b.getTs())
-    }
-
-    return collectChildEvents(room, threadRootId, MatrixRelType.THREAD).sort((a, b) => a.getTs() - b.getTs())
+    // F-18：SDK Thread 与关系容器 + timeline 结果合并去重，避免回复计数停在旧值。
+    return mergeThreadReplyEvents(room, threadRootId, room.getThread(threadRootId)?.events ?? [])
   }
 
   /** 获取线程根消息与全部回复的按时间排序列表 */

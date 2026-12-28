@@ -1,7 +1,9 @@
+import { useRouter } from 'vue-router'
 import type { PlatformBoot } from '@/platform/contracts'
 import { pinia } from '@/stores'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
+import { installAndroidBackBridge } from './androidBackBridge'
 import { startMobileBadgeSync } from './mobileBadgeSync'
 import { startMobileNotificationAction } from './notificationAction'
 import { startMobileViewportInsetSync } from './viewportInsets'
@@ -36,5 +38,7 @@ export const mobilePlatformBoot: PlatformBoot = {
   },
   afterAppSetup: () => {
     startMobileBadgeSync(pinia)
+    // F-20：注册物理返回键桥接（根组件 setup 上下文内可安全取到 router）
+    installAndroidBackBridge(useRouter())
   }
 }

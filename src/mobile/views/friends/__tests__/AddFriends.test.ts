@@ -1,6 +1,7 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { RoomTypeEnum } from '@/enums'
 import AddFriends from '../AddFriends.vue'
 
 enableAutoUnmount(afterEach)
@@ -14,6 +15,9 @@ enableAutoUnmount(afterEach)
 
 const mocks = vi.hoisted(() => ({
   executeSearch: vi.fn(),
+  openMsgSession: vi.fn().mockResolvedValue(undefined),
+  openMsgSessionByRoomId: vi.fn().mockResolvedValue(undefined),
+  getActionKind: vi.fn(() => 'add'),
   state: {} as {
     searchValue?: { value: string }
     searchResults?: { value: unknown[] }
@@ -42,13 +46,18 @@ vi.mock('@/composables/useFriends', async () => {
       handleClear: vi.fn(),
       handleTypeChange: vi.fn(),
       initialize: vi.fn().mockResolvedValue(undefined),
-      getActionKind: vi.fn(() => 'add')
+      getActionKind: mocks.getActionKind
     })
   }
 })
 
 vi.mock('@/components/common/FloatBlockList.vue', () => ({
-  default: { name: 'FloatBlockList', template: '<div class="float-block-list" />' }
+  default: {
+    name: 'FloatBlockList',
+    props: ['dataSource'],
+    template:
+      '<div class="float-block-list"><template v-for="item in dataSource" :key="item.uid || item.roomId || item.account"><slot name="item" :item="item" /></template></div>'
+  }
 }))
 
 vi.mock('@/mobile/components/chat-room/AutoFixHeightPage.vue', () => ({
@@ -80,6 +89,11 @@ vi.mock('@/utils/AvatarUtils', () => ({
 
 vi.mock('@tauri-apps/api/event', () => ({ emitTo: vi.fn() }))
 
+vi.mock('@/composables/chat/openMsgSession', () => ({
+  openMsgSession: mocks.openMsgSession,
+  openMsgSessionByRoomId: mocks.openMsgSessionByRoomId
+}))
+
 vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
 
 // 模板中的 van-* 未显式 import（靠自动注册），测试里手动注册轻量替身
@@ -90,7 +104,11 @@ const vantStubs = {
   'van-tabs': passthrough('VanTabs'),
   'van-tab': passthrough('VanTab'),
   'van-loading': passthrough('VanLoading'),
-  'van-button': passthrough('VanButton', 'button'),
+  'van-button': defineComponent({
+    name: 'VanButton',
+    emits: ['click'],
+    template: '<button @click="$emit(\'click\', $event)"><slot /></button>'
+  }),
   'van-empty': defineComponent({
     name: 'VanEmpty',
     props: ['description', 'image'],
@@ -173,5 +191,45 @@ describe('AddFriends 搜索防抖与空态（F-8）', () => {
 
     expect(wrapper.text()).toContain('mobile_contact.search_keyword_hint')
     expect(wrapper.text()).not.toContain('mobile_contact.search_no_user')
+  })
+})
+
+describe('AddFriends 发消息入口（F-19）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.state.searchValue!.value = ''
+    mocks.state.searchResults!.value = []
+    mocks.state.hasSearched!.value = false
+    mocks.getActionKind.mockReturnValue('message')
+  })
+
+  it('点击好友搜索结果「发消息」直接打开移动端单聊会话', async () => {
+    mocks.state.searchType!.value = 'user'
+    mocks.state.searchResults!.value = [{ uid: '@alice:matrix.test', account: 'alice', name: 'Alice', avatar: '' }]
+    const wrapper = mountPage()
+    await nextTick()
+
+    const button = wrapper.find('.float-block-list button')
+    expect(button.exists()).toBe(true)
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(mocks.openMsgSession).toHaveBeenCalledWith('@alice:matrix.test', RoomTypeEnum.SINGLE)
+    expect(mocks.openMsgSessionByRoomId).not.toHaveBeenCalled()
+  })
+
+  it('点击群组搜索结果「发消息」按 roomId 打开移动端群聊', async () => {
+    mocks.state.searchType!.value = 'group'
+    mocks.state.searchResults!.value = [{ roomId: '!room:matrix.test', account: 'room', name: 'Room', avatar: '' }]
+    const wrapper = mountPage()
+    await nextTick()
+
+    const button = wrapper.find('.float-block-list button')
+    expect(button.exists()).toBe(true)
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(mocks.openMsgSessionByRoomId).toHaveBeenCalledWith('!room:matrix.test')
+    expect(mocks.openMsgSession).not.toHaveBeenCalled()
   })
 })

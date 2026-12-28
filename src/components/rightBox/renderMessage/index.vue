@@ -692,6 +692,13 @@ useMitt.on(`${MittEnum.INFO_POPOVER}-Main`, (event: { uid: string }) => {
     popover.setShow(true)
   }
 })
+
+// F-17：右键/长按菜单「编辑」入口：目标消息可内联编辑时进入就地编辑态
+useMitt.on(MittEnum.EDIT_MEG, (item?: MessageType) => {
+  if (!item?.message?.id || item.message.id !== props.message.message.id) return
+  if (!canInlineEdit.value) return
+  editingMessageId.value = props.message.message.id
+})
 </script>
 <style scoped lang="scss">
 @use '@/styles/scss/render-message';

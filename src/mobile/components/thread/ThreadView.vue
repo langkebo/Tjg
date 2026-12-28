@@ -167,6 +167,14 @@ const loadMessages = async () => {
       pageLimit.value
     )
     messages.value = replies
+    // F-18：标题栏回复数取自 thread.replyCount；loadThread 只在进入页面时跑过一次，
+    // 这里用服务端返回的权威 total 回写，保证发送回复后「N 回复」立即刷新。
+    if (thread.value) {
+      const latestCount = Math.max(thread.value.replyCount, replies.length, total)
+      if (latestCount !== thread.value.replyCount) {
+        thread.value = { ...thread.value, replyCount: latestCount }
+      }
+    }
     // 已取满，或窗口继续放大也拿不到更多（防止 van-list 无限触发 load）
     if (replies.length >= total || replies.length === lastLoadedCount.value) {
       finished.value = true
@@ -205,7 +213,8 @@ const handleSendReply = async () => {
     replyText.value = ''
     showToast(t('common.thread.send_success'))
 
-    // 重新加载消息
+    // 重新加载线程元信息与消息（F-18：loadMessages 会以服务端 total 回写回复数）
+    await loadThread()
     resetPagination()
     await loadMessages()
   } catch (error) {

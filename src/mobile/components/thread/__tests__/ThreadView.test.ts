@@ -2,19 +2,22 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ThreadView from '../ThreadView.vue'
 
-const { markThreadAsReadMock, getThreadViewDataMock, loggerErrorMock } = vi.hoisted(() => ({
-  markThreadAsReadMock: vi.fn(),
-  getThreadViewDataMock: vi.fn(),
-  loggerErrorMock: vi.fn()
-}))
+const { markThreadAsReadMock, getThreadViewDataMock, loadThreadRepliesPageMock, sendThreadReplyMock, loggerErrorMock } =
+  vi.hoisted(() => ({
+    markThreadAsReadMock: vi.fn(),
+    getThreadViewDataMock: vi.fn(),
+    loadThreadRepliesPageMock: vi.fn(),
+    sendThreadReplyMock: vi.fn(),
+    loggerErrorMock: vi.fn()
+  }))
 
 vi.mock('@/services/matrix/messaging/MatrixThreadService', () => ({
   matrixThreadService: {
     getThreadViewData: (...args: unknown[]) => getThreadViewDataMock(...args),
     markThreadAsRead: (...args: unknown[]) => markThreadAsReadMock(...args),
-    loadThreadRepliesPage: vi.fn().mockResolvedValue({ replies: [], total: 0 }),
+    loadThreadRepliesPage: (...args: unknown[]) => loadThreadRepliesPageMock(...args),
     resolveMediaUrl: vi.fn(() => null),
-    sendThreadReply: vi.fn()
+    sendThreadReply: (...args: unknown[]) => sendThreadReplyMock(...args)
   }
 }))
 
@@ -76,6 +79,8 @@ describe('Mobile ThreadView thread read receipt', () => {
       }
     })
     markThreadAsReadMock.mockResolvedValue(undefined)
+    loadThreadRepliesPageMock.mockResolvedValue({ replies: [], total: 0 })
+    sendThreadReplyMock.mockResolvedValue(undefined)
   })
 
   it('进入线程时上报线程已读', async () => {
@@ -96,6 +101,43 @@ describe('Mobile ThreadView thread read receipt', () => {
 
     expect(loggerErrorMock).toHaveBeenCalledWith('[MobileThreadView] Failed to mark thread as read:', expect.any(Error))
     expect(wrapper.text()).toContain('root body')
+    wrapper.unmount()
+  })
+
+  it('发送线程回复后标题栏回复数按服务端 total 刷新（F-18）', async () => {
+    getThreadViewDataMock.mockReturnValue({
+      thread: { replyCount: 0 },
+      rootMessage: {
+        eventId: '$root',
+        senderName: 'Alice',
+        content: 'root body',
+        timestamp: Date.now(),
+        msgType: 'm.text'
+      }
+    })
+    loadThreadRepliesPageMock.mockResolvedValue({
+      replies: [
+        {
+          eventId: '$reply1',
+          senderName: 'Me',
+          content: 'new reply',
+          timestamp: Date.now(),
+          msgType: 'm.text'
+        }
+      ],
+      total: 1
+    })
+
+    const wrapper = mountThreadView()
+    await flushPromises()
+    expect(wrapper.find('.reply-count').text()).toContain('0')
+
+    wrapper.findComponent(stubs.VanField).vm.$emit('update:modelValue', 'hi')
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(sendThreadReplyMock).toHaveBeenCalledWith('!room:hs', '$root', { body: 'hi' })
+    expect(wrapper.find('.reply-count').text()).toContain('1')
     wrapper.unmount()
   })
 

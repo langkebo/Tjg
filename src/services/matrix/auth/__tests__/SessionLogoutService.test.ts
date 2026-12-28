@@ -351,6 +351,42 @@ describe('SessionLogoutService.resetLocalSessionState', () => {
     expect(localStorage.getItem('tjg-push-dnd-owner')).toBeNull()
   })
 
+  it('clears legacy user metadata keys and module caches on logout (F-22)', async () => {
+    localStorage.setItem('tjg:privateRooms:@alice:test', JSON.stringify({ roomIds: ['!p:test'] }))
+    localStorage.setItem('tjg:local-deleted-messages', JSON.stringify(['$d1']))
+    localStorage.setItem('tjg:cleared-room-history', JSON.stringify({ '!r:test': 1 }))
+    localStorage.setItem('tjg:burned-messages', JSON.stringify(['$b1']))
+    localStorage.setItem('tjg:burn-pending-reads', JSON.stringify([{ eventId: '$b1', readAt: 1 }]))
+    localStorage.setItem('tjg:burn-ledger:@alice:test', '{}')
+
+    const { host } = createMockHost()
+    const service = new SessionLogoutService(host, new SessionRuntimeState())
+
+    await service.resetLocalSessionState()
+
+    expect(localStorage.getItem('tjg:privateRooms:@alice:test')).toBeNull()
+    expect(localStorage.getItem('tjg:local-deleted-messages')).toBeNull()
+    expect(localStorage.getItem('tjg:cleared-room-history')).toBeNull()
+    expect(localStorage.getItem('tjg:burned-messages')).toBeNull()
+    expect(localStorage.getItem('tjg:burn-pending-reads')).toBeNull()
+    expect(localStorage.getItem('tjg:burn-ledger:@alice:test')).toBeNull()
+  })
+
+  it('removes the user key even when clearUser persistence re-writes it (F-22)', async () => {
+    localStorage.setItem('user', JSON.stringify({ userInfo: { uid: '@alice:test' } }))
+
+    const { host, mocks } = createMockHost()
+    mocks.clearUser.mockImplementation(() => {
+      // 模拟 pinia 持久化插件在 clearUser 之后把清空后的状态写回 localStorage
+      localStorage.setItem('user', JSON.stringify({ userInfo: null }))
+    })
+    const service = new SessionLogoutService(host, new SessionRuntimeState())
+
+    await service.resetLocalSessionState()
+
+    expect(localStorage.getItem('user')).toBeNull()
+  })
+
   it('preserves tokens when preserveTokens is true', async () => {
     localStorage.setItem('user', 'u')
     localStorage.setItem('TOKEN', 't')
@@ -528,6 +564,27 @@ describe('SessionLogoutService.logoutCurrentSession', () => {
 
     expect(removeItemSpy).not.toHaveBeenCalled
     expect(invokeWithErrorHandlerMock).not.toHaveBeenCalledWith(TauriCommand.REMOVE_TOKENS)
+  })
+
+  it('deletes the old account SDK IndexedDB sync store after logout (F-22)', async () => {
+    const deleteDatabase = vi.fn(() => {
+      const request: Record<string, unknown> = {}
+      Object.defineProperty(request, 'onsuccess', {
+        set(fn: () => void) {
+          fn()
+        }
+      })
+      return request as unknown as IDBOpenDBRequest
+    })
+    vi.stubGlobal('indexedDB', { deleteDatabase })
+
+    const { host } = createMockHost()
+    const service = new SessionLogoutService(host, new SessionRuntimeState())
+
+    await service.logoutCurrentSession()
+
+    expect(deleteDatabase).toHaveBeenCalledWith('matrix-js-sdk::sync::@alice:test')
+    vi.unstubAllGlobals()
   })
 
   it('emits logout without tray handling on mobile', async () => {

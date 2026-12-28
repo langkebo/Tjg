@@ -208,6 +208,22 @@ describe('MatrixThreadService - REST API Methods', () => {
       expect(replies.map((event) => event.getId())).toEqual(['$r1', '$r2'])
     })
 
+    it('getThreadReplies merges new timeline reply with stale SDK thread events (F-18)', () => {
+      const threadEvents = [makeReply('$r1', 100)]
+      const freshReply = makeReply('$r2', 200)
+      makeSdkRoom({
+        getThread: vi.fn(() => ({ id: '$root', events: threadEvents })),
+        getUnfilteredTimelineSet: vi.fn(() => ({
+          getLiveTimeline: () => ({ getEvents: () => [freshReply] })
+        }))
+      })
+
+      const replies = matrixThreadService.getThreadReplies('!room:example.com', '$root')
+
+      expect(replies.map((event) => event.getId())).toEqual(['$r1', '$r2'])
+      expect(matrixThreadService.getThread('!room:example.com', '$root')?.replyCount).toBe(2)
+    })
+
     it('getThreadReplies prefers relations container over timeline (threadSupport on)', () => {
       const containerReplies = [makeReply('$t2', 200), makeReply('$t1', 100)]
       makeSdkRoom({

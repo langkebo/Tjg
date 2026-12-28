@@ -2,7 +2,7 @@ import { createTestingPinia } from '@pinia/testing'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { groupStoreMock, announcementStoreMock, avatarMock, feedbackMock, state } = vi.hoisted(() => ({
+const { groupStoreMock, announcementStoreMock, avatarMock, feedbackMock, routerMock, state } = vi.hoisted(() => ({
   groupStoreMock: {
     isAdminOrLord: vi.fn(() => false),
     isCurrentLord: vi.fn(() => false),
@@ -23,6 +23,10 @@ const { groupStoreMock, announcementStoreMock, avatarMock, feedbackMock, state }
     onSuccess: null as null | ((mxc: string) => Promise<void> | void)
   },
   feedbackMock: vi.fn(),
+  routerMock: {
+    currentRoute: { value: { name: '/message', query: {} as Record<string, string> } },
+    push: vi.fn()
+  },
   state: { canManage: false }
 }))
 
@@ -95,19 +99,21 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 
 vi.mock('@tauri-apps/plugin-log', () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }))
 
-vi.mock('@/router', () => ({ default: { currentRoute: { value: { name: '/message' } }, push: vi.fn() } }))
+vi.mock('@/router', () => ({ default: routerMock }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 import ChatSetting from '@/mobile/views/chat-room/ChatSetting.vue'
+import { useGlobalStore } from '@/stores/domains/widget/global'
 
-const mountOptions = () => ({
+const mountOptions = (initialRoomId = 'room-1', stubActions = true) => ({
   global: {
     plugins: [
       createTestingPinia({
         createSpy: vi.fn,
+        stubActions,
         initialState: {
-          global: { currentSessionRoomId: 'room-1' },
+          global: { currentSessionRoomId: initialRoomId },
           session: {
             sessionList: [{ roomId: 'room-1', name: 'Test Group', type: 1, unreadCount: 0, activeTime: 0 }]
           }
@@ -140,6 +146,7 @@ const mountOptions = () => ({
 describe('ChatSetting 群管理入口与群头像', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routerMock.currentRoute.value = { name: '/message', query: {} }
     state.canManage = false
     groupStoreMock.isAdminOrLord.mockImplementation(() => state.canManage)
     groupStoreMock.loadGroupInfo.mockResolvedValue({ name: 'Test Group', avatar: 'mxc://old' })
@@ -183,5 +190,17 @@ describe('ChatSetting 群管理入口与群头像', () => {
     await avatarMock.onSuccess!('mxc://new')
     await flushPromises()
     expect(feedbackMock).toHaveBeenCalledWith('mobile_chat_setting.setting_failed', 'error')
+  })
+
+  it('刷新设置页：按路由 roomId 恢复当前会话上下文并加载群资料（F-24）', async () => {
+    routerMock.currentRoute.value = { name: 'mobileChatSetting', query: { roomId: 'room-1' } }
+    const wrapper = mount(ChatSetting, mountOptions('', false))
+    await flushPromises()
+
+    expect(useGlobalStore().currentSessionRoomId).toBe('room-1')
+    expect(useGlobalStore().currentSession?.type).toBe(1)
+    expect(groupStoreMock.loadGroupInfo).toHaveBeenCalledWith('room-1')
+    expect(announcementStoreMock.getGroupAnnouncementList).toHaveBeenCalledWith('room-1', 1, 10)
+    expect(wrapper.exists()).toBe(true)
   })
 })

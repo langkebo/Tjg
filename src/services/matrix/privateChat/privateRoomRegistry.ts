@@ -245,3 +245,27 @@ export async function ensureRoomNormalForDirectChat(roomId: string): Promise<voi
     logger.warn(`清除房间私密标记失败，继续按普通会话处理: ${roomId} — ${err}`)
   }
 }
+
+/**
+ * 清空私密房间本地投影（登出时调用）。
+ *
+ * F-22：`tjg:privateRooms:<userId>` 按 uid 隔离，但登出后键仍留在 localStorage，
+ * 属于旧账号的敏感元数据；同时模块级 `cachedRoomIds` 不清理会被下一个账号读到。
+ */
+export function clearPrivateRoomRegistry(): void {
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(STORAGE_PREFIX)) keys.push(key)
+    }
+    keys.forEach((key) => localStorage.removeItem(key))
+  } catch (err) {
+    logger.warn('清理私密房间本地缓存失败:', err)
+  }
+  cachedUserId = null
+  cachedRoomIds = new Set()
+  loaded = false
+  readyPromise = null
+  bumpVersion()
+}

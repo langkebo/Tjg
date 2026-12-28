@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { initMock, hasTauriRuntimeMock, invokeSilentlyMock, badgeSyncMock, piniaMock } = vi.hoisted(() => ({
+const { initMock, hasTauriRuntimeMock, invokeSilentlyMock, badgeSyncMock, piniaMock, routerMock } = vi.hoisted(() => ({
   initMock: vi.fn(),
   hasTauriRuntimeMock: vi.fn(() => true),
   invokeSilentlyMock: vi.fn(async () => null),
   badgeSyncMock: vi.fn(),
-  piniaMock: { __pinia: true }
+  piniaMock: { __pinia: true },
+  routerMock: { currentRoute: { value: { path: '/mobile/message' } }, back: vi.fn(), replace: vi.fn() }
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => routerMock
 }))
 
 vi.mock('@/mobile/platform/mobileBadgeSync', () => ({
@@ -136,5 +141,11 @@ describe('mobile platform boot', () => {
     mobilePlatformBoot.afterAppSetup?.()
 
     expect(badgeSyncMock).toHaveBeenCalledWith(piniaMock)
+  })
+
+  it('installs the Android back bridge during app setup (F-20)', () => {
+    mobilePlatformBoot.afterAppSetup?.()
+
+    expect(typeof (window as unknown as { __TJG_ANDROID_BACK__?: unknown }).__TJG_ANDROID_BACK__).toBe('function')
   })
 })

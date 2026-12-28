@@ -656,6 +656,25 @@ describe('MatrixRoomTimelineService', () => {
       expect(await service.getRoomFiles('!r:e')).toEqual({ status: 'error' })
     })
 
+    it('falls back to an unfiltered request when the homeserver rejects the filter parameter', async () => {
+      createMessagesRequestMock
+        .mockRejectedValueOnce(
+          new Error(
+            "GET /rooms/!r:e/messages failed: MatrixError: [400] The 'filter' parameter is not supported on this endpoint"
+          )
+        )
+        .mockResolvedValueOnce({ chunk: [fileMessage()], end: null })
+
+      const result = await service.getRoomFiles('!r:e')
+
+      expect(createMessagesRequestMock).toHaveBeenNthCalledWith(1, '!r:e', null, 50, 'b', {
+        types: ['m.room.message']
+      })
+      expect(createMessagesRequestMock).toHaveBeenNthCalledWith(2, '!r:e', null, 50, 'b')
+      expect(result.status).toBe('ok')
+      expect(result.status === 'ok' ? result.page.files.map((f) => f.eventId) : []).toEqual(['$f1'])
+    })
+
     it('classifies M_UNRECOGNIZED as unsupported', async () => {
       createMessagesRequestMock.mockRejectedValue(Object.assign(new Error('x'), { errcode: 'M_UNRECOGNIZED' }))
       expect(await service.getRoomFiles('!r:e')).toEqual({ status: 'unsupported' })

@@ -106,3 +106,25 @@ export async function createMatrixStore(userId: string | null | undefined): Prom
   startupLocks.set(userId, task)
   return task
 }
+
+/**
+ * 删除指定账号的 SDK IndexedDB sync store（登出清理，F-22）。
+ *
+ * 删除请求在旧 client 未释放连接时会被 blocked，这里统一视为「已交给浏览器
+ * 异步回收」而不阻塞登出流程；连接关闭后删除会继续执行。
+ */
+export async function deleteMatrixSyncStore(userId: string | null | undefined): Promise<void> {
+  if (!userId || !isIndexedDBAvailable()) return
+  const dbName = `${IDB_STORE_PREFIX}${userId}`
+  await new Promise<void>((resolve) => {
+    try {
+      const request = globalThis.indexedDB.deleteDatabase(dbName)
+      request.onsuccess = () => resolve()
+      request.onerror = () => resolve()
+      request.onblocked = () => resolve()
+    } catch (err) {
+      logger.warn(`删除 SDK sync store 失败 (dbName=${dbName}): ${(err as Error).message}`)
+      resolve()
+    }
+  })
+}
