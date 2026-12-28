@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { type Browser, chromium, expect, type Page } from '@playwright/test'
+import { type Browser, chromium, type Page } from '@playwright/test'
 import { dismissLocalUnlockDialog as dismissLocalUnlockGate } from './localUnlockGate'
 
 /**
@@ -227,36 +227,44 @@ export const loginOnMobileUi = async (page: Page, options: MobileLoginOptions): 
   await dismissLocalUnlockDialog(page)
 
   const form = page.locator(MOBILE_LOGIN_FORM_SELECTOR)
-  // ⚠️ 只等 `attached`，不等 visible：解锁门禁弹层会把登录表单**盖住**
-  // （元素在 DOM 里但不可见），等 visible 会白等到超时（实测 120s 超时，页面其实是好的）。
+  // ⚠️ 门禁处置（OBS-11 夹具时序修复，2026-12-29）：
+  // 旧写法把「门禁可见性」和「input 计数」写在同一个 poll 里——门禁可见时直接返回 0，
+  // 而 `dismissLocalUnlockDialog` 的 1s 等待上限**正好是 expect.poll 的默认间隔**，
+  // 一旦门禁进场动画/二次弹出（App 启动与 crypto 初始化各一次，见 `localUnlockGate.ts`）
+  // 让它在 poll 取样瞬间仍可见，这一轮计数就被丢弃，重试多轮后 60s 超时——
+  // 实测 r5 失败时快照 `inputCount=0`（表单其实早已挂载），属夹具判定与 DOM 不一致。
+  // 现在两件事解耦：
+  // 1) 先等表单 **attached**（解锁门禁弹层会盖住表单但元素在 DOM 里）；
+  // 2) 独立循环：点掉门禁 + 计数 input，只要表单已挂载就持续点门禁，不把门禁可见性当作失败条件；
+  // 3) 门禁若在填写阶段二次弹出（crypto 初始化阶段），填写/提交前再点一次。
   await form.waitFor({ state: 'attached', timeout: formTimeoutMs })
-  // 表单容器先出现、内部 input 稍后才挂载（Vue 分步渲染 + 首屏资源竞争）。
-  // 直接 nth(1).fill() 会在 input 尚未存在时抛 "element(s) not found"，
-  // 看起来像登录失败，实际是时序问题。等够 3 个 input 再填；等待期间顺手点掉门禁弹层。
-  //
-  // ⚠️ 门禁处置的两个坑（2026-11-19 实测，`my-hub-live` 多条用例因此 flaky）：
-  // 1. `dismissLocalUnlockDialog` 的 timeout 是「等弹窗出现」的上限；原先给 300ms，
-  //    而弹窗有进场动画，常常等不到 attached 就返回 false ⇒ 「点了但没点到」，
-  //    下一轮表单照样被遮，直到吃满 formTimeoutMs。这里给 1s。
-  // 2. 只要门禁仍在，就**直接返回 0**：逼 poll 继续等到它真的消失。否则可能数到
-  //    「被遮住时的中间态 input 数量」，把尚未完成的渲染当成结果。
-  //    门禁会在 App 启动与 crypto 初始化两个阶段各出现一次（见 `localUnlockGate.ts`）。
+
   const GATE_SKIP_SELECTOR = '[data-test="local-unlock-skip"]'
-  await expect
-    .poll(
-      async () => {
-        await dismissLocalUnlockDialog(page, 1_000)
-        const gateStillThere = await page
-          .locator(GATE_SKIP_SELECTOR)
-          .first()
-          .isVisible()
-          .catch(() => false)
-        if (gateStillThere) return 0
-        return form.locator('input').count()
-      },
-      { timeout: formTimeoutMs, message: '登录表单未渲染出 3 个输入框（可能被解锁门禁遮住）' }
-    )
-    .toBeGreaterThanOrEqual(3)
+  const gateVisible = () =>
+    page
+      .locator(GATE_SKIP_SELECTOR)
+      .first()
+      .isVisible()
+      .catch(() => false)
+  // 表单挂载后 input 才稍后出现（Vue 分步渲染 + 首屏资源竞争），最多等 formTimeoutMs
+  const inputDeadline = Date.now() + formTimeoutMs
+  for (;;) {
+    // 门禁可见就点掉，不在等待期间阻塞
+    if (await gateVisible()) await dismissLocalUnlockDialog(page, 1_000)
+    const count = await form
+      .locator('input')
+      .count()
+      .catch(() => 0)
+    if (count >= 3) break
+    if (Date.now() > inputDeadline) {
+      throw new Error(
+        `登录表单未渲染出 3 个 input（count=${count}，门禁可见=${await gateVisible()}，url=${page.url()}）`
+      )
+    }
+    await page.waitForTimeout(250)
+  }
+  // 门禁可能在填写阶段二次弹出（crypto 初始化阶段），先点掉避免遮住输入
+  if (await gateVisible()) await dismissLocalUnlockDialog(page, 1_000)
   // 第 0 个 input 是服务器地址（通常已由 env 预填），第 1/2 个才是账号与密码
   await form.locator('input').nth(1).fill(options.account)
   await form.locator('input').nth(2).fill(options.password)

@@ -106,7 +106,15 @@ const readRoute = async (page: Page) =>
     return { name: typeof raw?.name === 'string' ? raw.name : null, path: raw?.path ?? null, params: raw?.params ?? {} }
   })
 
-/** 用应用 router 推一条路由，等重定向收敛后返回最终路由 */
+/**
+ * 用应用 router 推一条路由，等重定向收敛后返回最终路由。
+ *
+ * ⚠️ OBS-11 修复（2026-12-29）：原先固定 `waitForTimeout(1500)` 后就采样 `currentRoute`，
+ * 而门禁的 `router.replace` 是异步的（`secretChatGuard` 里 `await` 后 replace），
+ * 1.5s 边界上偶发于 replace 未落地时读到 `name=null`（§25 r2 的「普通房被拦」实为读空）。
+ * 现在改为 `expect.poll` 轮询到路由「落定」：有 name/path 且连续两次采样一致（300ms 间隔，
+ * 最多 10s）才返回；超时返回最后一次快照（不抛错，保持调用方断言口径不变）。
+ */
 const pushRoute = async (page: Page, target: unknown) => {
   const pushed = await page.evaluate(async (to) => {
     const router = (
@@ -127,8 +135,22 @@ const pushRoute = async (page: Page, target: unknown) => {
       return false
     }
   }, target)
-  await page.waitForTimeout(1500)
-  return { pushed, ...(await readRoute(page)) }
+  const deadline = Date.now() + 10_000
+  let prev = await readRoute(page)
+  let stable = 0
+  for (;;) {
+    await page.waitForTimeout(300)
+    const cur = await readRoute(page)
+    const settled = Boolean(cur.name || cur.path)
+    if (settled && cur.name === prev.name && cur.path === prev.path) {
+      stable += 1
+      if (stable >= 2 || Date.now() > deadline) return { pushed, ...cur }
+    } else {
+      stable = 0
+      if (Date.now() > deadline) return { pushed, ...cur }
+    }
+    prev = cur
+  }
 }
 
 /**
@@ -152,13 +174,32 @@ const closeUnlockDialog = async (page: Page): Promise<boolean> => {
   return clicked
 }
 
-/** 移动端解锁弹窗是否可见（vant dialog 里才有 password 输入框） */
-const mobileUnlockVisible = (page: Page): Promise<boolean> =>
-  page
-    .locator('.van-dialog input[type="password"]')
-    .first()
-    .isVisible()
-    .catch(() => false)
+/**
+ * 移动端解锁弹窗是否可见（vant dialog 里才有 password 输入框）。
+ *
+ * ⚠️ OBS-11 修复（2026-12-29）：解锁框由 `useSecretChatGate` 异步挂载（门禁 replace 之后
+ * 下一 tick 才 render），设备端实测 dialog 的 `.van-dialog` 也会按需出现，
+ * `isVisible()` 即时取样会在挂载前读到 false（§25 r1「被拦但没弹框」）。
+ * 改为 `expect.poll` 等可见，最多 3s，超时返回 false（不抛错）。
+ */
+const mobileUnlockVisible = async (page: Page): Promise<boolean> => {
+  try {
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('.van-dialog input[type="password"]')
+            .first()
+            .isVisible()
+            .catch(() => false),
+        { timeout: 3_000, intervals: [150, 300] }
+      )
+      .toBe(true)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /**
  * 配置私密房：设密码 → 解锁 → 标记私密 → 上锁。
