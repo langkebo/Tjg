@@ -10,11 +10,17 @@
  *
  * 所以这里逐条钉住"什么必须改变指纹、什么必须不改变指纹"。
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { fingerprintLibDir } from '../../scripts/sdk-lib-fingerprint.mjs'
+import {
+  fingerprintLibDir,
+  fingerprintTarballLib,
+  readTarballGitRevision,
+  readTarballText
+} from '../../scripts/sdk-lib-fingerprint.mjs'
 
 /** 每个用例一个独立临时根目录，避免相互污染。 */
 const roots: string[] = []
@@ -126,5 +132,52 @@ describe('fingerprintLibDir —— 不可知时必须给 null（交调用方 fai
   it('返回值形状是 `sha256-<64 hex>`', async () => {
     const fp = await fingerprintLibDir(makeLib({ 'index.js': 'x' }))
     expect(fp).toMatch(/^sha256-[a-f0-9]{64}$/)
+  })
+})
+
+describe('tarball bindings —— 源码 tarball 与 pin 的闭环', () => {
+  const revision = 'a'.repeat(40)
+
+  function makeTarball(files: Record<string, string>): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-tarball-fp-'))
+    roots.push(root)
+    const pkgRoot = path.join(root, 'package')
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = path.join(pkgRoot, rel)
+      fs.mkdirSync(path.dirname(abs), { recursive: true })
+      fs.writeFileSync(abs, content)
+    }
+    const tarball = path.join(root, 'matrix-js-sdk.tgz')
+    execFileSync('tar', ['-czf', tarball, '-C', root, 'package'])
+    return tarball
+  }
+
+  it('tarball 内 package/lib 指纹与目录指纹一致', async () => {
+    const tarball = makeTarball({
+      'lib/index.js': 'export const x = 1\n',
+      'lib/@types/client-access-contract.generated.js': 'export const y = 2\n',
+      'package.json': '{"version":"1.0.0"}\n'
+    })
+    const extracted = path.join(os.tmpdir(), `sdk-tarball-lib-ref-${Date.now()}`)
+    fs.mkdirSync(extracted, { recursive: true })
+    roots.push(extracted)
+    execFileSync('tar', ['-xzf', tarball, '-C', extracted, 'package/lib'])
+    expect(await fingerprintTarballLib(tarball)).toBe(await fingerprintLibDir(path.join(extracted, 'package/lib')))
+  })
+
+  it('读取 git-revision 与文本文件；缺失/非法 revision 返回空串', () => {
+    const tarball = makeTarball({ 'lib/index.js': 'x', 'git-revision.txt': `${revision}\n` })
+    expect(readTarballGitRevision(tarball)).toBe(revision)
+    expect(readTarballText(tarball, 'package/git-revision.txt')).toBe(`${revision}\n`)
+
+    const unknownTarball = makeTarball({ 'lib/index.js': 'x', 'git-revision.txt': 'unknown\n' })
+    expect(readTarballGitRevision(unknownTarball)).toBe('')
+    expect(readTarballText(unknownTarball, 'package/missing.txt')).toBeNull()
+  })
+
+  it('tarball 缺失或没有 package/lib ⇒ 指纹为 null（fail-closed）', async () => {
+    expect(await fingerprintTarballLib(path.join(os.tmpdir(), 'not-a-real-sdk.tgz'))).toBeNull()
+    const noLib = makeTarball({ 'package.json': '{}\n' })
+    expect(await fingerprintTarballLib(noLib)).toBeNull()
   })
 })

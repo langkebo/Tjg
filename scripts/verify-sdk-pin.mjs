@@ -22,7 +22,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fingerprintLibDir } from './sdk-lib-fingerprint.mjs'
+import {
+  fingerprintLibDir,
+  fingerprintTarballLib,
+  readTarballGitRevision,
+  readTarballText
+} from './sdk-lib-fingerprint.mjs'
+import { verifyInstalledClientAccess } from './verify-installed-client-access.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pinPath = path.join(repoRoot, 'meta', 'sdk-pin.json')
@@ -302,6 +308,60 @@ async function main() {
     if (pin.tarball_sha256 && actualHash !== pin.tarball_sha256) {
       die(1, `tarball_sha256 mismatch:\n  pin=${pin.tarball_sha256}\n  disk=${actualHash}\n  path=${tarballPath}`)
     }
+    if (!pin.sdk_lib_fingerprint) {
+      die(
+        1,
+        'pin is missing `sdk_lib_fingerprint`, so the installed artifact cannot be tied to the tarball content.\n' +
+          '  Re-pin: TJG_SDK_DIR=<sdk worktree> node scripts/pack-sdk-tarball.mjs --apply --allow-commit-drift'
+      )
+    }
+    // tarball ↔ pin：不依赖 sibling worktree / 网络，直接从 tarball 内容重算。
+    const tarballFingerprint = await fingerprintTarballLib(tarballPath)
+    if (!tarballFingerprint) {
+      die(1, `cannot fingerprint package/lib inside ${tarballPath}; refusing to pass the tarball binding.`)
+    }
+    if (tarballFingerprint !== pin.sdk_lib_fingerprint) {
+      die(
+        1,
+        'tarball content does not match pin.sdk_lib_fingerprint:\n' +
+          `  pin     = ${pin.sdk_lib_fingerprint}\n` +
+          `  tarball = ${tarballFingerprint}\n` +
+          `  path    = ${tarballPath}\n` +
+          'vendor/matrix-js-sdk.tgz is stale or was repacked without refreshing the pin. ' +
+          'Re-pack with `node scripts/pack-sdk-tarball.mjs --apply --allow-commit-drift` and commit the pin.'
+      )
+    }
+    const tarballRevision = readTarballGitRevision(tarballPath)
+    if (!tarballRevision) {
+      die(
+        1,
+        `cannot read a valid package/git-revision.txt from ${tarballPath}; refusing to pass the sdk_commit binding.\n` +
+          'Repack from the SDK repo (prepack stamps git-revision.txt) and refresh the pin.'
+      )
+    }
+    if (pin.sdk_commit && tarballRevision !== pin.sdk_commit) {
+      die(
+        1,
+        `tarball git revision does not match pin.sdk_commit:\n  pin=${pin.sdk_commit}\n  tarball=${tarballRevision}\n` +
+          'The vendor tarball was built from a different SDK commit. Repack from the pinned commit or refresh the pin.'
+      )
+    }
+    const tarballPackageText = readTarballText(tarballPath, 'package/package.json')
+    let tarballPackage = null
+    try {
+      tarballPackage = tarballPackageText ? JSON.parse(tarballPackageText) : null
+    } catch {
+      tarballPackage = null
+    }
+    if (!tarballPackage) {
+      die(1, `cannot read package/package.json from ${tarballPath}; refusing to pass the version binding.`)
+    }
+    if (pin.sdk_version && tarballPackage.version !== pin.sdk_version) {
+      die(
+        1,
+        `tarball sdk_version mismatch: pin='${pin.sdk_version}' but vendor tarball version is '${tarballPackage.version}'`
+      )
+    }
     if (!installedSdkPkg) {
       die(1, 'tarball mode requires node_modules/matrix-js-sdk/package.json after install')
     }
@@ -318,13 +378,6 @@ async function main() {
     // worktree 的 `lib/` 算出；`pnpm pack` 不改写 lib 内容）必须等于**当前已安装包**
     // 的 lib 指纹 ⇒ 传递出「node_modules 里的 lib == tarball 里的 lib」。
     // **fail-closed**：pin 缺字段、或 node_modules 的 lib 取不到 ⇒ 一律失败。
-    if (!pin.sdk_lib_fingerprint) {
-      die(
-        1,
-        'pin is missing `sdk_lib_fingerprint`, so the installed artifact cannot be tied to the tarball content.\n' +
-          '  Re-pin: TJG_SDK_DIR=<sdk worktree> node scripts/pack-sdk-tarball.mjs --apply --allow-commit-drift'
-      )
-    }
     const installedLibDir = path.join(path.dirname(installedSdkPkgPath), 'lib')
     const installedFingerprint = await fingerprintLibDir(installedLibDir)
     if (!installedFingerprint) {
@@ -342,6 +395,21 @@ async function main() {
           `  dir       = ${installedLibDir}\n` +
           'node_modules/matrix-js-sdk is stale or built from a different commit. ' +
           'Run `pnpm install --update-checksums` (or a clean install) and re-verify.'
+      )
+    }
+    // 安装态 SDK 必须带齐后端契约生成的 M_CLIENT_* / Proof 头 / 匿名路由 / 媒体能力，
+    // 以及 SessionInvalidated 会话失效回调（Tjg 本地 fixture 作为独立核对基准）。
+    const installedContract = await verifyInstalledClientAccess({
+      installedSdkRoot: path.dirname(installedSdkPkgPath),
+      tjgRoot: repoRoot
+    })
+    if (!installedContract.ok) {
+      die(
+        1,
+        `installed SDK is missing required client-access contract surface:\n${installedContract.problems
+          .map((problem) => `    - ${problem}`)
+          .join('\n')}\n` +
+          'Repack from the current SDK commit, refresh meta/sdk-pin.json, then reinstall and re-verify.'
       )
     }
     // `sdk_commit` 新鲜度（治理方案 §13.30）：tarball 模式此前**只**比对 tarball hash 与

@@ -42,9 +42,11 @@
  * 真实 CI（GitHub Actions，无此 shim）会明显更快。
  */
 
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 /** 并发读的默认路数。实测 16 已到 shim 吞吐上限，再高无收益。 */
@@ -105,6 +107,70 @@ export async function fingerprintLibDir(libDir, options = {}) {
   rows.sort()
 
   return `sha256-${crypto.createHash('sha256').update(rows.join('\n')).digest('hex')}`
+}
+
+/**
+ * 读取 tarball 内的一个文本文件；缺失或不可读返回 `null`（调用方 fail-closed）。
+ *
+ * @param {string} tarballPath `.tgz` 路径。
+ * @param {string} relPath 包内路径（含 `package/` 前缀，如 `package/git-revision.txt`）。
+ * @returns {string | null}
+ */
+export function readTarballText(tarballPath, relPath) {
+  try {
+    return execFileSync('tar', ['-xOzf', tarballPath, relPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 16 * 1024 * 1024
+    })
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 读取 tarball 内 `package/git-revision.txt` 记录的 40 位 SDK commit。
+ * `unknown`、缺失或格式非法均返回空串，由调用方判红。
+ *
+ * @param {string} tarballPath `.tgz` 路径。
+ * @returns {string}
+ */
+export function readTarballGitRevision(tarballPath) {
+  const raw = readTarballText(tarballPath, 'package/git-revision.txt')
+  if (raw == null) return ''
+  const revision = raw.trim()
+  return /^[0-9a-f]{40}$/.test(revision) ? revision : ''
+}
+
+/**
+ * 从 tarball 内实际解出的 `package/lib` 重算内容指纹。
+ *
+ * 与 `pack-sdk-tarball.mjs` 在打包前对 worktree `lib/` 算出的指纹必须一致。
+ * tarball 缺失、没有 `package/lib` 或解包失败 ⇒ 返回 `null`，由调用方 fail-closed。
+ *
+ * @param {string} tarballPath `.tgz` 路径。
+ * @param {string} [libRelPath='package/lib']
+ * @returns {Promise<string | null>}
+ */
+export async function fingerprintTarballLib(tarballPath, libRelPath = 'package/lib') {
+  let tmp
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-tarball-lib-'))
+    execFileSync('tar', ['-xzf', tarballPath, '-C', tmp, libRelPath], {
+      stdio: ['ignore', 'ignore', 'pipe']
+    })
+    return await fingerprintLibDir(path.join(tmp, libRelPath))
+  } catch {
+    return null
+  } finally {
+    if (tmp) {
+      try {
+        fs.rmSync(tmp, { recursive: true, force: true })
+      } catch {
+        // 临时目录清理失败不影响判定结果。
+      }
+    }
+  }
 }
 
 /**

@@ -59,6 +59,9 @@ jobs:
       - name: Verify SDK pin
         run: pnpm verify:sdk-pin
 
+      - name: Verify installed SDK client-access contract
+        run: node scripts/verify-installed-client-access.mjs
+
       - name: Check SDK version
         run: |
           echo "Checking matrix-js-sdk version..."

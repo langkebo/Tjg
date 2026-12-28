@@ -1486,8 +1486,8 @@ packages:
     resolution: {integrity: sha512-dfLbk+PwWvFzSxwk3n5ySL0hfBog779o8h68wK/7/APo/7cgyWp5jcXockbxdk5kFRkbeXWm4Fbi9FrdN381sA==}
 
   '@langkebo/matrix-js-sdk@file:vendor/matrix-js-sdk.tgz':
-    resolution: {integrity: sha512-aKN2gOYBuIFkX6IxzrY+GNohsFgiXv5gdXYhH/vXi3vaJgJpe0ds7jMH/uXJt1bUgDzMp1xMzKW8jDfQTieNJA==, tarball: file:vendor/matrix-js-sdk.tgz}
-    version: 40.2.0-langkebo.10
+    resolution: {integrity: sha512-u2syv/b1+EQxv/vCM78636Zn7b9w+iPo+Ui8kMZjTERBAADWdGlF5sOTmxG/cDZdxMK/x/xo1MMRNHRi/9I17w==, tarball: file:vendor/matrix-js-sdk.tgz}
+    version: 40.2.0-langkebo.11
     engines: {node: '>=22.0.0'}
 
   '@matrix-org/matrix-sdk-crypto-wasm@file:vendor/matrix-sdk-crypto-wasm':
@@ -4509,10 +4509,6 @@ packages:
   ohash@2.0.11:
     resolution: {integrity: sha512-RdR9FQrFwNBNXAr4GixM8YaRZRJ5PUWbKYbE5eOsrwAjJW0q2REGcf79oYPsLyskQCZG1PLN+S/K1V00joZAoQ==}
 
-  oidc-client-ts@3.5.0:
-    resolution: {integrity: sha512-l2q8l9CTCTOlbX+AnK4p3M+4CEpKpyQhle6blQkdFhm0IsBqsxm15bYaSa11G7pWdsYr6epdsRZxJpCyCRbT8A==}
-    engines: {node: '>=18'}
-
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
 
@@ -6728,7 +6724,6 @@ snapshots:
       loglevel: 1.9.2
       matrix-events-sdk: 0.0.1
       matrix-widget-api: 1.19.0
-      oidc-client-ts: 3.5.0
       p-retry: 7.1.1
       sdp-transform: 3.0.0
       uuid: 14.0.1
@@ -9647,10 +9642,6 @@ snapshots:
   obug@2.1.4: {}
 
   ohash@2.0.11: {}
-
-  oidc-client-ts@3.5.0:
-    dependencies:
-      jwt-decode: 4.0.0
 
   once@1.4.0:
     dependencies:
