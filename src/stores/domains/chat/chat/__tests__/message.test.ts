@@ -976,6 +976,31 @@ describe('ChatMessageStore', () => {
     )
   })
 
+  it('私密房间不得被 changeRoom 的会话补全逻辑加回共享 sessionList（D-56 信息泄漏）', async () => {
+    privateRoomIdRef.value = 'room-secret'
+    globalStoreMock.currentSessionRoomId = 'room-secret'
+    const store = useChatStore()
+    // 私密房被会话列表过滤派生排除，故 sessionStore.getSession 找不到它
+    sessionStoreMock.getSession.mockReturnValue(undefined)
+    vi.mocked(matrixRoomQueryService.getRoom).mockReturnValueOnce({ roomId: 'room-secret', name: 'Secret Room' } as any)
+
+    await store.changeRoom()
+
+    // 补全逻辑不得把它塞回普通会话列表的底层数据源（否则桌面/移动的普通列表与计数会泄漏私密房）
+    expect(sessionStoreMock.addSession).not.toHaveBeenCalledWith(expect.objectContaining({ roomId: 'room-secret' }))
+  })
+
+  it('私密房间的消息推送不得被「新会话补建」加回共享 sessionList（D-56 信息泄漏）', async () => {
+    privateRoomIdRef.value = 'room-secret'
+    const store = useChatStore()
+    sessionStoreMock.getSession.mockReturnValue(undefined)
+    vi.mocked(matrixRoomQueryService.getRoom).mockReturnValueOnce({ roomId: 'room-secret', name: 'Secret Room' } as any)
+
+    await store.pushMsg(createMessage('40', 'room-secret'), { isActiveChatView: false, activeRoomId: 'room-1' })
+
+    expect(sessionStoreMock.addSession).not.toHaveBeenCalledWith(expect.objectContaining({ roomId: 'room-secret' }))
+  })
+
   it('should merge remote page messages into existing sorted keys incrementally', async () => {
     const store = useChatStore()
     vi.mocked(matrixEventService.getPagedRoomMessages).mockResolvedValue({

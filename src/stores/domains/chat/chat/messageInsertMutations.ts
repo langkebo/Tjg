@@ -1,4 +1,5 @@
 import { type MessageStatusEnum, MsgEnum, RoomTypeEnum } from '@/enums'
+import { isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
 import { matrixRoomQueryService } from '@/services/matrix/room/QueryService'
 import { matrixRoomRealtimeService } from '@/services/matrix/room/RealtimeService'
 import { createLogger } from '@/utils/Logger'
@@ -154,6 +155,9 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
       }
     } else {
       try {
+        // 私密房不得被「新会话补建」加回共享 sessionList（D-56）：私密房不在 sessionList 是
+        // 有意为之（普通列表按 isPrivateRoom 过滤），补建会绕过过滤泄漏房间名/摘要。
+        if (isPrivateRoom(msg.message.roomId)) return
         const room = await matrixRoomQueryService.getRoom(msg.message.roomId, false)
         if (room) {
           // 复用 convertRoomToSession：其会为 SINGLE 房间填充 detailId/account（对方 MXID），

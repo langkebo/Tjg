@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixEventService } from '@/services/matrix/MatrixEventService'
+import { isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
 import { matrixRoomQueryService } from '@/services/matrix/room/QueryService'
 import { matrixRoomRealtimeService } from '@/services/matrix/room/RealtimeService'
 import type { useGlobalStore } from '@/stores/domains/widget/global'
@@ -208,6 +209,10 @@ export const createMessageLoading = (deps: MessageLoadingDeps) => {
 
   const ensureSessionForRoom = async (roomId: string) => {
     if (!roomId) return
+    // 私密房不得被补全逻辑加回共享 sessionList（D-56）：`isPrivateRoom` 是房间级投影，
+    // 即使会话列表过滤在消费端把私密房排除，底层数据源被塞回后
+    // 「列表/未读计数/多选转发」等直接读 sessionList 的入口都会泄漏。
+    if (isPrivateRoom(roomId)) return
     if (sessionStore.getSession(roomId)) return
     try {
       const room = await matrixRoomQueryService.getRoom(roomId, false)
