@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import {
   DUMMY_STAGE,
   EMAIL_IDENTITY_STAGE,
+  isRegistrationCaptchaEnabled,
   isRegistrationStageSupported,
   useAuthFlows
 } from '@/composables/user/useAuthFlows'
@@ -15,6 +16,7 @@ export function useRegisterFlows() {
     emailVerificationEnabled: computed(() =>
       isRegistrationStageSupported(registrationFlows.value, EMAIL_IDENTITY_STAGE)
     ),
-    directRegistrationEnabled: computed(() => isRegistrationStageSupported(registrationFlows.value, DUMMY_STAGE))
+    directRegistrationEnabled: computed(() => isRegistrationStageSupported(registrationFlows.value, DUMMY_STAGE)),
+    smsCaptchaEnabled: computed(() => isRegistrationCaptchaEnabled(registrationFlows.value))
   }
 }

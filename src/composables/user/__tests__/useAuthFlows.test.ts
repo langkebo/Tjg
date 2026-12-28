@@ -15,8 +15,10 @@ vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
 import {
   DUMMY_STAGE,
   EMAIL_IDENTITY_STAGE,
+  isRegistrationCaptchaEnabled,
   isRegistrationStageSupported,
   PASSWORD_LOGIN_FLOW,
+  REGISTRATION_CAPTCHA_STAGE,
   resolveRenderableLoginFlowTypes,
   useAuthFlows
 } from '../useAuthFlows'
@@ -121,5 +123,19 @@ describe('useAuthFlows', () => {
 
     expect(isRegistrationStageSupported(flows, EMAIL_IDENTITY_STAGE)).toBe(true)
     expect(isRegistrationStageSupported(flows, DUMMY_STAGE)).toBe(true)
+  })
+
+  it('仅当后端明确声明 registration_captcha 阶段时判定短信验证码注册开启', () => {
+    expect(isRegistrationCaptchaEnabled([])).toBe(false)
+    expect(isRegistrationCaptchaEnabled([{ stages: [EMAIL_IDENTITY_STAGE, DUMMY_STAGE] }])).toBe(false)
+    expect(isRegistrationCaptchaEnabled([{ stages: [REGISTRATION_CAPTCHA_STAGE] }])).toBe(true)
+  })
+
+  it('后端开启注册验证码时隐藏邮箱与免验证直注册阶段', () => {
+    const flows = [{ stages: [REGISTRATION_CAPTCHA_STAGE] }]
+
+    expect(isRegistrationStageSupported(flows, EMAIL_IDENTITY_STAGE)).toBe(false)
+    expect(isRegistrationStageSupported(flows, DUMMY_STAGE)).toBe(false)
+    expect(isRegistrationCaptchaEnabled(flows)).toBe(true)
   })
 })

@@ -68,6 +68,7 @@ export class MatrixAuthService {
   // ===== Captcha / Password — 委托到拆分模块 =====
   static readonly sendCaptcha = captchaApi.sendCaptcha
   static readonly startRegistrationSession = captchaApi.startRegistrationSession
+  static readonly registerWithCaptcha = captchaApi.registerWithCaptcha
   static readonly verifyCaptcha = captchaApi.verifyCaptcha
   static readonly getCaptchaStatus = captchaApi.getCaptchaStatus
   static readonly cleanupExpiredCaptchas = captchaApi.cleanupExpiredCaptchas

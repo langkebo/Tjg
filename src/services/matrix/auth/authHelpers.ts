@@ -49,14 +49,29 @@ interface MatrixAuthPayload {
 // `password_reset` → `password`，其余 → `register`（后端三条路径挂同一处理器）。
 export type MatrixEmailTokenPurpose = 'register' | 'password_reset'
 
+export interface RegistrationCaptchaAuth {
+  captchaId: string
+  code: string
+}
+
 /** 构建注册认证参数
  */
 export function buildRegisterAuth(
   session?: string,
   authType?: string,
   authToken?: string,
-  clientSecret?: string
+  clientSecret?: string,
+  captcha?: RegistrationCaptchaAuth
 ): MatrixAuthPayload | undefined {
+  if (authType === 'm.login.registration_captcha' && captcha) {
+    return {
+      type: authType,
+      ...(session ? { session } : {}),
+      captcha_id: captcha.captchaId,
+      code: captcha.code
+    }
+  }
+
   if (session && authType === 'm.login.email.identity') {
     return {
       type: authType,

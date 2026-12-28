@@ -17,7 +17,12 @@ export type Messages = {
   "status_sent": "验证码已发送，请注意查收",
   "status_pending": "等待验证",
   "status_expired": "验证码已过期，请重新发送",
-  "status_exhausted": "尝试次数过多，请重新发送"
+  "status_exhausted": "尝试次数过多，请重新发送",
+  "phone_placeholder": "请输入手机号",
+  "phone_invalid": "请输入正确的手机号",
+  "code_placeholder": "请输入6位验证码",
+  "code_invalid": "请输入6位数字验证码",
+  "resend_in": "{seconds}s 后重新发送"
 }
 
 /**
@@ -44,3 +49,8 @@ export type KeyPaths =
   | "captcha.status_pending"
   | "captcha.status_expired"
   | "captcha.status_exhausted"
+  | "captcha.phone_placeholder"
+  | "captcha.phone_invalid"
+  | "captcha.code_placeholder"
+  | "captcha.code_invalid"
+  | "captcha.resend_in"

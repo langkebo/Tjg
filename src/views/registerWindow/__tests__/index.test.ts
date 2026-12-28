@@ -8,6 +8,8 @@ const {
   restoreWithAccessTokenMock,
   completeDesktopLoginTransitionMock,
   matrixRegisterMock,
+  matrixRegisterWithCaptchaMock,
+  sendCaptchaMock,
   registrationFlowsMock,
   createModalWindowMock,
   showFeedbackMock
@@ -17,6 +19,8 @@ const {
   restoreWithAccessTokenMock: vi.fn(),
   completeDesktopLoginTransitionMock: vi.fn(),
   matrixRegisterMock: vi.fn(),
+  matrixRegisterWithCaptchaMock: vi.fn(),
+  sendCaptchaMock: vi.fn(),
   registrationFlowsMock: vi.fn(),
   createModalWindowMock: vi.fn(),
   showFeedbackMock: vi.fn()
@@ -93,12 +97,13 @@ vi.mock('naive-ui', () => {
 
   const NInput = defineComponent({
     name: 'NInput',
-    props: ['value', 'modelValue'],
+    props: ['value', 'modelValue', 'disabled'],
     emits: ['update:value'],
     setup(props, { emit }) {
       return () =>
         h('input', {
           value: props.value ?? props.modelValue ?? '',
+          disabled: !!props.disabled,
           onInput: (event: Event) => emit('update:value', (event.target as HTMLInputElement).value)
         })
     }
@@ -133,13 +138,15 @@ vi.mock('naive-ui', () => {
 
   const NButton = defineComponent({
     name: 'NButton',
+    props: ['disabled', 'loading'],
     emits: ['click'],
-    setup(_, { slots, emit }) {
+    setup(props, { slots, emit }) {
       return () =>
         h(
           'button',
           {
             type: 'button',
+            disabled: !!props.disabled,
             onClick: () => emit('click')
           },
           slots.default?.()
@@ -191,6 +198,8 @@ vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
     requestEmailToken: vi.fn(),
     submitEmailToken: vi.fn(),
     register: matrixRegisterMock,
+    registerWithCaptcha: matrixRegisterWithCaptchaMock,
+    sendCaptcha: sendCaptchaMock,
     getLoginFlowTypes: vi.fn().mockResolvedValue(['m.login.password']),
     getRegistrationFlows: registrationFlowsMock
   }
@@ -263,6 +272,12 @@ describe('registerWindow', () => {
     completeDesktopLoginTransitionMock.mockResolvedValue(undefined)
     restoreWithAccessTokenMock.mockResolvedValue(undefined)
     registrationFlowsMock.mockResolvedValue([])
+    matrixRegisterWithCaptchaMock.mockResolvedValue({
+      user_id: '@alice:example.com',
+      access_token: 'registered-token',
+      refresh_token: 'registered-refresh-token'
+    })
+    sendCaptchaMock.mockResolvedValue({ captchaId: 'cap-1', expiresIn: 300, captchaType: 'sms' })
     matrixRegisterMock.mockResolvedValue({
       user_id: '@alice:example.com',
       access_token: 'registered-token',
@@ -388,7 +403,55 @@ describe('registerWindow', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
 
+    expect(wrapper.find('[data-test="sms-captcha-field"]').exists()).toBe(false)
     expect(matrixRegisterMock).toHaveBeenCalledWith('alice', 'Secret1!', undefined, undefined, undefined, undefined)
+  })
+
+  it('shows required sms captcha and registers with captcha_id + code when server enables registration captcha', async () => {
+    registrationFlowsMock.mockResolvedValue([{ stages: ['m.login.registration_captcha'] }])
+    const wrapper = mount(RegisterView, {
+      global: {
+        stubs: {
+          'action-bar': true
+        }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="sms-captcha-field"]').exists()).toBe(true)
+    const inputs = wrapper.findAll('input')
+    // 邮箱步骤被隐藏：昵称 / 密码 / 确认密码 / 手机号 / 验证码 / 协议
+    expect(inputs).toHaveLength(6)
+
+    await inputs[0].setValue('alice')
+    await inputs[1].setValue('Secret1!')
+    await inputs[2].setValue('Secret1!')
+    await inputs[3].setValue('13800138000')
+    await inputs[5].setValue(true)
+
+    const sendButton = wrapper.get('[data-test="sms-captcha-field"] button')
+    const submitButton = wrapper.get('button.gradient-button')
+
+    // 未发送/未填写验证码时提交按钮禁用
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await sendButton.trigger('click')
+    await flushPromises()
+
+    expect(sendCaptchaMock).toHaveBeenCalledWith('sms', '13800138000')
+    expect(inputs[4].attributes('disabled')).toBeUndefined()
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await inputs[4].setValue('123456')
+    await flushPromises()
+    expect(submitButton.attributes('disabled')).toBeUndefined()
+
+    await submitButton.trigger('click')
+    await flushPromises()
+
+    expect(matrixRegisterWithCaptchaMock).toHaveBeenCalledWith('alice', 'Secret1!', 'cap-1', '123456', undefined)
+    expect(matrixRegisterMock).not.toHaveBeenCalled()
+    expect(restoreWithAccessTokenMock).toHaveBeenCalled()
   })
 
   it('keeps the email field and blocks direct registration when server only declares email identity', async () => {

@@ -50,6 +50,16 @@ export function useSessionActions() {
     return MatrixAuthService.register(username, password, session, authType, authToken, clientSecret)
   }
 
+  const registerWithCaptcha = (
+    username: string,
+    password: string,
+    captchaId: string,
+    code: string,
+    session?: string
+  ): Promise<MatrixRegisterResult> => {
+    return MatrixAuthService.registerWithCaptcha(username, password, captchaId, code, session)
+  }
+
   const requestEmailToken = (
     email: string,
     sendAttempt?: number,
@@ -108,6 +118,7 @@ export function useSessionActions() {
     hasAuthenticatedSession,
     resetLocalSessionState,
     register,
+    registerWithCaptcha,
     requestEmailToken,
     submitEmailToken,
     requestPasswordEmailToken,

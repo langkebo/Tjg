@@ -3,7 +3,7 @@ import { useI18nGlobal } from '@/services/i18n'
 import { matrixClientService } from '../MatrixClientService'
 import type { CaptchaStatusResponse } from '../sdk'
 import { normalizeSdkMatrixError } from './authErrors'
-import { createTemporaryMatrixClient } from './authHelpers'
+import { buildRegisterAuth, createTemporaryMatrixClient, type MatrixRegisterResult } from './authHelpers'
 
 export interface CaptchaSendResult {
   captchaId: string
@@ -81,6 +81,35 @@ export async function startRegistrationSession(): Promise<{
       return { session: matrixErr.session, flows: matrixErr.flows }
     }
     throw normalizeSdkMatrixError(err, '启动注册会话失败')
+  }
+}
+
+/**
+ * 带注册验证码（短信验证码）完成注册。
+ * 后端在 /register 的 auth 中校验 captcha_id + code 并单次消费，前端不得提前调用 verifyCaptcha。
+ */
+export async function registerWithCaptcha(
+  username: string,
+  password: string,
+  captchaId: string,
+  code: string,
+  session?: string
+): Promise<MatrixRegisterResult> {
+  const auth = buildRegisterAuth(session, 'm.login.registration_captcha', undefined, undefined, {
+    captchaId,
+    code
+  })
+  try {
+    return await createTemporaryMatrixClient().registerRequest({
+      type: 'm.login.dummy',
+      username,
+      password,
+      initial_device_display_name: 'Tjg Desktop',
+      ...(session !== undefined ? { session } : {}),
+      ...(auth !== undefined ? { auth } : {})
+    })
+  } catch (err) {
+    throw normalizeSdkMatrixError(err, '注册失败')
   }
 }
 

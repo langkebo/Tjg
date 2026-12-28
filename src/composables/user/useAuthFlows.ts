@@ -7,11 +7,13 @@ export const PASSWORD_LOGIN_FLOW = 'm.login.password'
 export const EMAIL_IDENTITY_STAGE = 'm.login.email.identity'
 /** 注册流程中免验证直注册阶段 */
 export const DUMMY_STAGE = 'm.login.dummy'
+/** 注册流程中短信/邮箱验证码校验阶段（后端 enable_registration_captcha 开启时下发） */
+export const REGISTRATION_CAPTCHA_STAGE = 'm.login.registration_captcha'
 
 /** flows 拉取范围：登录页只取登录 flows，注册页只取注册 flows，避免无收益的额外请求 */
 export type AuthFlowsScope = 'all' | 'login' | 'registration'
 
-const KNOWN_REGISTRATION_STAGES = new Set<string>([EMAIL_IDENTITY_STAGE, DUMMY_STAGE])
+const KNOWN_REGISTRATION_STAGES = new Set<string>([EMAIL_IDENTITY_STAGE, DUMMY_STAGE, REGISTRATION_CAPTCHA_STAGE])
 
 /**
  * 渲染用登录 flow：仅保留客户端已知且支持的 flow，未知 flow 隐藏。
@@ -45,6 +47,15 @@ export function isRegistrationStageSupported(flows: readonly RegistrationFlow[],
     return supported.some((flow) => flow.stages.includes(DUMMY_STAGE) && !flow.stages.includes(EMAIL_IDENTITY_STAGE))
   }
   return supported.some((flow) => flow.stages.includes(stage))
+}
+
+/**
+ * 后端注册验证码（短信验证码）是否启用：
+ * 仅当服务端 /register flows 明确声明 `m.login.registration_captcha` 时返回 true；
+ * flows 未加载、加载失败或未声明该阶段时返回 false，保持既有注册流程不受影响。
+ */
+export function isRegistrationCaptchaEnabled(flows: readonly RegistrationFlow[]): boolean {
+  return flows.some((flow) => flow.stages.includes(REGISTRATION_CAPTCHA_STAGE))
 }
 
 function toError(err: unknown): Error {

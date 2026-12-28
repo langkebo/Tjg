@@ -4,6 +4,8 @@ import { defineComponent, h } from 'vue'
 
 const mocks = vi.hoisted(() => ({
   registerMock: vi.fn(),
+  registerWithCaptchaMock: vi.fn(),
+  sendCaptchaMock: vi.fn(),
   requestEmailTokenMock: vi.fn(),
   submitEmailTokenMock: vi.fn(),
   showFeedbackMock: vi.fn(),
@@ -13,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/composables/user/useSessionActions', () => ({
   useSessionActions: () => ({
     register: mocks.registerMock,
+    registerWithCaptcha: mocks.registerWithCaptchaMock,
     requestEmailToken: mocks.requestEmailTokenMock,
     submitEmailToken: mocks.submitEmailTokenMock
   })
@@ -21,7 +24,8 @@ vi.mock('@/composables/user/useSessionActions', () => ({
 vi.mock('@/services/matrix/auth/MatrixAuthService', () => ({
   MatrixAuthService: {
     getLoginFlowTypes: vi.fn().mockResolvedValue(['m.login.password']),
-    getRegistrationFlows: mocks.getRegistrationFlowsMock
+    getRegistrationFlows: mocks.getRegistrationFlowsMock,
+    sendCaptcha: mocks.sendCaptchaMock
   }
 }))
 
@@ -59,8 +63,10 @@ const VanFieldStub = defineComponent({
 
 const VanButtonStub = defineComponent({
   name: 'VanButton',
-  setup(_, { emit, slots }) {
-    return () => h('button', { onClick: () => emit('click') }, slots.default?.())
+  props: { disabled: { type: Boolean, default: false }, loading: { type: Boolean, default: false } },
+  emits: ['click'],
+  setup(props, { emit, slots }) {
+    return () => h('button', { disabled: props.disabled, onClick: () => emit('click') }, slots.default?.())
   }
 })
 
@@ -110,6 +116,8 @@ describe('MobileRegisterForm 按服务端注册 flows 渲染', () => {
     vi.clearAllMocks()
     mocks.getRegistrationFlowsMock.mockResolvedValue([{ stages: ['m.login.email.identity', 'm.login.dummy'] }])
     mocks.registerMock.mockResolvedValue(undefined)
+    mocks.registerWithCaptchaMock.mockResolvedValue(undefined)
+    mocks.sendCaptchaMock.mockResolvedValue({ captchaId: 'cap-1', expiresIn: 300, captchaType: 'sms' })
   })
 
   it('服务端声明邮箱身份阶段时进入第二步邮箱验证，不直接注册', async () => {
@@ -135,5 +143,37 @@ describe('MobileRegisterForm 按服务端注册 flows 渲染', () => {
     expect(wrapper.emitted('registered')).toEqual([['alice']])
     expect(mocks.showFeedbackMock).toHaveBeenCalledWith('login.mobile.register_success', 'success')
     expect(wrapper.find('[data-test="email-step"]').exists()).toBe(false)
+  })
+
+  it('服务端声明注册验证码阶段时展示短信验证码，校验通过后才允许注册', async () => {
+    mocks.getRegistrationFlowsMock.mockResolvedValue([{ stages: ['m.login.registration_captcha'] }])
+    const wrapper = await mountForm()
+
+    expect(wrapper.find('[data-test="mobile-sms-captcha-field"]').exists()).toBe(true)
+    const inputs = wrapper.findAll('input')
+    await inputs[0].setValue('alice')
+    await inputs[1].setValue('Secret1!')
+    await inputs[2].setValue('Secret1!')
+    await inputs[3].setValue('13800138000')
+
+    const buttons = wrapper.findAll('button')
+    const sendButton = buttons[0]
+    const submitButton = buttons[buttons.length - 1]
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await sendButton.trigger('click')
+    await flushPromises()
+    expect(mocks.sendCaptchaMock).toHaveBeenCalledWith('sms', '13800138000')
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await inputs[4].setValue('123456')
+    await flushPromises()
+    expect(submitButton.attributes('disabled')).toBeUndefined()
+
+    await submitButton.trigger('click')
+    await flushPromises()
+    expect(mocks.registerWithCaptchaMock).toHaveBeenCalledWith('alice', 'Secret1!', 'cap-1', '123456')
+    expect(mocks.registerMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('registered')).toEqual([['alice']])
   })
 })

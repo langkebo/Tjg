@@ -287,6 +287,36 @@ describe('MatrixAuthService', () => {
       })
     })
 
+    describe('registerWithCaptcha', () => {
+      it('sends captcha_id and code in registration auth payload', async () => {
+        const registerRequest = vi.fn().mockResolvedValue({
+          user_id: '@newuser:matrix.org',
+          access_token: 'token123'
+        })
+        vi.mocked(sdk.createClient).mockReturnValue({
+          registerRequest
+        } as unknown as sdk.MatrixClient)
+
+        const result = await MatrixAuthService.registerWithCaptcha('newuser', 'password123', 'cap-1', '123456')
+
+        expect(registerRequest).toHaveBeenCalledWith({
+          type: 'm.login.dummy',
+          username: 'newuser',
+          password: 'password123',
+          initial_device_display_name: 'Tjg Desktop',
+          auth: {
+            type: 'm.login.registration_captcha',
+            captcha_id: 'cap-1',
+            code: '123456'
+          }
+        })
+        expect(result).toEqual({
+          user_id: '@newuser:matrix.org',
+          access_token: 'token123'
+        })
+      })
+    })
+
     describe('requestEmailToken', () => {
       it('should prefer sdk register email token request when available', async () => {
         const requestRegisterEmailToken = vi.fn().mockResolvedValue({

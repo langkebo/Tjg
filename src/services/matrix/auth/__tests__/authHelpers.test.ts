@@ -89,6 +89,31 @@ describe('buildRegisterAuth', () => {
     const result = buildRegisterAuth('session-789')
     expect(result).toEqual({ type: 'm.login.dummy' })
   })
+
+  it('returns m.login.registration_captcha auth with captcha_id and code', () => {
+    const result = buildRegisterAuth(undefined, 'm.login.registration_captcha', undefined, undefined, {
+      captchaId: 'cap-1',
+      code: '123456'
+    })
+    expect(result).toEqual({
+      type: 'm.login.registration_captcha',
+      captcha_id: 'cap-1',
+      code: '123456'
+    })
+  })
+
+  it('keeps session in m.login.registration_captcha auth when provided', () => {
+    const result = buildRegisterAuth('session-1', 'm.login.registration_captcha', undefined, undefined, {
+      captchaId: 'cap-2',
+      code: '654321'
+    })
+    expect(result).toEqual({
+      type: 'm.login.registration_captcha',
+      session: 'session-1',
+      captcha_id: 'cap-2',
+      code: '654321'
+    })
+  })
 })
 
 describe('buildResetPasswordAuth', () => {

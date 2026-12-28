@@ -103,7 +103,7 @@
                   </div>
                 </n-form-item>
 
-                <n-form-item v-if="emailVerificationEnabled" path="email">
+                <n-form-item v-if="emailVerificationEnabled && !smsCaptchaEnabled" path="email">
                   <div class="relative w-full">
                     <n-auto-complete
                       class="w-full"
@@ -129,6 +129,15 @@
                     </div>
                   </div>
                 </n-form-item>
+
+                <!-- 短信验证码（仅后端启用注册验证码时展示且必填） -->
+                <SmsCaptchaField
+                  :visible="smsCaptchaEnabled"
+                  :required="smsCaptchaEnabled"
+                  :disabled="loading || registerLoading"
+                  v-model:target="smsTarget"
+                  v-model:code="smsCode"
+                  v-model:captcha-id="smsCaptchaId" />
 
                 <!-- 密码强度提示（对齐原型 pwd-hints 结构） -->
                 <RegisterPasswordHints :password="info.password" />
@@ -188,6 +197,8 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { darkTheme, type FormInst, lightTheme } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { resolveDisplayMessage, toAppError } from '@/common/errors'
+import SmsCaptchaField from '@/components/auth/SmsCaptchaField.vue'
+import { isValidSmsCode, isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend'
@@ -200,6 +211,7 @@ import { useRegisterFlows } from './useRegisterFlows'
 const logger = createLogger('Register')
 const {
   register: registerAccount,
+  registerWithCaptcha,
   requestEmailToken,
   submitEmailToken,
   restoreWithAccessToken,
@@ -248,6 +260,11 @@ const info = reactive<RegisterUserReq>({
 /** 确认密码 */
 const confirmPassword = ref('')
 
+/** 短信验证码输入状态（后端启用注册验证码时必填） */
+const smsTarget = ref('')
+const smsCode = ref('')
+const smsCaptchaId = ref('')
+
 /** 协议 */
 const protocol = ref(false)
 const btnDisabled = ref(false)
@@ -272,7 +289,10 @@ const btnText = computed(() => {
   if (loading.value) {
     return t('auth.register.actions.sending')
   }
-  if (!hasEmail.value) {
+  if (smsCaptchaEnabled.value || !hasEmail.value) {
+    return t('auth.register.actions.submit')
+  }
+  if (sendCodeCooldown.value > 0) {
     return t('auth.register.actions.submit')
   }
   if (sendCodeCooldown.value > 0) {
@@ -369,7 +389,12 @@ const canSendCode = computed(() => {
   )
 })
 
-const { emailVerificationEnabled, directRegistrationEnabled } = useRegisterFlows()
+const { emailVerificationEnabled, directRegistrationEnabled, smsCaptchaEnabled } = useRegisterFlows()
+
+/** 短信验证码是否已填写完整（合法手机号 + 6 位验证码 + 已获取 captchaId） */
+const isSmsCaptchaValid = computed(
+  () => isValidSmsPhone(smsTarget.value) && isValidSmsCode(smsCode.value) && !!smsCaptchaId.value.trim()
+)
 
 /** 检查是否可以跳过邮箱直接注册 */
 const canSkipEmail = computed(() => {
@@ -383,9 +408,23 @@ const canSkipEmail = computed(() => {
   )
 })
 
+/** 后端开启短信验证码注册时，基础信息与短信验证码全部合法才允许提交 */
+const canSubmitSmsCaptcha = computed(() => {
+  return (
+    !!info.nickName &&
+    validateUsername(info.nickName.trim()) &&
+    isPasswordValid.value &&
+    confirmPassword.value === info.password &&
+    protocol.value &&
+    isSmsCaptchaValid.value
+  )
+})
+
 watchEffect(() => {
   const isBusy = loading.value || registerLoading.value
-  if (!hasEmail.value) {
+  if (smsCaptchaEnabled.value) {
+    btnDisabled.value = isBusy || !canSubmitSmsCaptcha.value
+  } else if (!hasEmail.value) {
     btnDisabled.value = isBusy || !canSkipEmail.value
   } else {
     btnDisabled.value = isBusy || !canSendCode.value
@@ -419,6 +458,16 @@ const handleStepAction = async () => {
   try {
     await registerForm.value?.validate?.()
   } catch (error) {
+    return
+  }
+
+  // 后端开启注册验证码时走短信验证码注册
+  if (smsCaptchaEnabled.value) {
+    if (!isSmsCaptchaValid.value) {
+      showFeedback(isValidSmsPhone(smsTarget.value) ? t('captcha.code_invalid') : t('captcha.phone_invalid'), 'warning')
+      return
+    }
+    await handleSmsCaptchaRegister()
     return
   }
 
@@ -520,6 +569,28 @@ const handleDirectRegister = async () => {
     info.avatar = generateRandomAvatar()
 
     const registerResult = await registerAccount(info.nickName.trim(), info.password)
+    await finishRegistrationAndEnterHome(registerResult)
+    showFeedback(t('auth.register.messages.register_success'), 'success')
+  } catch (error) {
+    showFeedback(getErrorMessage(error, t('auth.register.messages.register_fail')), 'error')
+  } finally {
+    registerLoading.value = false
+  }
+}
+
+/** 短信验证码注册：captcha_id + code 由后端 /register 单次校验消费 */
+const handleSmsCaptchaRegister = async () => {
+  registerLoading.value = true
+  try {
+    info.systemType = GENERAL_USER_SYSTEM_TYPE
+    info.avatar = generateRandomAvatar()
+
+    const registerResult = await registerWithCaptcha(
+      info.nickName.trim(),
+      info.password,
+      smsCaptchaId.value.trim(),
+      smsCode.value.trim()
+    )
     await finishRegistrationAndEnterHome(registerResult)
     showFeedback(t('auth.register.messages.register_success'), 'success')
   } catch (error) {

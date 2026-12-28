@@ -55,6 +55,15 @@
       :right-icon="showConfirmPassword ? 'eye-o' : 'closed-eye'"
       @click-right-icon="showConfirmPassword = !showConfirmPassword" />
 
+    <!-- 短信验证码（仅后端启用注册验证码时展示且必填） -->
+    <MobileSmsCaptchaField
+      :visible="smsCaptchaEnabled"
+      :required="smsCaptchaEnabled"
+      :disabled="registerLoading"
+      v-model:target="smsTarget"
+      v-model:code="smsCode"
+      v-model:captcha-id="smsCaptchaId" />
+
     <!-- 密码提示信息 -->
     <div v-if="registerInfo.password" class="flex flex-col gap-10px mt-8px">
       <Validation
@@ -102,7 +111,7 @@
       block
       class="mt-8px mb-50px gradient-button"
       @click="handleRegisterStep">
-      <span>{{ t('login.mobile.register.btn.next') }}</span>
+      <span>{{ smsCaptchaEnabled ? t('auth.register.actions.submit') : t('login.mobile.register.btn.next') }}</span>
     </van-button>
   </div>
 
@@ -122,8 +131,14 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Validation from '@/components/common/Validation.vue'
+import { isValidSmsCode, isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
-import { EMAIL_IDENTITY_STAGE, isRegistrationStageSupported, useAuthFlows } from '@/composables/user/useAuthFlows'
+import {
+  EMAIL_IDENTITY_STAGE,
+  isRegistrationCaptchaEnabled,
+  isRegistrationStageSupported,
+  useAuthFlows
+} from '@/composables/user/useAuthFlows'
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import type { RegisterUserReq } from '@/services/types'
 import { createLogger } from '@/utils/Logger'
@@ -135,10 +150,11 @@ import {
   validateUsername
 } from '@/utils/Validate'
 import { useSendCodeCountdown } from '../../composables/useSendCodeCountdown'
+import MobileSmsCaptchaField from './MobileSmsCaptchaField.vue'
 import RegisterEmailVerifyStep from './RegisterEmailVerifyStep.vue'
 
 const logger = createLogger('MobileRegisterForm')
-const { register: registerAccount, requestEmailToken, submitEmailToken } = useSessionActions()
+const { register: registerAccount, registerWithCaptcha, requestEmailToken, submitEmailToken } = useSessionActions()
 
 interface LocalRegisterInfo extends RegisterUserReq {}
 
@@ -178,6 +194,9 @@ const registerLoading = ref(false)
 const sendCodeLoading = ref(false)
 const emailSessionId = ref('')
 const emailClientSecret = ref('')
+const smsTarget = ref('')
+const smsCode = ref('')
+const smsCaptchaId = ref('')
 
 const {
   sendCodeCountdown,
@@ -206,14 +225,22 @@ const isPasswordValid = computed(() => {
   )
 })
 
+// 按服务端 /register 声明的 flows 渲染注册方式：声明注册验证码阶段时展示短信验证码且必填
+const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
+const smsCaptchaEnabled = computed(() => isRegistrationCaptchaEnabled(registrationFlows.value))
+const isSmsCaptchaValid = computed(
+  () => isValidSmsPhone(smsTarget.value) && isValidSmsCode(smsCode.value) && !!smsCaptchaId.value.trim()
+)
+
 const isStep1Valid = computed(() => {
-  return (
+  const baseValid =
     registerInfo.value.nickName &&
     isNicknameValid.value &&
     isPasswordValid.value &&
     registerInfo.value.confirmPassword === registerInfo.value.password &&
     registerProtocol.value
-  )
+  if (!smsCaptchaEnabled.value) return baseValid
+  return !!baseValid && isSmsCaptchaValid.value
 })
 
 /**
@@ -243,21 +270,57 @@ const resetRegisterForm = () => {
   sendCodeLoading.value = false
   emailSessionId.value = ''
   emailClientSecret.value = ''
+  smsTarget.value = ''
+  smsCode.value = ''
+  smsCaptchaId.value = ''
   stopSendCodeCountdown()
 }
 
-// 按服务端 /register 声明的 flows 渲染注册方式：未声明邮箱身份阶段时跳过第二步直接注册
-const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
+// 未声明邮箱身份阶段时跳过第二步直接注册
 const emailVerificationEnabled = computed(() =>
   isRegistrationStageSupported(registrationFlows.value, EMAIL_IDENTITY_STAGE)
 )
 
 const handleRegisterStep = async () => {
+  if (smsCaptchaEnabled.value) {
+    if (!isSmsCaptchaValid.value) {
+      showFeedback(isValidSmsPhone(smsTarget.value) ? t('captcha.code_invalid') : t('captcha.phone_invalid'), 'warning')
+      return
+    }
+    await handleSmsCaptchaRegister()
+    return
+  }
   if (emailVerificationEnabled.value) {
     currentStep.value = 2
     return
   }
   await handleDirectRegister()
+}
+
+/** 短信验证码注册：captcha_id + code 由后端 /register 单次校验消费 */
+const handleSmsCaptchaRegister = async () => {
+  if (registerLoading.value) return
+  try {
+    registerLoading.value = true
+    registerInfo.value.systemType = GENERAL_USER_SYSTEM_TYPE
+    const avatarNum = Math.floor(Math.random() * 21) + 1
+    registerInfo.value.avatar = padZero(avatarNum, 3)
+
+    await registerWithCaptcha(
+      registerInfo.value.nickName,
+      registerInfo.value.password,
+      smsCaptchaId.value.trim(),
+      smsCode.value.trim()
+    )
+
+    showFeedback(t('login.mobile.register_success'), 'success')
+    emit('registered', registerInfo.value.nickName)
+  } catch (error) {
+    showFeedback(error instanceof Error && error.message ? error.message : t('login.mobile.register_fail'), 'error')
+    logger.error('Registration failed:', error)
+  } finally {
+    registerLoading.value = false
+  }
 }
 
 /** 服务端未声明邮箱身份阶段时的免验证直注册 */
