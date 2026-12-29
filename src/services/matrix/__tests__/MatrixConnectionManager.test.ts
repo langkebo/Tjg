@@ -201,6 +201,16 @@ describe('MatrixConnectionManager', () => {
       expect(manager.getClient()).not.toBe(firstClient)
     })
 
+    it('串行化并发 initialize，只创建一个 client（冷启动重复初始化防护）', async () => {
+      const { createClient } = await import('@/services/matrix/sdk')
+      vi.mocked(createClient).mockClear()
+
+      await Promise.all([manager.initialize(baseConfig), manager.initialize(baseConfig)])
+
+      expect(createClient).toHaveBeenCalledTimes(1)
+      expect(manager.getClient()).not.toBeNull()
+    })
+
     it('transitions to ERROR when createClient throws', async () => {
       const { createClient } = await import('@/services/matrix/sdk')
       vi.mocked(createClient).mockImplementationOnce(() => {

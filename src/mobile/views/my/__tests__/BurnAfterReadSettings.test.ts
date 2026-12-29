@@ -38,6 +38,7 @@ vi.mock('@iconify/vue', () => ({
 }))
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     isRoomBurnEnabled: vi.fn().mockReturnValue(false),
     enableBurn: (...args: any[]) => enableBurnMock(...args),

@@ -14,12 +14,14 @@ vi.mock('@/composables/encryption/useSecureBackupFlow', async () => {
   mockRefs.loading = ref(false)
   mockRefs.errorMessage = ref<string | null>(null)
   mockRefs.passphrase = ref('')
+  mockRefs.recoveryKey = ref('')
   const isActive = computed(() => false)
   return {
     useSecureBackupFlow: () => ({
       phase: mockRefs.phase,
       loading: mockRefs.loading,
       errorMessage: mockRefs.errorMessage,
+      recoveryKey: mockRefs.recoveryKey,
       passphrase: mockRefs.passphrase,
       isActive,
       createSecureBackup: mockCreateSecureBackup,
@@ -59,6 +61,7 @@ describe('MobileSecureBackupDialog', () => {
     mockRefs.phase.value = 'status'
     mockRefs.loading.value = false
     mockRefs.errorMessage.value = null
+    mockRefs.recoveryKey.value = ''
   })
 
   it('renders IDLE state with create and restore buttons', () => {
@@ -121,6 +124,20 @@ describe('MobileSecureBackupDialog', () => {
     await confirmButtons[0].trigger('click')
 
     expect(mockRestoreFromSecureBackup).toHaveBeenCalled()
+  })
+
+  it('shows generated recovery key after creating a secure backup', async () => {
+    const wrapper = createWrapper()
+    mockCreateSecureBackup.mockResolvedValueOnce(true)
+    mockRefs.recoveryKey.value = 'WARDEN-EXAMPLE-RECOVERY-KEY'
+
+    // 进入创建输入步骤并提交
+    await wrapper.findAll('button')[0].trigger('click')
+    await wrapper.findAll('button')[0].trigger('click')
+    mockRefs.phase.value = 'success'
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-testid="secure-backup-recovery-key"]').text()).toContain('WARDEN-EXAMPLE-RECOVERY-KEY')
   })
 
   it('calls reset when dialog is opened (modelValue becomes true)', async () => {

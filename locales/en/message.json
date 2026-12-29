@@ -32,7 +32,8 @@
     "completed": "Upload finished",
     "server_received": "Server received {uploaded}/{total} chunks",
     "server_size": "Received {uploaded} / {total}",
-    "server_status": "Status: {status}"
+    "server_status": "Status: {status}",
+    "cancel": "Cancel"
   },
   "voice_recorder": {
     "tap_prefix": "Tap",

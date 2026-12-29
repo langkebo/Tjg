@@ -25,6 +25,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/services/matrix/notifications/MatrixNotificationService', () => ({
   matrixNotificationService: {
     getNotifications: (...args: unknown[]) => getNotificationsMock(...args),
+    getConfig: () => ({ showMessageContent: true }),
     ackNotificationWithFallback: vi.fn().mockResolvedValue({ success: true })
   }
 }))
@@ -54,9 +55,46 @@ const unreadNotification = {
   content: { body: 'hello' }
 }
 
+const cellStubs = {
+  'van-cell': { template: '<div data-testid="notification-row"><slot name="title" /></div>' },
+  'van-cell-group': { template: '<div><slot /></div>' },
+  'van-button': { template: '<button><slot /></button>' },
+  'van-loading': true
+}
+
 describe('MobileNotificationHistory 四态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('关闭「显示内容摘要」后历史只显示折叠文案，不回显正文', async () => {
+    localStorage.setItem('tjg-notification-display-preferences', JSON.stringify({ contentSummary: false }))
+    getNotificationsMock.mockResolvedValue(makeNotificationHistory({ notifications: [unreadNotification] }))
+
+    const wrapper = mount(MobileNotificationHistory, { global: { stubs: cellStubs } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="notification-row"]')[0].text()).toContain('message.notify.folded')
+    expect(wrapper.text()).not.toContain('hello')
+    localStorage.removeItem('tjg-notification-display-preferences')
+  })
+
+  it('加密事件的通知历史始终折叠，不从时间线回填明文', async () => {
+    getNotificationsMock.mockResolvedValue(
+      makeNotificationHistory({
+        notifications: [
+          {
+            ...unreadNotification,
+            content: { msgtype: 'm.room.encrypted', ciphertext: 'x' }
+          }
+        ]
+      })
+    )
+
+    const wrapper = mount(MobileNotificationHistory, { global: { stubs: cellStubs } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="notification-row"]')[0].text()).toContain('message.notify.folded')
   })
 
   it('首屏读取失败时进入错误态，不伪装成「暂无通知」', async () => {

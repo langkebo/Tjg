@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({ markMessageRead: mocks.markMessageRead })
 }))
 

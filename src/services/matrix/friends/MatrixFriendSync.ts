@@ -1,19 +1,16 @@
-import { isErrorReason, isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
 import type { MatrixClient } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import { isFriendManagerRegistered } from '../extensions/managerExtensions'
-import { synapseFriendExtensionService } from '../extensions/SynapseFriendExtensionService'
 import { matrixClientService } from '../MatrixClientService'
 import { FriendEvent } from '../sdkRuntimeConstants'
 import { bumpFriendsGeneration, friendEventBus, getFriendsGeneration } from './friendEvents'
+import { FriendRequestPoller } from './friendRequestPoller'
 import {
   type FriendManagerCompat,
   FriendManagerUnavailableError,
   type FriendSyncState,
-  getFriendUserId,
   getRequestUserId,
-  normalizeSynapseFriendRequest,
   toFriendRequest,
   toUserId
 } from './friendUtils'
@@ -34,9 +31,6 @@ type FriendManagerResolution =
  * 通过构造函数注入 emit 回调，与外层服务的事件系统解耦。
  */
 export class MatrixFriendSync {
-  private static readonly POLL_INTERVAL = 30_000
-  private static readonly POLL_MAX_INTERVAL = 120_000
-
   private friendManager: FriendManagerCompat | null = null
   private observedClient: MatrixClient | null = null
   private managerStarted = false
@@ -46,10 +40,6 @@ export class MatrixFriendSync {
     incomingRequests: [],
     outgoingRequests: []
   }
-  /** 好友请求轮询定时器（后端不推送好友请求事件，需要前端定时拉取） */
-  private pollTimer: ReturnType<typeof setTimeout> | null = null
-  /** 当前轮询间隔（毫秒），429 时自适应延长 */
-  private pollIntervalMs = MatrixFriendSync.POLL_INTERVAL
   /** 连接状态变更回调引用（用于注销） */
   private connectionStateCallback: ((...args: unknown[]) => void) | null = null
   /** 防止 handleClientReady 并发重试 */
@@ -61,7 +51,24 @@ export class MatrixFriendSync {
   /** 同步完成后抑制下一次轮询的 emit，避免 client 重置后重复触发 */
   private suppressNextPollEmit = false
 
-  constructor(private readonly emit: (event: string, data?: unknown) => void) {}
+  private readonly poller: FriendRequestPoller
+
+  constructor(private readonly emit: (event: string, data?: unknown) => void) {
+    this.poller = new FriendRequestPoller({
+      getState: () => this.syncState,
+      setState: (state) => {
+        this.syncState = state
+      },
+      isManagerReady: () => !!this.friendManager && this.managerStarted,
+      refreshFromManager: () => this.updateSyncState(),
+      emit: this.emit,
+      consumeSuppressNextPollEmit: () => {
+        if (!this.suppressNextPollEmit) return false
+        this.suppressNextPollEmit = false
+        return true
+      }
+    })
+  }
 
   /** 初始化好友同步：注册连接状态监听，客户端重建后自动重试获取 FriendManager。 */
   async initialize(): Promise<void> {
@@ -376,100 +383,12 @@ export class MatrixFriendSync {
    * 使用自适应间隔：429 限流时自动延长间隔，成功后恢复。
    */
   private startPolling(): void {
-    this.stopPolling()
-    this.scheduleNextPoll()
-  }
-
-  private scheduleNextPoll(): void {
-    this.pollTimer = setTimeout(async () => {
-      try {
-        const wasRateLimited = await this.pollFriendRequests()
-        if (wasRateLimited) {
-          this.pollIntervalMs = Math.min(this.pollIntervalMs * 2, MatrixFriendSync.POLL_MAX_INTERVAL)
-          logger.info(`[MatrixFriend] 轮询间隔延长至 ${this.pollIntervalMs / 1000}s（429 限流）`)
-        } else {
-          this.pollIntervalMs = MatrixFriendSync.POLL_INTERVAL
-        }
-      } catch (err) {
-        logger.warn(`[MatrixFriend] 轮询好友请求失败: ${err}`)
-      }
-      this.scheduleNextPoll()
-    }, this.pollIntervalMs)
+    this.poller.start()
   }
 
   /** 停止好友请求轮询 */
   private stopPolling(): void {
-    if (this.pollTimer !== null) {
-      clearTimeout(this.pollTimer)
-      this.pollTimer = null
-    }
-  }
-
-  /** 轮询好友请求，检测新增/变更的请求。返回 true 表示被 429 限流。 */
-  private async pollFriendRequests(): Promise<boolean> {
-    const prevIncomingIds = new Set(this.syncState.incomingRequests.map((r) => r.user_id))
-    const prevOutgoingIds = new Set(this.syncState.outgoingRequests.map((r) => r.user_id))
-    const prevFriendIds = new Set(this.syncState.friends.map((f) => getFriendUserId(f)).filter(Boolean))
-
-    let wasRateLimited = false
-
-    if (this.friendManager && this.managerStarted) {
-      // FriendManager 可用时，通过 SDK 拉取
-      await this.updateSyncState()
-    } else {
-      // FriendManager 不可用时，通过 REST API 拉取
-      try {
-        const pending = await synapseFriendExtensionService.getPendingRequests()
-        this.syncState = {
-          ...this.syncState,
-          incomingRequests: (pending.incoming ?? []).map((r) => normalizeSynapseFriendRequest(r, 'incoming')),
-          outgoingRequests: (pending.outgoing ?? []).map((r) => normalizeSynapseFriendRequest(r, 'outgoing'))
-        }
-      } catch (err) {
-        wasRateLimited =
-          isHttpStatusError(err, 429) || isMatrixErrcode(err, 'M_LIMIT_EXCEEDED') || isErrorReason(err, 'rate_limited')
-        logger.warn(`[MatrixFriend] REST API 轮询好友请求失败: ${err}`)
-        return wasRateLimited
-      }
-    }
-
-    // 首次轮询（client 重置后）只更新状态不触发事件，避免将已有请求误识别为"新增"
-    if (this.suppressNextPollEmit) {
-      this.suppressNextPollEmit = false
-      return false
-    }
-
-    // 检测新增的入站好友请求
-    const newIncoming = this.syncState.incomingRequests.filter((r) => !prevIncomingIds.has(r.user_id))
-    for (const request of newIncoming) {
-      this.emit('requestReceived', request)
-    }
-    if (newIncoming.length > 0) {
-      logger.info(`[MatrixFriend] 轮询发现 ${newIncoming.length} 个新好友请求`)
-    }
-
-    // 检测出站请求变化
-    const newOutgoing = this.syncState.outgoingRequests.filter((r) => !prevOutgoingIds.has(r.user_id))
-
-    // K-72：好友关系可能由对端发起删除/通过（服务端不推送事件），轮询需要对比好友列表
-    // 变化：删除项触发 friendRemoved 并失效好友缓存，列表变化统一触发 sync 刷新 UI。
-    const currentFriendIds = new Set(this.syncState.friends.map((f) => getFriendUserId(f)).filter(Boolean))
-    const removedFriendIds = [...prevFriendIds].filter((id) => !currentFriendIds.has(id))
-    const addedFriendIds = [...currentFriendIds].filter((id) => !prevFriendIds.has(id))
-    for (const userId of removedFriendIds) {
-      this.emit('friendRemoved', userId)
-      logger.info(`[MatrixFriend] 轮询同步：好友已移除 ${userId}`)
-    }
-    const friendsChanged = removedFriendIds.length > 0 || addedFriendIds.length > 0
-    // 新增/移除都让好友读取缓存失效：否则对端通过后 getFriends() 可能仍命中旧缓存
-    if (friendsChanged) {
-      bumpFriendsGeneration()
-    }
-    if (newIncoming.length > 0 || newOutgoing.length > 0 || friendsChanged) {
-      this.emit('sync', this.syncState)
-    }
-
-    return wasRateLimited
+    this.poller.stop()
   }
 
   /** 执行好友列表同步

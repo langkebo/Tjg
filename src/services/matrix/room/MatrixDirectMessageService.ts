@@ -117,14 +117,6 @@ class MatrixDirectMessageService extends BaseMatrixService {
   }
 
   /** 获取所有私聊房间信息列表；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDMRooms(): Promise<DmRoomInfo[]>
-  /** 获取所有私聊房间信息列表；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDMRooms(throwOnError: boolean): Promise<DmRoomInfo[]>
-  /** 获取所有私聊房间信息列表；`throwOnError` 为 true 时失败抛出异常。 */
-  async getDMRooms(throwOnError: true): Promise<DmRoomInfo[]>
-  /** 获取所有私聊房间信息列表；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDMRooms(throwOnError: false): Promise<DmRoomInfo[]>
-  /** 获取所有私聊房间信息列表；`throwOnError` 为 false 时失败返回空数组。 */
   async getDMRooms(throwOnError = true): Promise<DmRoomInfo[]> {
     const manager = this.getManager()
     if (!manager) {
@@ -151,14 +143,6 @@ class MatrixDirectMessageService extends BaseMatrixService {
     }
   }
 
-  /** 获取与指定用户的私聊房间 ID；不存在或失败且 `throwOnError` 为 false 时返回 null。 */
-  async getDmForUser(userId: string): Promise<string | null>
-  /** 获取与指定用户的私聊房间 ID；不存在或失败且 `throwOnError` 为 false 时返回 null。 */
-  async getDmForUser(userId: string, throwOnError: boolean): Promise<string | null>
-  /** 获取与指定用户的私聊房间 ID；`throwOnError` 为 true 时失败抛出异常。 */
-  async getDmForUser(userId: string, throwOnError: true): Promise<string | null>
-  /** 获取与指定用户的私聊房间 ID；`throwOnError` 为 false 时失败返回 null。 */
-  async getDmForUser(userId: string, throwOnError: false): Promise<string | null>
   /** 获取与指定用户的私聊房间 ID；不存在或失败且 `throwOnError` 为 false 时返回 null。 */
   async getDmForUser(userId: string, throwOnError = true): Promise<string | null> {
     const manager = this.getManager()
@@ -218,14 +202,6 @@ class MatrixDirectMessageService extends BaseMatrixService {
   }
 
   /** 获取指定房间的私聊信息；管理器未就绪且 `throwOnError` 为 false 时返回 null。 */
-  async getDmRoomInfo(roomId: string): Promise<DmRoomInfo | null>
-  /** 获取指定房间的私聊信息；管理器未就绪且 `throwOnError` 为 false 时返回 null。 */
-  async getDmRoomInfo(roomId: string, throwOnError: boolean): Promise<DmRoomInfo | null>
-  /** 获取指定房间的私聊信息；管理器未就绪且 `throwOnError` 为 true 时抛出异常。 */
-  async getDmRoomInfo(roomId: string, throwOnError: true): Promise<DmRoomInfo | null>
-  /** 获取指定房间的私聊信息；管理器未就绪且 `throwOnError` 为 false 时返回 null。 */
-  async getDmRoomInfo(roomId: string, throwOnError: false): Promise<DmRoomInfo | null>
-  /** 获取指定房间的私聊信息；管理器未就绪且 `throwOnError` 为 false 时返回 null。 */
   async getDmRoomInfo(roomId: string, throwOnError = true): Promise<DmRoomInfo | null> {
     const manager = this.getManager()
     if (!manager) {
@@ -238,26 +214,10 @@ class MatrixDirectMessageService extends BaseMatrixService {
   }
 
   /** 获取全部私聊房间信息列表（委托 getDMRooms）；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDmRoomInfos(): Promise<DmRoomInfo[]>
-  /** 获取全部私聊房间信息列表（委托 getDMRooms）；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDmRoomInfos(throwOnError: boolean): Promise<DmRoomInfo[]>
-  /** 获取全部私聊房间信息列表（委托 getDMRooms）；`throwOnError` 为 true 时失败抛出异常。 */
-  async getDmRoomInfos(throwOnError: true): Promise<DmRoomInfo[]>
-  /** 获取全部私聊房间信息列表（委托 getDMRooms）；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDmRoomInfos(throwOnError: false): Promise<DmRoomInfo[]>
-  /** 获取全部私聊房间信息列表（委托 getDMRooms）；`throwOnError` 为 false 时失败返回空数组。 */
   async getDmRoomInfos(throwOnError = true): Promise<DmRoomInfo[]> {
     return this.getDMRooms(throwOnError)
   }
 
-  /** 批量获取指定用户对应的私聊 Room 对象列表；throwOnError 默认为 true，为 false 时失败返回空数组。 */
-  async getDmRoomsByUserIds(userIds: string[]): Promise<Room[]>
-  /** 批量获取指定用户对应的私聊 Room 对象列表；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDmRoomsByUserIds(userIds: string[], throwOnError: boolean): Promise<Room[]>
-  /** 批量获取指定用户对应的私聊 Room 对象列表；`throwOnError` 为 true 时失败抛出异常。 */
-  async getDmRoomsByUserIds(userIds: string[], throwOnError: true): Promise<Room[]>
-  /** 批量获取指定用户对应的私聊 Room 对象列表；`throwOnError` 为 false 时失败返回空数组。 */
-  async getDmRoomsByUserIds(userIds: string[], throwOnError: false): Promise<Room[]>
   /** 批量获取指定用户对应的私聊 Room 对象列表；`throwOnError` 为 false 时失败返回空数组。 */
   async getDmRoomsByUserIds(userIds: string[], throwOnError = true): Promise<Room[]> {
     const manager = this.getManager()

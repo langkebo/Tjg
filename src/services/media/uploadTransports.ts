@@ -1,6 +1,7 @@
 import { Channel } from '@tauri-apps/api/core'
 import { readFile, writeFile } from '@tauri-apps/plugin-fs'
 import { TauriCommand } from '@/enums'
+import type { ServerUploadProgress } from '@/services/performance/ChunkUploadService'
 import { resolveUploadMimeType, sniffMimeTypeByBytes } from '@/utils/FileType'
 import { extractFileName } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
@@ -44,11 +45,13 @@ function extractMediaId(mxcUrl: string): string {
 export async function uploadFileViaMatrix(
   file: File,
   onProgress?: (pct: number) => void,
-  options: MatrixNativeUploadOptions = {}
+  options: MatrixNativeUploadOptions = {},
+  onServerProgress?: (progress: ServerUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   // 动态 import：`useUpload` 被大量首屏组件引用，静态引入会拖入整个媒体服务依赖图
   const { matrixMediaService } = await import('@/services/matrix/media/MatrixMediaService')
-  const result = await matrixMediaService.uploadFile(file, onProgress)
+  const result = await matrixMediaService.uploadFile(file, onProgress, onServerProgress, signal)
   const mediaId = extractMediaId(result.contentUri)
   if (options.downloadUrlPrefix && mediaId) {
     return `${options.downloadUrlPrefix}${mediaId}`
@@ -62,13 +65,23 @@ export async function uploadFileViaMatrix(
 export async function uploadPathViaMatrix(
   path: string,
   mimeType?: string,
-  options: MatrixNativeUploadOptions = {}
+  options: MatrixNativeUploadOptions = {},
+  onProgress?: (pct: number) => void,
+  onServerProgress?: (progress: ServerUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<string> {
+  if (signal?.aborted) throw new DOMException('Upload aborted', 'AbortError')
   const bytes = isAbsoluteFsPath(path) ? await readFile(path) : await readFile(path, { baseDir: getCacheBaseDir() })
   const name = extractFileName(path) || `upload-${Date.now()}`
   const resolvedType =
     resolveUploadMimeType(mimeType, name, '') || sniffMimeTypeByBytes(bytes) || 'application/octet-stream'
-  return await uploadFileViaMatrix(new File([bytes], name, { type: resolvedType }), undefined, options)
+  return await uploadFileViaMatrix(
+    new File([bytes], name, { type: resolvedType }),
+    onProgress,
+    options,
+    onServerProgress,
+    signal
+  )
 }
 
 /**

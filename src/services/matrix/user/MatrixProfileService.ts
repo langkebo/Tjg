@@ -1,73 +1,29 @@
 import { resolveUploadMimeTypeFromFile } from '@/utils/FileType'
 import { createLogger } from '@/utils/Logger'
 
+export { ExtendedProfileUnsupportedError, type MatrixExtendedProfile } from './matrixExtendedProfile'
+export { type UseProfileResult, useProfile } from './matrixProfileComposable'
+export type { MatrixProfile, ProfileUpdatePayload, ProfileUpdatesPayload } from './matrixProfileTypes'
+
 const logger = createLogger('MatrixProfile')
 
-import type { Ref } from 'vue'
-import { ref } from 'vue'
 import { extractErrorHttpStatus, isMatrixErrcode } from '@/common/errors'
-import type { IContent, MatrixClient, Room, RoomMember } from '@/services/matrix/sdk'
+import type { MatrixClient } from '@/services/matrix/sdk'
 import { BaseMatrixService } from '../BaseMatrixService'
-import { safeGet } from '../MatrixRequestHelper'
-import { PREFIX_UNSTABLE } from '../paths/prefixes'
-import { Direction, EventType, MatrixEvent } from '../sdk'
-
-/** MSC4133 扩展资料中本项目会展示/编辑的已知字段。 */
-const EXTENDED_PROFILE_FIELDS = [
-  'sex',
-  'resume',
-  'region',
-  'birthday',
-  'displayBirthdayTag',
-  'displayAge',
-  'displayConstellation'
-] as const
-
-interface MatrixProfile {
-  userId: string
-  displayname?: string | undefined
-  avatarUrl?: string | undefined
-}
-
-/** MSC4204 profile_updates 扩展中的单个用户资料载荷。 */
-export interface ProfileUpdatePayload {
-  displayname?: string | null
-  avatar_url?: string | null
-  updated_ts?: number
-}
-
-/** MSC4204 profile_updates 扩展响应载荷；值为 null 表示 LEFT_ROOM。 */
-export interface ProfileUpdatesPayload {
-  users?: Record<string, ProfileUpdatePayload | null>
-}
+import {
+  deleteMatrixExtendedProfileField,
+  fetchMatrixExtendedProfile,
+  type MatrixExtendedProfile,
+  setMatrixExtendedProfileField,
+  updateMatrixExtendedProfile
+} from './matrixExtendedProfile'
+import type { MatrixProfile, ProfileUpdatePayload } from './matrixProfileTypes'
+import { applyMemberProfileState } from './profileStateMutation'
 
 /** 本地已知的最新用户资料，用于抵消 sliding sync required_state 对成员状态的回写。 */
 interface ProfileOverrideSnapshot {
   displayName: string
   avatarUrl: string | undefined
-}
-
-/** 扩展资料中允许出现的嵌套对象值（MSC4133 自定义字段内容不定）。 */
-type ExtendedProfileObject = { [key: string]: unknown }
-
-interface MatrixExtendedProfile {
-  sex?: number
-  resume?: string
-  region?: string
-  birthday?: string
-  displayBirthdayTag?: boolean
-  displayAge?: boolean
-  displayConstellation?: boolean
-  [key: string]: string | number | boolean | null | undefined | ExtendedProfileObject | Array<unknown>
-}
-
-export class ExtendedProfileUnsupportedError extends Error {
-  code = 'EXTENDED_PROFILE_UNSUPPORTED'
-
-  constructor(message = 'Extended profile is not supported by the server') {
-    super(message)
-    this.name = 'ExtendedProfileUnsupportedError'
-  }
 }
 
 interface UploadContentResponse {
@@ -103,14 +59,6 @@ class MatrixProfileService extends BaseMatrixService {
     return () => {
       this.profileUpdateListeners.delete(listener)
     }
-  }
-
-  private isUnsupportedExtendedProfileError(err: unknown): boolean {
-    return isMatrixErrcode(err, 'M_UNRECOGNIZED') || extractErrorHttpStatus(err) === 501
-  }
-
-  private isMissingExtendedProfileError(err: unknown): boolean {
-    return extractErrorHttpStatus(err) === 404 || isMatrixErrcode(err, 'M_NOT_FOUND')
   }
 
   /**
@@ -210,67 +158,9 @@ class MatrixProfileService extends BaseMatrixService {
   /**
    * 获取用户扩展资料（个性签名、地区、生日等自定义字段）。
    * 服务器未实现该接口或资料不存在时统一返回空对象，不抛出。
-   *
-   * 部分服务端（如当前 synapse-rust）在 v3 `GET /profile/{userId}` 只返回标准字段，
-   * 扩展字段仍存放在 MSC4133 整包文档端点中；此时回退读取该文档并与基础响应合并。
    */
   async getExtendedProfile(userId: string): Promise<MatrixExtendedProfile> {
-    try {
-      const client = this.getClient()
-      const profileManager = client.getProfileManager()
-      const response = await profileManager.getExtendedProfile(userId)
-      if (!response || typeof response !== 'object' || Array.isArray(response)) {
-        return {}
-      }
-      const baseProfile = response as MatrixExtendedProfile
-      if (this.hasKnownExtendedProfileField(baseProfile)) {
-        return baseProfile
-      }
-      const extendedDocument = await this.fetchExtendedProfileDocument(userId)
-      if (!extendedDocument) {
-        return baseProfile
-      }
-      return { ...extendedDocument, ...baseProfile }
-    } catch (err) {
-      if (this.isUnsupportedExtendedProfileError(err)) {
-        logger.info(`服务器不支持扩展资料接口，返回空对象: ${userId}`)
-        return {}
-      }
-      if (this.isMissingExtendedProfileError(err)) {
-        logger.info(`扩展资料不存在，返回空对象: ${userId}`)
-        return {}
-      }
-      logger.error(`获取扩展资料失败: ${userId}, ${err}`)
-      throw err
-    }
-  }
-
-  private hasKnownExtendedProfileField(profile: MatrixExtendedProfile): boolean {
-    return EXTENDED_PROFILE_FIELDS.some((field) => profile[field] !== undefined)
-  }
-
-  /**
-   * 读取 MSC4133 整包扩展资料文档（稳定版 v3 profile 未合并扩展字段时的兜底）。
-   * 端点不可用或返回异常时返回 null，由调用方保留基础资料响应。
-   * 路径需配 unstable 前缀，避免被默认 v3 前缀二次拼接。
-   */
-  private async fetchExtendedProfileDocument(userId: string): Promise<MatrixExtendedProfile | null> {
-    try {
-      const response = await safeGet<unknown>(`/uk.tcpip.msc4133/profile/${encodeURIComponent(userId)}`, undefined, {
-        prefix: PREFIX_UNSTABLE
-      })
-      if (!response || typeof response !== 'object' || Array.isArray(response)) {
-        return null
-      }
-      return response as MatrixExtendedProfile
-    } catch (err) {
-      if (this.isUnsupportedExtendedProfileError(err) || this.isMissingExtendedProfileError(err)) {
-        logger.info(`扩展资料整包端点不可用，保留基础资料响应: ${userId}`)
-        return null
-      }
-      logger.warn(`读取扩展资料整包端点失败，保留基础资料响应: ${userId}, ${err}`)
-      return null
-    }
+    return await fetchMatrixExtendedProfile(this.getClient(), userId)
   }
 
   /**
@@ -278,18 +168,7 @@ class MatrixProfileService extends BaseMatrixService {
    * 服务器不支持该接口时抛出 ExtendedProfileUnsupportedError，供上层降级。
    */
   async setExtendedProfileField(userId: string, keyName: string, value: unknown): Promise<void> {
-    try {
-      const client = this.getClient()
-      const profileManager = client.getProfileManager()
-      await profileManager.setExtendedProfilePropertyForUser(userId, keyName, value)
-      logger.info(`设置扩展资料字段成功: ${userId}/${keyName}`)
-    } catch (err) {
-      if (this.isUnsupportedExtendedProfileError(err)) {
-        throw new ExtendedProfileUnsupportedError()
-      }
-      logger.error(`设置扩展资料字段失败: ${userId}/${keyName}, ${err}`)
-      throw err
-    }
+    await setMatrixExtendedProfileField(this.getClient(), userId, keyName, value)
   }
 
   /**
@@ -297,22 +176,7 @@ class MatrixProfileService extends BaseMatrixService {
    * 字段本就不存在时视为成功（幂等）；服务器不支持时抛 ExtendedProfileUnsupportedError。
    */
   async deleteExtendedProfileField(userId: string, keyName: string): Promise<void> {
-    try {
-      const client = this.getClient()
-      const profileManager = client.getProfileManager()
-      await profileManager.deleteExtendedProfilePropertyForUser(userId, keyName)
-      logger.info(`删除扩展资料字段成功: ${userId}/${keyName}`)
-    } catch (err) {
-      if (this.isUnsupportedExtendedProfileError(err)) {
-        throw new ExtendedProfileUnsupportedError()
-      }
-      if (this.isMissingExtendedProfileError(err)) {
-        logger.info(`扩展资料字段不存在，跳过删除: ${userId}/${keyName}`)
-        return
-      }
-      logger.error(`删除扩展资料字段失败: ${userId}/${keyName}, ${err}`)
-      throw err
-    }
+    await deleteMatrixExtendedProfileField(this.getClient(), userId, keyName)
   }
 
   /**
@@ -325,19 +189,7 @@ class MatrixProfileService extends BaseMatrixService {
     if (!userId) {
       throw new Error(this.t('matrix_error.account.cannot_get_user_id'))
     }
-
-    const entries = Object.entries(fields)
-    await Promise.all(
-      entries.map(async ([key, value]) => {
-        if (value === undefined || value === null || value === '') {
-          await this.deleteExtendedProfileField(userId, key)
-          return
-        }
-        await this.setExtendedProfileField(userId, key, value)
-      })
-    )
-
-    return await this.getExtendedProfile(userId)
+    return await updateMatrixExtendedProfile(client, userId, fields)
   }
 
   /**
@@ -425,14 +277,14 @@ class MatrixProfileService extends BaseMatrixService {
         const nextAvatarUrl = shouldRefreshAvatar ? fetchedAvatarUrl : currentAvatarUrl
         const profileChanged = nextDisplayName !== currentDisplayName || nextAvatarUrl !== currentAvatarUrl
         if (!profileChanged) {
-          this.applyMemberProfileState(room, member, currentDisplayName, currentAvatarUrl)
+          applyMemberProfileState(room, member, currentDisplayName, currentAvatarUrl)
           continue
         }
         this.profileOverrides.set(member.userId, {
           displayName: nextDisplayName,
           avatarUrl: nextAvatarUrl
         })
-        this.applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl, true)
+        applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl, true)
         changedCount++
         logger.info(`[MatrixProfile] 已按最新资料刷新房间成员: ${roomId}/${member.userId}`)
       } catch (err) {
@@ -480,10 +332,10 @@ class MatrixProfileService extends BaseMatrixService {
         if (!profileChanged) {
           // SDK 的成员状态可能已被下一次 sync 的 required_state 覆盖回旧值：
           // 静默补写本地状态，不重复通知 UI。
-          this.applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl)
+          applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl)
           continue
         }
-        this.applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl, true)
+        applyMemberProfileState(room, member, nextDisplayName, nextAvatarUrl, true)
         changedRoomIds.add(room.roomId)
         logger.info(`[MatrixProfile] 已按 profile_updates 扩展刷新房间成员: ${room.roomId}/${userId}`)
       }
@@ -529,139 +381,13 @@ class MatrixProfileService extends BaseMatrixService {
       for (const room of rooms) {
         const member = room.getMember?.(userId)
         if (member?.membership !== 'join') continue
-        if (this.applyMemberProfileState(room, member, snapshot.displayName, snapshot.avatarUrl)) {
+        if (applyMemberProfileState(room, member, snapshot.displayName, snapshot.avatarUrl)) {
           applied++
         }
       }
     }
     return applied
   }
-
-  /** 将最新昵称/头像写回成员状态事件；无变化返回 false。 */
-  private applyMemberProfileState(
-    room: Room,
-    member: RoomMember,
-    nextDisplayName: string,
-    nextAvatarUrl?: string,
-    force = false
-  ): boolean {
-    const currentAvatarUrl = member.getMxcAvatarUrl() || undefined
-    if (!force && nextDisplayName === member.rawDisplayName && nextAvatarUrl === currentAvatarUrl) {
-      return false
-    }
-
-    const existingContent: IContent = member.events.member?.getContent() ?? {}
-    const nextContent: IContent = {
-      ...existingContent,
-      membership: existingContent.membership || member.membership || 'join',
-      displayname: nextDisplayName
-    }
-    if (nextAvatarUrl) {
-      nextContent.avatar_url = nextAvatarUrl
-    } else {
-      delete nextContent.avatar_url
-    }
-
-    const refreshEvent = new MatrixEvent({
-      type: EventType.RoomMember,
-      room_id: room.roomId,
-      state_key: member.userId,
-      sender: member.userId,
-      event_id: `$local-profile-refresh-${member.userId}-${Date.now()}`,
-      origin_server_ts: Date.now(),
-      content: nextContent
-    })
-    room.getLiveTimeline().getState(Direction.Forward)?.setStateEvents([refreshEvent])
-    return true
-  }
 }
 
 export const profileService = new MatrixProfileService()
-
-interface UseProfileResult {
-  profile: Ref<MatrixProfile | null>
-  isLoading: Ref<boolean>
-  error: Ref<string | null>
-  getProfile: (userId: string) => Promise<MatrixProfile>
-  setDisplayName: (displayName: string) => Promise<void>
-  setAvatarUrl: (avatarUrl: string) => Promise<void>
-  uploadAvatar: (file: Blob | File) => Promise<string>
-}
-
-/**
- * 资料编辑组合式函数。
- * 在 profileService 之上维护 loading / error 状态，并在写入成功后同步本地 profile 缓存。
- */
-export function useProfile(): UseProfileResult {
-  const profile = ref<MatrixProfile | null>(null)
-  const isLoading = ref(false)
-  const errorMessage = ref<string | null>(null)
-
-  const runWithLoading = async <T>(operation: () => Promise<T>): Promise<T> => {
-    isLoading.value = true
-    errorMessage.value = null
-    try {
-      return await operation()
-    } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : '操作失败'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  const getProfile = async (userId: string): Promise<MatrixProfile> => {
-    return await runWithLoading(async () => {
-      const result = await profileService.getProfile(userId)
-      profile.value = result
-      return result
-    })
-  }
-
-  const setDisplayName = async (displayName: string): Promise<void> => {
-    await runWithLoading(async () => {
-      await profileService.setDisplayName(displayName)
-      if (profile.value) {
-        profile.value = {
-          ...profile.value,
-          displayname: displayName
-        }
-      }
-    })
-  }
-
-  const setAvatarUrl = async (avatarUrl: string): Promise<void> => {
-    await runWithLoading(async () => {
-      await profileService.setAvatarUrl(avatarUrl)
-      if (profile.value) {
-        profile.value = {
-          ...profile.value,
-          avatarUrl
-        }
-      }
-    })
-  }
-
-  const uploadAvatar = async (file: Blob | File): Promise<string> => {
-    return await runWithLoading(async () => {
-      const avatarUrl = await profileService.uploadAndSetAvatar(file)
-      if (profile.value) {
-        profile.value = {
-          ...profile.value,
-          avatarUrl
-        }
-      }
-      return avatarUrl
-    })
-  }
-
-  return {
-    profile,
-    isLoading,
-    error: errorMessage,
-    getProfile,
-    setDisplayName,
-    setAvatarUrl,
-    uploadAvatar
-  }
-}

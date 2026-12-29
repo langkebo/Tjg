@@ -38,8 +38,18 @@ const { chatMessages } = vi.hoisted(() => ({
 }))
 
 const deleteMsgMock = vi.fn()
+const syncSessionPreviewFromVisibleMessagesMock = vi.fn()
 vi.mock('@/stores/domains/chat/chat', () => ({
-  useChatStore: () => ({ getMessage: (id: string) => chatMessages[id], deleteMsg: deleteMsgMock })
+  useChatStore: () => ({
+    getMessage: (id: string) => chatMessages[id],
+    deleteMsg: deleteMsgMock,
+    syncSessionPreviewFromVisibleMessages: syncSessionPreviewFromVisibleMessagesMock
+  })
+}))
+
+const purgeNoticeMock = vi.fn()
+vi.mock('@/stores/domains/chat/inAppMessageNotice', () => ({
+  useInAppMessageNoticeStore: () => ({ purge: purgeNoticeMock })
 }))
 
 const getBurnSettingsMock = vi.fn()
@@ -91,7 +101,9 @@ vi.mock('@/services/matrix/messaging/MatrixReceiptService', () => ({
   }
 }))
 
-const { useBurnAfterRead, _resetBurnCacheForTesting } = await import('@/composables/useBurnAfterRead')
+const { useBurnAfterRead, syncRoomBurnSettings, _resetBurnCacheForTesting } = await import(
+  '@/composables/useBurnAfterRead'
+)
 
 describe('useBurnAfterRead', () => {
   beforeEach(() => {
@@ -162,6 +174,29 @@ describe('useBurnAfterRead', () => {
       expect(await burnNow('!room:test', '')).toBe(false)
       expect(burnMessageMock).not.toHaveBeenCalled()
     })
+
+    it('焚毁成功后同步回退会话摘要并剔除应用内通知条（D-57）', async () => {
+      burnMessageMock.mockResolvedValue(true)
+      syncSessionPreviewFromVisibleMessagesMock.mockClear()
+      purgeNoticeMock.mockClear()
+      const { burnNow } = useBurnAfterRead()
+
+      expect(await burnNow('!room:test', '$event5')).toBe(true)
+      expect(syncSessionPreviewFromVisibleMessagesMock).toHaveBeenCalledTimes(1)
+      expect(purgeNoticeMock).toHaveBeenCalledWith(['$event5'])
+    })
+
+    it('会话摘要回退抛错不阻断焚毁主流程（D-57）', async () => {
+      burnMessageMock.mockResolvedValue(true)
+      syncSessionPreviewFromVisibleMessagesMock.mockImplementationOnce(() => {
+        throw new Error('store not ready')
+      })
+      purgeNoticeMock.mockClear()
+      const { burnNow } = useBurnAfterRead()
+
+      expect(await burnNow('!room:test', '$event6')).toBe(true)
+      expect(purgeNoticeMock).toHaveBeenCalledWith(['$event6'])
+    })
   })
 
   describe('isRoomBurnEnabled', () => {
@@ -231,6 +266,19 @@ describe('useBurnAfterRead', () => {
       const instanceB = useBurnAfterRead()
       expect(instanceB.isRoomBurnEnabled('room-refresh')).toBe(true)
       expect(instanceB.getRoomBurnDuration('room-refresh')).toBe(30)
+    })
+  })
+
+  describe('syncRoomBurnSettings', () => {
+    it('forceRefresh 时绕过 SDK 缓存写入房间开关与时长', async () => {
+      getBurnSettingsMock.mockResolvedValue({ enabled: true, burnAfterMs: 60000 })
+
+      await syncRoomBurnSettings('room-sync', { forceRefresh: true })
+
+      expect(getBurnSettingsMock).toHaveBeenCalledWith('room-sync', false, { forceRefresh: true })
+      const { isRoomBurnEnabled, getRoomBurnDuration } = useBurnAfterRead()
+      expect(isRoomBurnEnabled('room-sync')).toBe(true)
+      expect(getRoomBurnDuration('room-sync')).toBe(60)
     })
   })
 
@@ -468,7 +516,7 @@ describe('useBurnAfterRead', () => {
       getBurnSettingsMock.mockResolvedValue({ enabled: false, burnAfterMs: 0 })
       const { markMessageRead } = useBurnAfterRead()
       const result = await markMessageRead('msg-1', 'room-1')
-      expect(getBurnSettingsMock).toHaveBeenCalledWith('room-1')
+      expect(getBurnSettingsMock).toHaveBeenCalledWith('room-1', false, { forceRefresh: true })
       expect(markBurnReadMock).not.toHaveBeenCalled()
       expect(result).toBe(false)
     })

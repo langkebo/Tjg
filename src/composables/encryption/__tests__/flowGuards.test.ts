@@ -35,7 +35,9 @@ import { useKeyBackupFlow } from '../useKeyBackupFlow'
 describe('encryption flow in-flight guard', () => {
   it('createBackup double-click only executes once', async () => {
     const resolvers: Array<() => void> = []
-    cryptoMock.setupKeyBackup.mockImplementation(() => new Promise<void>((r) => resolvers.push(r)))
+    cryptoMock.createSecureBackup.mockImplementation(
+      () => new Promise<{ recoveryKey: string }>((r) => resolvers.push(() => r({ recoveryKey: 'key' })))
+    )
     const flow = useKeyBackupFlow()
 
     const first = flow.createBackup()
@@ -46,7 +48,7 @@ describe('encryption flow in-flight guard', () => {
     }
     const [r1, r2] = await Promise.all([first, second])
 
-    expect(cryptoMock.setupKeyBackup).toHaveBeenCalledTimes(1)
+    expect(cryptoMock.createSecureBackup).toHaveBeenCalledTimes(1)
     expect(r1).toBe(true)
     expect(r2).toBe(false)
   })

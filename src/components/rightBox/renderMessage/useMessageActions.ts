@@ -2,6 +2,7 @@ import type { ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { EmojiMenuItem } from '@/composables/chat/emojiMenuData'
 import { resolveEmojiReactionKey } from '@/composables/chat/emojiMenuData'
+import { retryFileUploadTask } from '@/composables/chat/fileUploadTaskRegistry'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useClipboard } from '@/composables/common/useClipboard'
 import { MessageStatusEnum, MsgEnum } from '@/enums'
@@ -32,6 +33,10 @@ export const useMessageActions = (options: UseMessageActionsOptions) => {
 
     const { id, roomId, body: rawBody, type } = item.message
     const msgBody = toSafeBody(rawBody)
+
+    // 上传阶段失败/取消的消息没有 url，不能走普通重发逻辑，交给上传链路重新上传。
+    const isUploadFailure = !msgBody.url && [MsgEnum.FILE, MsgEnum.IMAGE, MsgEnum.VIDEO, MsgEnum.AUDIO].includes(type)
+    if (isUploadFailure && retryFileUploadTask(id)) return
 
     chatStore.updateMsg({
       msgId: id,

@@ -177,7 +177,7 @@ import ChatLoadMoreIndicator from './ChatLoadMoreIndicator.vue'
 import ChatMessageList from './ChatMessageList.vue'
 import ChatModals from './ChatModals.vue'
 import ChatRoomSearch from './ChatRoomSearch.vue'
-import { clearReplyOnChatAreaClick } from './chatMainHelpers'
+import { clearReplyOnChatAreaClick, resolveLiveFailureMessage } from './chatMainHelpers'
 import PinMessageSelector from './PinMessageSelector.vue'
 
 const FileUploadProgress = defineAsyncComponent(() => import('@/components/rightBox/FileUploadProgress.vue'))
@@ -268,19 +268,7 @@ const {
   floatButtonStyle
 } = useChatViewport({ onScroll: (event) => selfEmit('scroll', event) })
 
-/** 实时帧失败按归类给出可行动文案；无法归类时回落通用描述，不猜原因 */
-const liveFailureMessage = computed(() => {
-  switch (liveFailure.value?.category) {
-    case 'network':
-      return t('home.chat_main.live_update_failed_network')
-    case 'permission':
-      return t('home.chat_main.live_update_failed_permission')
-    case 'server':
-      return t('home.chat_main.live_update_failed_server')
-    default:
-      return t('home.chat_main.live_update_failed')
-  }
-})
+const liveFailureMessage = computed(() => resolveLiveFailureMessage(liveFailure.value?.category, t))
 
 // ===== 私密模式 / 阅后即焚 =====
 const {

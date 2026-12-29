@@ -37,7 +37,8 @@ export type Messages = {
     "completed": "上传完成",
     "server_received": "服务端已接收 {uploaded}/{total} 分片",
     "server_size": "已接收 {uploaded} / {total}",
-    "server_status": "状态: {status}"
+    "server_status": "状态: {status}",
+    "cancel": "取消"
   },
   "voice_recorder": {
     "tap_prefix": "点击",
@@ -396,6 +397,7 @@ export type KeyPaths =
   | "message.file_upload_progress.server_received"
   | "message.file_upload_progress.server_size"
   | "message.file_upload_progress.server_status"
+  | "message.file_upload_progress.cancel"
   | "message.voice_recorder.tap_prefix"
   | "message.voice_recorder.tap_suffix"
   | "message.voice_recorder.recording"

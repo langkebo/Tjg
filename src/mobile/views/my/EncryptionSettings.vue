@@ -450,33 +450,4 @@ onMounted(async () => {
 })
 </script>
 
-<style scoped lang="scss">
-.encryption-settings {
-  padding: 16px 0;
-  background: var(--van-background-2);
-  min-height: 100vh;
-  min-height: 100dvh;
-  :deep(.van-cell-group) {
-    margin-bottom: 16px;
-  }
-}
-
-.trust-degraded-banner {
-  margin: 0 16px 16px;
-  padding: 12px;
-  border-radius: var(--tjg-radius-sm);
-  background-color: var(--tjg-color-warning-bg);
-  color: var(--tjg-color-warning-700);
-}
-
-.trust-degraded-title {
-  font-size: var(--tjg-font-size-base);
-  font-weight: var(--tjg-font-weight-medium);
-  margin-bottom: 4px;
-}
-
-.trust-degraded-desc {
-  font-size: var(--tjg-font-size-sm);
-  line-height: 1.5;
-}
-</style>
+<style scoped lang="scss" src="./EncryptionSettings.scss"></style>

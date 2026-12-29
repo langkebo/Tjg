@@ -20,13 +20,7 @@ import { CLIENT_READY_TIMEOUT_MS } from '@/common/constants'
 import { resolveMatrixRuntimeHomeserverUrl } from '@/services/backend'
 import { useI18nGlobal } from '@/services/i18n'
 import { adminMfaSecretService } from '@/services/matrix/auth/AdminMfaSecretService'
-import { reportExtensionHealth } from '@/services/matrix/extensionHealthSink'
-import {
-  CRITICAL_EXTENSION_IDS,
-  FRIEND_EXTENSION_ID,
-  isExtensionRegistered
-} from '@/services/matrix/extensions/criticalExtensions'
-import { isFriendManagerRegistered } from '@/services/matrix/extensions/managerExtensions'
+import { assertCriticalExtensions } from '@/services/matrix/extensionHealthAssert'
 import { setMatrixClientAccessor } from '@/services/matrix/matrixClientAccessor'
 import { getRuntimeAwareFetchFn } from '@/services/matrix/network/runtimeFetch'
 import type { CryptoCallbacks, MatrixClient } from '@/services/matrix/sdk'
@@ -35,7 +29,6 @@ import { createMatrixStore } from '@/services/matrix/storeFactory'
 import type { ICreateClientOpts } from '@/types/matrix-js-sdk'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
-import { track } from '@/utils/telemetry'
 import type {
   ConnectionState,
   ConnectionStateChangeCallback,
@@ -64,6 +57,8 @@ export class MatrixConnectionManager {
   private config: MatrixClientConfig | null = null
   private readonly stateChangeCallbacks: Set<ConnectionStateChangeCallback> = new Set()
   private resumeCleanup: (() => void) | null = null
+  /** 进行中的初始化任务（single-flight，防止冷启动并发创建两个 client） */
+  private initPromise: Promise<void> | null = null
 
   /**
    * 初始化 MatrixClient 实例
@@ -80,6 +75,9 @@ export class MatrixConnectionManager {
    *   避免 token 刷新时整客户端重建导致 sync 中断、E2EE 重新握手、事件监听器重挂
    */
   async initialize(config: MatrixClientConfig): Promise<void> {
+    // 并发 initialize（冷启动多条启动路径同时触发）共享进行中的创建
+    if (this.initPromise) return this.initPromise
+
     // 身份等价 → 复用现有 client（不 detach 监听器 / 不 stop sync / 不 reset crypto）
     if (this.client && this.config && this.isIdentityEquivalent(config)) {
       // token 旋转：身份不变但 accessToken 变化时，原地更新而非重建
@@ -105,6 +103,17 @@ export class MatrixConnectionManager {
       this.resetState()
     }
 
+    const task = this.createClientAndConfigure(config)
+    this.initPromise = task
+    try {
+      await task
+    } finally {
+      this.initPromise = null
+    }
+  }
+
+  /** 实际创建并配置 MatrixClient（由 initialize 的 single-flight 守卫包裹） */
+  private async createClientAndConfigure(config: MatrixClientConfig): Promise<void> {
     try {
       this.config = config
       this.connectionState = 'CONNECTING'
@@ -174,7 +183,7 @@ export class MatrixConnectionManager {
       // 扩展健康断言：在 client 创建后检测关键扩展是否已注册。
       // 缺失时 warn + 写入 capability store 的 extensionHealth（degraded），
       // 不再被 info 级静默吞掉。UI 层可据此显示降级提示。
-      this.assertCriticalExtensions()
+      assertCriticalExtensions(this.client)
     } catch (err) {
       this.connectionState = 'ERROR'
       logger.error('客户端初始化失败:', err)
@@ -393,74 +402,6 @@ export class MatrixConnectionManager {
    */
   setClient(client: MatrixClient | null): void {
     this.client = client
-  }
-
-  /**
-   * 扩展健康断言：检测关键 SDK 扩展是否已注册到 client。
-   *
-   * 在 initializeManagerExtensions() 后调用。检测结果写入 capability store 的
-   * extensionHealth 字段，UI 层可据此显示降级提示。
-   *
-   * 检测范围由 `CRITICAL_EXTENSION_IDS` 决定——该清单从 SDK 扩展注册表
-   * (`DEFAULT_CORE_EXTENSIONS`) 派生，SDK 新增扩展会自动纳入监控。
-   * FriendManager 保留专用谓词与 `friend_manager_degraded` 遥测契约（O7）。
-   *
-   * 缺失时不 throw（与现有 MatrixFriendService 的 REST 降级策略一致），
-   * 但会 warn 级日志 + 标记 degraded，不再被 info 级静默吞掉。
-   */
-  private assertCriticalExtensions(): void {
-    if (!this.client) return
-
-    const results: Record<string, 'healthy' | 'degraded'> = {}
-    const degradedOthers: string[] = []
-
-    for (const accessor of CRITICAL_EXTENSION_IDS) {
-      // FriendManager 走专用谓词（含 friendManager.start 回退形态），保留 O7 遥测
-      if (accessor === FRIEND_EXTENSION_ID) {
-        const hasFriendManager = isFriendManagerRegistered(this.client)
-        results[accessor] = hasFriendManager ? 'healthy' : 'degraded'
-        if (!hasFriendManager) {
-          logger.warn(
-            '[扩展健康断言] FriendManager 扩展未注册，好友功能将降级到 REST API。' +
-              '可能原因：initializeManagerExtensions 失败或 SDK 版本不兼容。'
-          )
-          track({
-            kind: 'health',
-            name: 'friend_manager_degraded',
-            severity: 'warn',
-            context: {
-              reason: 'getFriendManager_unavailable',
-              fallback: 'rest_api',
-              possibleCause: 'initializeManagerExtensions_failed_or_sdk_incompatible'
-            }
-          })
-        } else {
-          logger.info('[扩展健康断言] FriendManager 扩展已注册')
-        }
-        continue
-      }
-
-      const registered = isExtensionRegistered(this.client, accessor)
-      results[accessor] = registered ? 'healthy' : 'degraded'
-      if (!registered) degradedOthers.push(accessor)
-    }
-
-    if (degradedOthers.length > 0) {
-      // 聚合遥测：一次事件承载全部非 friend 降级，避免逐条刷屏
-      logger.warn(`[扩展健康断言] ${degradedOthers.length} 个 SDK 扩展未注册：${degradedOthers.join(', ')}`)
-      track({
-        kind: 'health',
-        name: 'extension_degraded',
-        severity: 'warn',
-        context: {
-          count: degradedOthers.length,
-          extensions: degradedOthers
-        }
-      })
-    }
-
-    // 通过注入的 sink 写出健康状态（Pinia 可能未初始化，如独立 WebView / 测试环境）
-    reportExtensionHealth(results)
   }
 
   /** 重置连接管理器状态

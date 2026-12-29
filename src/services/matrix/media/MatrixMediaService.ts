@@ -88,11 +88,12 @@ class MatrixMediaServiceClass extends MatrixMediaConfigMethods {
   async uploadFile(
     file: File,
     onProgress?: (progress: number) => void,
-    onServerProgress?: (progress: ServerUploadProgress) => void
+    onServerProgress?: (progress: ServerUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<UploadResult> {
     this.assertClientReady()
     if (this.enableChunkUpload && file.size >= MEDIA_CHUNK_UPLOAD_THRESHOLD_BYTES) {
-      return this.uploadLargeFile(file, onProgress, onServerProgress)
+      return this.uploadLargeFile(file, onProgress, onServerProgress, signal)
     }
     try {
       const mimetype = await resolveUploadMimeTypeFromFile(file, file.name)
@@ -101,7 +102,8 @@ class MatrixMediaServiceClass extends MatrixMediaConfigMethods {
         file,
         createUploadOptions(mimetype, onProgress, file.name),
         onProgress,
-        onServerProgress
+        onServerProgress,
+        signal
       )
       logger.info(`[MatrixMedia] 文件上传成功: ${contentUri}`)
       const telemetry = matrixClientService.getTelemetry()
@@ -120,14 +122,16 @@ class MatrixMediaServiceClass extends MatrixMediaConfigMethods {
   async uploadLargeFile(
     file: File,
     onProgress?: (progress: number) => void,
-    onServerProgress?: (progress: ServerUploadProgress) => void
+    onServerProgress?: (progress: ServerUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<UploadResult> {
     try {
       const mimetype = await resolveUploadMimeTypeFromFile(file, file.name)
       const result = await chunkUploadService.upload({
         file,
         onProgress: (p) => onProgress?.(p.percentage),
-        onServerProgress
+        onServerProgress,
+        signal
       })
       logger.info(`[MatrixMedia] 大文件分块上传成功: ${result.mxcUrl}`)
       const telemetry = matrixClientService.getTelemetry()
@@ -143,7 +147,8 @@ class MatrixMediaServiceClass extends MatrixMediaConfigMethods {
   async uploadEncryptedFile(
     file: File,
     onProgress?: (progress: number) => void,
-    onServerProgress?: (progress: ServerUploadProgress) => void
+    onServerProgress?: (progress: ServerUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<EncryptedUploadResult> {
     this.assertClientReady()
     try {
@@ -161,7 +166,8 @@ class MatrixMediaServiceClass extends MatrixMediaConfigMethods {
         encryptedBlobFile,
         createUploadOptions('application/octet-stream', onProgress, file.name, false),
         onProgress,
-        onServerProgress
+        onServerProgress,
+        signal
       )
       logger.info(`[MatrixMedia] 加密文件上传成功: ${contentUri}`)
       return {

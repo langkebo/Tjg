@@ -1,11 +1,4 @@
-/**
- * useMsgInputSend — main message send composable.
- *
- * Orchestrates message sending by type (text/image/video/voice/file).
- * File upload and direct-send logic are delegated to:
- *  - useMsgInputFileUpload: processGenericFile, processGenericPathFile, sendFilesDirect
- *  - useMsgInputDirectSend: sendVoiceDirect, sendStructuredDirect, sendBeaconDirect, ...
- */
+/** 消息发送主编排：按类型分发，文件上传与直发分别委托 useMsgInputFileUpload / useMsgInputDirectSend。 */
 
 import { readFile } from '@tauri-apps/plugin-fs'
 import { type Ref, ref } from 'vue'

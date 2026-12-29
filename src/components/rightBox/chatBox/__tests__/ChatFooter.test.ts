@@ -97,6 +97,7 @@ vi.mock('@/composables/common/useActionFeedback', () => ({
 }))
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     toggleRoomBurn: toggleRoomBurnMock,
     isRoomBurnEnabled: () => burnAfterReadState.value

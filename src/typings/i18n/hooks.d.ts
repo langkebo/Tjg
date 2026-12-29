@@ -31,6 +31,7 @@ export type Messages = {
     "type_not_supported": "暂不支持发送类型消息",
     "file_send_failed": "{fileName} 发送失败",
     "file_too_large": "{fileName} 超过服务器上传上限（已尝试分片上传），请压缩后重试",
+    "file_upload_cancelled": "已取消上传",
     "send_failed_kept": "消息发送失败，内容已保留在输入框"
   },
   "mention": {
@@ -66,5 +67,6 @@ export type KeyPaths =
   | "hooks.msg_input.type_not_supported"
   | "hooks.msg_input.file_send_failed"
   | "hooks.msg_input.file_too_large"
+  | "hooks.msg_input.file_upload_cancelled"
   | "hooks.msg_input.send_failed_kept"
   | "hooks.mention.ai_coming_soon"

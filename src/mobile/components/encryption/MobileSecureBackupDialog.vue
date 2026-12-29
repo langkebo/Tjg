@@ -64,6 +64,17 @@
       <div v-else-if="phase === 'success'" class="flex flex-col items-center gap-3 py-4">
         <van-icon name="success" size="48" color="var(--tjg-color-success-500)" />
         <span>{{ successMessage }}</span>
+        <template v-if="localStepBeforeAction === 'create-input' && recoveryKey">
+          <van-notice-bar type="warning" :text="t('encryption.backup.recovery_key_desc')" wrapable />
+          <div
+            data-testid="secure-backup-recovery-key"
+            class="w-full rounded-lg border border-[var(--tjg-border-default)] bg-[var(--tjg-surface-list-hover)] px-3 py-2 text-center text-13px font-mono break-all select-all">
+            {{ recoveryKey }}
+          </div>
+          <van-button block plain @click="copyRecoveryKey">
+            {{ t('encryption.backup.copy_key') }}
+          </van-button>
+        </template>
         <van-button block @click="handleDone">{{ t('common.done') }}</van-button>
       </div>
 
@@ -78,6 +89,7 @@
 </template>
 
 <script setup lang="ts">
+import { showToast } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSecureBackupFlow } from '@/composables/encryption/useSecureBackupFlow'
@@ -102,7 +114,7 @@ const localStep = ref<'menu' | 'create-input' | 'restore-input'>('menu')
 const passphraseInput = ref('')
 const recoveryKeyInput = ref('')
 
-const { phase, loading, errorMessage, passphrase, createSecureBackup, restoreFromSecureBackup, reset } =
+const { phase, loading, errorMessage, recoveryKey, passphrase, createSecureBackup, restoreFromSecureBackup, reset } =
   useSecureBackupFlow()
 
 const successMessage = computed(() => {
@@ -148,6 +160,16 @@ async function handleRestore() {
 
 function handleDone() {
   visible.value = false
+}
+
+async function copyRecoveryKey() {
+  if (!recoveryKey.value) return
+  try {
+    await navigator.clipboard.writeText(recoveryKey.value)
+    showToast(t('encryption.backup.copy_success'))
+  } catch {
+    showToast(t('encryption.backup.failed'))
+  }
 }
 
 function handleRetry() {

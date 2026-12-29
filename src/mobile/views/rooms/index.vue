@@ -500,38 +500,4 @@ async function handleLeaveRoom(roomId: string) {
 fetchRooms()
 </script>
 
-<style scoped lang="scss">
-/* 筛选 chip：沿用设计 token，避免硬编码颜色 */
-.room-filter-row {
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-.room-filter-chip {
-  flex-shrink: 0;
-  padding: 4px 12px;
-  border-radius: var(--tjg-radius-full, 999px);
-  font-size: var(--tjg-font-size-sm);
-  color: var(--tjg-text-secondary);
-  background: var(--tjg-surface-input);
-  transition: background-color 0.15s ease;
-
-  &--active {
-    color: var(--tjg-text-inverse);
-    background: var(--tjg-color-primary-600);
-  }
-}
-
-/* 房间列表：整条列表作为一块玻璃面，单行保持透明避免长列表逐行模糊掉帧 */
-.rooms-glass-list {
-  margin: 0 12px 12px;
-  border-radius: var(--tjg-radius-xl);
-  background: var(--tjg-glass-row-bg);
-  border: var(--tjg-glass-border-soft);
-  box-shadow: var(--tjg-glass-inner-highlight);
-  overflow-y: auto;
-}
-</style>
+<style scoped lang="scss" src="./rooms.scss"></style>

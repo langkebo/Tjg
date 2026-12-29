@@ -423,15 +423,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
-.drag-upload-enter-active,
-.drag-upload-leave-active {
-  transition: opacity var(--tjg-motion-duration-overlay) ease;
-}
-
-.drag-upload-enter-from,
-.drag-upload-leave-to {
-  opacity: 0;
-  transform: none;
-}
-</style>
+<style lang="scss" scoped src="./layout.scss"></style>

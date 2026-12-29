@@ -1,4 +1,5 @@
 import { computed, type MaybeRef, onScopeDispose, ref, unref, watch } from 'vue'
+import { syncRoomBurnSettings } from '@/composables/useBurnAfterRead'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixFriendService } from '@/services/matrix/friends/MatrixFriendService'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
@@ -112,6 +113,8 @@ export function useRoomPrivacy(roomIdSource: MaybeRef<string | null | undefined>
     // 先置 loading：peer / 互为好友判定是异步的，若等它完成再置 loading，
     // 中间态会以 isMutualFriend=false 得出 not-friend，入口瞬时闪烁。
     loading.value = true
+    // 房间焚毁开关不在房间状态事件里，进入/回到房间时必须主动拉取，供发送链路判定。
+    void syncRoomBurnSettings(id, { forceRefresh: true })
 
     const client = matrixClientService.getClient()
     const room = client?.getRoom(id)

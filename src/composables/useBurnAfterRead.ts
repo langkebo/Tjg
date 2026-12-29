@@ -9,6 +9,7 @@ import {
 import { matrixReceiptService } from '@/services/matrix/messaging/MatrixReceiptService'
 import { isSendReadReceiptsEnabled } from '@/services/matrix/privacyPreferences'
 import { useChatStore } from '@/stores/domains/chat/chat'
+import { useInAppMessageNoticeStore } from '@/stores/domains/chat/inAppMessageNotice'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useUserStore } from '@/stores/domains/user/user'
 import { useGlobalStore } from '@/stores/domains/widget/global'
@@ -33,18 +34,14 @@ export function _resetBurnCacheForTesting() {
   submittedBurnReads.clear()
 }
 
-export function useBurnAfterRead() {
-  const globalStore = useGlobalStore()
-
-  const currentRoomId = computed(() => globalStore.currentSessionRoomId)
-
-  /**
-   * 房间级开关成功后同步到 settingStore。
-   *
-   * 服务层 `getBurnStats` 只给房间数量，不给房间 ID；桌面与移动设置页统一
-   * 读 settingStore，禁止各自维护 localStorage 副本。
-   */
-  const syncRoomBurnPreference = (roomId: string, enabled: boolean, durationSeconds: number) => {
+/**
+ * 房间级开关同步到 settingStore。
+ *
+ * 服务层 `getBurnStats` 只给房间数量，不给房间 ID；桌面与移动设置页统一
+ * 读 settingStore，禁止各自维护 localStorage 副本。
+ */
+function syncRoomBurnPreference(roomId: string, enabled: boolean, durationSeconds: number) {
+  try {
     const settingStore = useSettingStore()
     const existing = settingStore.burnRooms.find((room: { roomId: string }) => room.roomId === roomId)
     if (enabled) {
@@ -54,7 +51,37 @@ export function useBurnAfterRead() {
     } else if (existing) {
       settingStore.removeBurnRoom(roomId)
     }
+  } catch {
+    // 无激活 Pinia（如纯工具单测）时只更新模块级缓存，不阻断焚毁状态同步。
   }
+}
+
+/**
+ * 拉取房间焚毁设置并写入模块级缓存。
+ *
+ * 独立于 `useBurnAfterRead()` 导出，供 `useRoomPrivacy` 等房间准入入口在进入房间时
+ * 主动刷新（移动端此前没有入口调用，导致已开启焚毁的房间发送消息不带标记）。
+ */
+export async function syncRoomBurnSettings(roomId: string, opts: { forceRefresh?: boolean } = {}): Promise<void> {
+  if (!roomId) return
+  try {
+    const settings = opts.forceRefresh
+      ? await matrixBurnAfterReadService.getBurnSettings(roomId, false, { forceRefresh: true })
+      : await matrixBurnAfterReadService.getBurnSettings(roomId)
+    if (!settings) return
+    burnSettingsCache.value = { ...burnSettingsCache.value, [roomId]: settings.enabled }
+    const durationSeconds = Math.round(settings.burnAfterMs / 1000)
+    burnDurationCache.value = { ...burnDurationCache.value, [roomId]: durationSeconds }
+    syncRoomBurnPreference(roomId, settings.enabled, durationSeconds)
+  } catch {
+    // Ignore errors - defaults will be used
+  }
+}
+
+export function useBurnAfterRead() {
+  const globalStore = useGlobalStore()
+
+  const currentRoomId = computed(() => globalStore.currentSessionRoomId)
 
   const isRoomBurnEnabled = (roomId?: string) => {
     const targetRoomId = roomId || currentRoomId.value
@@ -70,25 +97,10 @@ export function useBurnAfterRead() {
     return burnDurationCache.value[targetRoomId] ?? 0
   }
 
-  const refreshBurnSettings = async (roomId?: string) => {
+  const refreshBurnSettings = async (roomId?: string, opts: { forceRefresh?: boolean } = {}) => {
     const targetRoomId = roomId || currentRoomId.value
     if (!targetRoomId) return
-
-    try {
-      const settings = await matrixBurnAfterReadService.getBurnSettings(targetRoomId)
-      if (settings) {
-        burnSettingsCache.value = { ...burnSettingsCache.value, [targetRoomId]: settings.enabled }
-        // Fix 2: burnAfterMs 是毫秒，转为秒存储；服务端返回的是房间真实 TTL，原样保留
-        const durationSeconds = Math.round(settings.burnAfterMs / 1000)
-        burnDurationCache.value = {
-          ...burnDurationCache.value,
-          [targetRoomId]: durationSeconds
-        }
-        syncRoomBurnPreference(targetRoomId, settings.enabled, durationSeconds)
-      }
-    } catch {
-      // Ignore errors - defaults will be used
-    }
+    await syncRoomBurnSettings(targetRoomId, opts)
   }
 
   const toggleRoomBurn = async (roomId?: string, throwOnError = false): Promise<boolean> => {
@@ -191,7 +203,7 @@ export function useBurnAfterRead() {
     // 历史消息可能仍带 burnAfterRead 标记，因此调用前必须先过房间开关门禁。
     // 缓存未知时刷新一次再判定，避免每次渲染都重复请求。
     if (burnSettingsCache.value[targetRoomId] === undefined) {
-      await refreshBurnSettings(targetRoomId)
+      await refreshBurnSettings(targetRoomId, { forceRefresh: true })
     }
     if (!burnSettingsCache.value[targetRoomId]) return false
 
@@ -245,6 +257,18 @@ export function useBurnAfterRead() {
       if (!ok) return false
       markEventBurned(msgId)
       clearPendingBurnRead(msgId)
+      // D-57：黑名单生效后消息立即可见性过滤掉，但共享会话摘要（session.text）与应用内
+      // 通知条仍持有旧正文；这里同步回退摘要，并按 eventId 剔除通知条。失败不阻断焚毁主链路。
+      try {
+        useChatStore().syncSessionPreviewFromVisibleMessages()
+      } catch {
+        // 摘要回退是尽力而为，不阻断焚毁
+      }
+      try {
+        useInAppMessageNoticeStore().purge([msgId])
+      } catch {
+        // 通知条剔除同理
+      }
       const userId = useUserStore().userInfo?.uid
       const body = useChatStore().getMessage(msgId)?.message.body
       if (userId) {

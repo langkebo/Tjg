@@ -117,9 +117,9 @@
 </template>
 
 <script setup lang="ts">
-import { showConfirmDialog } from 'vant'
 import 'vant/es/action-sheet/style'
 import 'vant/es/dialog/style'
+import { showConfirmDialog } from 'vant'
 import { useI18n } from 'vue-i18n'
 import HeaderBar from '#/components/chat-room/HeaderBar.vue'
 import MobileAsyncState from '#/components/common/MobileAsyncState.vue'
@@ -131,6 +131,17 @@ import type { MatrixRoomMember } from '@/stores/domains/chat/group/types'
 import { useGlobalStore } from '@/stores/domains/widget/global'
 import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
+import {
+  buildMemberActions,
+  confirmMemberAction,
+  isAdminMember,
+  isOwnerMember,
+  type MemberAction,
+  type MemberActionItem,
+  memberPower,
+  memberRoleKey,
+  ROLE_ID_NORMAL_MEMBER
+} from './groupMemberRoles'
 
 const logger = createLogger('ManageGroupMember')
 
@@ -155,34 +166,6 @@ let isUnmounted = false
 onUnmounted(() => {
   isUnmounted = true
 })
-
-// group store 的 roleId 使用 0 群主 / 1 管理员 / 2 普通成员，与 RoleEnum 取值不同
-const ROLE_ID_OWNER = 0
-const ROLE_ID_ADMIN = 1
-const ROLE_ID_NORMAL_MEMBER = 2
-
-type MemberAction = 'set-admin' | 'revoke-admin' | 'remove'
-
-interface MemberActionItem {
-  name: string
-  value?: MemberAction
-  disabled?: boolean
-  subname?: string
-}
-
-const isOwnerMember = (member: MatrixRoomMember) => {
-  return member.roleId === ROLE_ID_OWNER || member.isCreator || member.powerLevel >= 100
-}
-
-const isAdminMember = (member: MatrixRoomMember) => {
-  return !isOwnerMember(member) && (member.roleId === ROLE_ID_ADMIN || member.isModerator || member.powerLevel >= 50)
-}
-
-const memberPower = (member: MatrixRoomMember) => {
-  if (isOwnerMember(member)) return 100
-  if (isAdminMember(member)) return Math.max(50, member.powerLevel || 0)
-  return member.powerLevel || 0
-}
 
 const currentMember = computed<MatrixRoomMember | null>(() => {
   const getter = groupStore.getCurrentUser
@@ -236,60 +219,11 @@ const filteredMembers = computed(() => {
   })
 })
 
-const memberRoleKey = (member: MatrixRoomMember) => {
-  if (isOwnerMember(member)) return 'home.manage_group_member.role_owner'
-  if (isAdminMember(member)) return 'home.manage_group_member.role_admin'
-  return ''
-}
+const memberActions = (item: MatrixRoomMember): MemberActionItem[] =>
+  buildMemberActions(t, item, canManageRole, canModerate)
 
-const memberActions = (item: MatrixRoomMember): MemberActionItem[] => {
-  const actions: MemberActionItem[] = []
-  if (canManageRole(item)) {
-    if (isAdminMember(item)) {
-      actions.push({ name: t('home.manage_group_member.action_revoke_admin'), value: 'revoke-admin' })
-    } else {
-      actions.push({ name: t('home.manage_group_member.action_set_admin'), value: 'set-admin' })
-    }
-    actions.push({
-      name: t('home.manage_group_member.action_transfer_owner'),
-      disabled: true,
-      subname: t('home.manage_group_member.transfer_owner_unsupported')
-    })
-  }
-  if (canModerate(item)) {
-    actions.push({ name: t('home.manage_group_member.action_remove'), value: 'remove' })
-  }
-  return actions
-}
-
-const confirmAction = async (action: MemberAction, item: MatrixRoomMember) => {
-  const targetName = groupStore.getUserInfo(item.uid)?.name || item.uid
-  const config: Record<MemberAction, { title: string; message: string }> = {
-    'set-admin': {
-      title: t('home.manage_group_member.confirm_set_admin_title'),
-      message: t('home.manage_group_member.confirm_set_admin', { name: targetName })
-    },
-    'revoke-admin': {
-      title: t('home.manage_group_member.confirm_revoke_admin_title'),
-      message: t('home.manage_group_member.confirm_revoke_admin', { name: targetName })
-    },
-    remove: {
-      title: t('home.manage_group_member.confirm_remove_title'),
-      message: t('home.manage_group_member.remove_confirm', { count: 1 })
-    }
-  }
-  try {
-    await showConfirmDialog({
-      title: config[action].title,
-      message: config[action].message,
-      confirmButtonText: t('home.manage_group_member.dialog_positive'),
-      cancelButtonText: t('home.manage_group_member.dialog_negative')
-    })
-    return true
-  } catch {
-    return false
-  }
-}
+const confirmAction = (action: MemberAction, item: MatrixRoomMember) =>
+  confirmMemberAction(t, action, groupStore.getUserInfo(item.uid)?.name || item.uid)
 
 const actionSheetVisible = ref(false)
 const actionSheetActions = ref<MemberActionItem[]>([])

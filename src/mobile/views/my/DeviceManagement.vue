@@ -126,9 +126,8 @@ import AutoFixHeightPage from '@/mobile/components/chat-room/AutoFixHeightPage.v
 import HeaderBar from '@/mobile/components/chat-room/HeaderBar.vue'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import { useRefreshOnReactivate } from '@/mobile/composables/useRefreshOnReactivate'
-import { buildSessionUiaAuthData } from '@/services/matrix/crypto/crossSigningLoginCredential'
-import type { AuthDict } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
+import { useDeviceUiaDelete } from './useDeviceUiaDelete'
 
 const logger = createLogger('DeviceManagement')
 
@@ -157,148 +156,13 @@ const selectedDevice = ref<DeviceSessionInfo | null>(null)
 const showRenameDialog = ref(false)
 const renameInput = ref('')
 
-type DeviceDeleteKind = 'single' | 'other'
-
-/** K-76：删除设备需服务端 UIA（m.login.password）；保留待删除设备与 UIA session 供密码重试。 */
-const uiaDialogVisible = ref(false)
-const uiaPassword = ref('')
-const pendingDeleteIds = ref<string[]>([])
-const pendingDeleteKind = ref<DeviceDeleteKind>('other')
-const pendingUiaSession = ref<string | undefined>(undefined)
-
-interface UiaErrorLike {
-  name?: string
-  data?: { session?: string }
-}
-
-function extractUiaData(error: unknown): { session?: string } | null {
-  if (!error || typeof error !== 'object') return null
-  const candidate = error as UiaErrorLike
-  if (candidate.name !== 'UIAError') return null
-  return candidate.data ?? {}
-}
-
-function buildPasswordAuth(password: string, session?: string): AuthDict {
-  const userId = currentUserId.value
-  return {
-    type: 'm.login.password',
-    password,
-    ...(session ? { session } : {}),
-    ...(userId ? { user: userId, identifier: { type: 'm.id.user', user: userId } } : {})
-  }
-}
-
-function deleteSuccessKey(kind: DeviceDeleteKind): string {
-  return kind === 'single' ? 'mobile_devices.logout_success' : 'mobile_devices.logout_other_success'
-}
-
-function deleteFailedKey(kind: DeviceDeleteKind): string {
-  return kind === 'single' ? 'mobile_devices.logout_failed' : 'mobile_devices.logout_other_failed'
-}
-
-function resetUiaState(): void {
-  uiaDialogVisible.value = false
-  uiaPassword.value = ''
-  pendingDeleteIds.value = []
-  pendingUiaSession.value = undefined
-  pendingDeleteKind.value = 'other'
-}
-
-async function executeDelete(deviceIds: string[], auth?: AuthDict): Promise<void> {
-  if (deviceIds.length === 1) {
-    if (auth) {
-      await deleteDevice(deviceIds[0], auth)
-    } else {
-      await deleteDevice(deviceIds[0])
-    }
-    return
-  }
-  if (auth) {
-    await deleteDevices(deviceIds, auth)
-  } else {
-    await deleteDevices(deviceIds)
-  }
-}
-
-async function requestDeleteDevices(deviceIds: string[], kind: DeviceDeleteKind): Promise<void> {
-  if (!deviceIds.length) return
-  try {
-    await executeDelete(deviceIds)
-    showToast(t(deleteSuccessKey(kind)))
-    return
-  } catch (error) {
-    const uia = extractUiaData(error)
-    if (!uia) {
-      logger.error('Failed to delete devices', error)
-      showToast(t(deleteFailedKey(kind)))
-      return
-    }
-
-    // 登录会话内保留了登录密码时，先自动完成 UIA 重试；不可用或失败再弹窗让用户输入密码。
-    const sessionAuth = buildSessionUiaAuthData(currentUserId.value)
-    if (sessionAuth && uia.session) {
-      try {
-        await executeDelete(deviceIds, { ...sessionAuth, session: uia.session })
-        showToast(t(deleteSuccessKey(kind)))
-        return
-      } catch (retryError) {
-        const retryUia = extractUiaData(retryError)
-        if (!retryUia) {
-          logger.error('Failed to delete devices after UIA retry', retryError)
-          showToast(t(deleteFailedKey(kind)))
-          return
-        }
-        pendingUiaSession.value = retryUia.session ?? uia.session
-      }
-    } else {
-      pendingUiaSession.value = uia.session
-    }
-
-    pendingDeleteIds.value = deviceIds
-    pendingDeleteKind.value = kind
-    uiaPassword.value = ''
-    uiaDialogVisible.value = true
-  }
-}
-
-async function submitUiaPassword(): Promise<boolean> {
-  const deviceIds = pendingDeleteIds.value
-  if (!deviceIds.length) {
-    resetUiaState()
-    return true
-  }
-  if (!uiaPassword.value) {
-    showToast(t('mobile_devices.uia_password_empty'))
-    return false
-  }
-
-  const kind = pendingDeleteKind.value
-  try {
-    await executeDelete(deviceIds, buildPasswordAuth(uiaPassword.value, pendingUiaSession.value))
-    showToast(t(deleteSuccessKey(kind)))
-    resetUiaState()
-    return true
-  } catch (error) {
-    const uia = extractUiaData(error)
-    if (uia) {
-      pendingUiaSession.value = uia.session ?? pendingUiaSession.value
-      showToast(t('mobile_devices.uia_password_incorrect'))
-      return false
-    }
-    logger.error('Failed to delete devices with UIA password', error)
-    showToast(t(deleteFailedKey(kind)))
-    resetUiaState()
-    return true
-  }
-}
-
-async function handleUiaDialogBeforeClose(action: string): Promise<boolean> {
-  if (action !== 'confirm') {
-    resetUiaState()
-    return true
-  }
-  return await submitUiaPassword()
-}
+const { uiaDialogVisible, uiaPassword, requestDeleteDevices, handleUiaDialogBeforeClose } = useDeviceUiaDelete({
+  t,
+  currentUserId,
+  deleteDevice,
+  deleteDevices,
+  logger
+})
 
 /** 设备列表为空：交给 MobileAsyncState 区分空态与加载失败 */
 const isDeviceListEmpty = computed(() => devices.value.length === 0)

@@ -1,0 +1,9 @@
+@use '@/styles/scss/message';
+
+.message-list-page {
+  background: var(--tjg-surface-panel);
+}
+
+#image-no-data {
+  @apply size-full mt-60px text-[--tjg-text-primary] text-[length:var(--tjg-font-size-base)];
+}

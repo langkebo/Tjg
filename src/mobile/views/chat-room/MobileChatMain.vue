@@ -89,6 +89,7 @@ import { MittEnum, RoomTypeEnum } from '@/enums'
 import router from '@/router'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { useChatStore } from '@/stores/domains/chat/chat'
+import { useContactStore } from '@/stores/domains/chat/contacts'
 import { useUserStore } from '@/stores/domains/user/user'
 import { useGlobalStore } from '@/stores/domains/widget/global'
 import { isAppBackgrounded } from '@/utils/appForegroundState'
@@ -106,6 +107,7 @@ defineOptions({
 
 const globalStore = useGlobalStore()
 const chatStore = useChatStore()
+const contactStore = useContactStore()
 const userStore = useUserStore()
 const { currentSession } = storeToRefs(globalStore)
 /** 顶栏角标只展示当前房间未读数，不能用全站未读总数 */
@@ -148,6 +150,17 @@ const { resolveRoomId, openRoomFromRoute, cancelRouteOpen } = useMobileChatRoute
 onMounted(() => {
   useMitt.on(MittEnum.PRIVATE_MODE_CHANGED, onPrivateModeChanged)
   useMitt.on(MittEnum.MSG_MULTI_CHOOSE, onMenuForwardRequest)
+  // 移动端启动时未初始化联系人列表，单聊底部会误判「非好友」；等客户端就绪后再按需补齐，避免冷启动直达房间时静默失败。
+  if (contactStore.contactsList.length === 0) {
+    void matrixClientService
+      .waitForClientReady({ timeoutMs: 10000 })
+      .then(() => {
+        if (contactStore.contactsList.length === 0) return contactStore.loadContacts()
+      })
+      .catch((err) => {
+        logger.warn('Failed to load contacts after client ready', err)
+      })
+  }
   void openRoomFromRoute(props.roomId)
 })
 
@@ -340,57 +353,4 @@ const handleBatchExit = (): void => {
 }
 </script>
 
-<style lang="scss">
-@use '@/styles/scss/render-message';
-
-/**
- * 移动端聊天室微信式视觉微调（仅本页 chunk 加载，不影响桌面）。
- * 只做"收紧留白 + 压平气泡"，颜色与圆角仍走设计 token。
- */
-#image-chat-main .message-row {
-  /* 桌面行首 20px 是为头像留白，移动端左右对称更接近微信 */
-  padding: 5px 12px;
-}
-
-#image-chat-main .bubble,
-#image-chat-main .bubble-oneself {
-  box-shadow: none;
-}
-
-/* 保留用户的"方形气泡"外观设置，不覆盖其圆角 */
-html:not([data-bubble-style='square']) #image-chat-main .bubble {
-  border-radius: 2px 10px 10px 10px;
-}
-
-html:not([data-bubble-style='square']) #image-chat-main .bubble-oneself {
-  border-radius: 10px 2px 10px 10px;
-}
-
-/* 微信输入框没有聚焦高亮外框，聚焦反馈体现在光标与文字上 */
-#message-form:focus-within .n-scrollbar.n-scrollbar {
-  border-color: transparent;
-}
-
-/* 微信式输入框：浅灰圆角底 + 舒适内边距，覆盖桌面态的透明背景与 4px 内边距 */
-#message-form #message-input {
-  background: var(--tjg-surface-subtle);
-  border-radius: 8px;
-  padding: 8px 12px;
-  max-height: 8rem;
-  overflow-y: auto;
-}
-
-/* 占位符：UnoCSS 的 empty 变体在移动端未命中，这里显式声明 */
-#message-form #message-input:empty::before {
-  content: attr(data-placeholder);
-  color: var(--tjg-text-tertiary);
-}
-
-.mobile-typing-indicator {
-  padding: 4px 16px;
-  font-size: var(--tjg-font-size-sm);
-  line-height: 1.4;
-  color: var(--tjg-text-secondary);
-  background: var(--tjg-surface-panel);
-}
-</style>
+<style lang="scss" src="./MobileChatMain.scss"></style>

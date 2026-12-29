@@ -1,5 +1,4 @@
 import { MatrixEventType, MatrixFormat, MatrixMsgType } from '@/common/matrixConstants'
-import type { MsgEnum } from '@/enums'
 import type { ISendEventResponse, MatrixEvent } from '@/services/matrix/sdk'
 import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import { upsertBurnEntry } from '@/utils/burnLedger'
@@ -12,6 +11,7 @@ import { matrixMessageRelationService } from './MatrixMessageRelationService'
 import { matrixReactionService } from './MatrixReactionService'
 import { matrixReceiptService } from './MatrixReceiptService'
 import { buildSendContent } from './messageContentBuilder'
+import { MessageEventIdRegistry } from './messageEventIdRegistry'
 import type { MessageListOptions, MessageListResult, MessageSearchOptions } from './messageQueryHelpers'
 import {
   getMessageEvents,
@@ -24,89 +24,42 @@ import {
   retryDecryptMessage
 } from './messageQueryHelpers'
 import { sendWithRetry } from './messageSendRetry'
+import type { SendMessagePayload } from './messageServiceTypes'
 import { retryDecryptAndRequestKey } from './utdKeyRequest'
 
 export type { MessageListOptions, MessageListResult, MessageSearchOptions } from './messageQueryHelpers'
-
-export interface SendMessagePayload {
-  id?: string
-  roomId: string
-  msgType: MsgEnum
-  body: unknown
-  /** 客户端事务 ID：由临时消息 ID 派生，重试/离线重放共用同一值以触发服务端去重 */
-  txId?: string
-  burnAfterRead?: boolean
-  burnExpiresInMs?: number
-}
+export type { SendMessagePayload } from './messageServiceTypes'
 
 const logger = createLogger('MatrixMessageService')
 
 /** Matrix 消息服务 — 发送、撤回、编辑、查询与已读回执；纯函数部分见 messageContentBuilder 与 messageQueryHelpers。 */
 class MatrixMessageService extends BaseMatrixService {
-  private localToRemoteEventIdMap: Map<string, string> = new Map()
+  private eventIdRegistry = new MessageEventIdRegistry()
 
   // ===== 事件 ID 管理 =====
   /** 判断事件 ID 是否为离线/待发送阶段生成的本地临时 ID（以 `local-` 为前缀）。 */
   isLocalEventId(eventId: string): boolean {
-    return eventId.startsWith('local-')
+    return this.eventIdRegistry.isLocalEventId(eventId)
   }
 
   /** 按本地临时事件 ID 查询已登记的服务端远程事件 ID，未登记时返回 undefined。 */
   getRemoteEventId(localEventId: string): string | undefined {
-    return this.localToRemoteEventIdMap.get(localEventId)
+    return this.eventIdRegistry.getRemoteEventId(localEventId)
   }
 
   /** 将事件 ID 统一解析为远程 ID：本地临时 ID 若已登记映射则替换为远程 ID，否则原样返回。 */
   resolveEventId(eventId: string): string {
-    if (this.isLocalEventId(eventId)) {
-      return this.getRemoteEventId(eventId) ?? eventId
-    }
-    return eventId
+    return this.eventIdRegistry.resolveEventId(eventId)
   }
 
   /** 登记本地临时事件 ID 到服务端远程事件 ID 的映射；非本地 ID 会被忽略。 */
   registerSentMessage(localEventId: string, remoteEventId: string): void {
-    if (this.isLocalEventId(localEventId)) {
-      this.localToRemoteEventIdMap.set(localEventId, remoteEventId)
-      logger.info(`[MatrixMessage] 已注册本地→远程事件 ID 映射: ${localEventId} -> ${remoteEventId}`)
-    }
+    this.eventIdRegistry.registerSentMessage(localEventId, remoteEventId)
   }
 
-  /**
-   * 取消仍在 SDK 发送队列中的本地失败消息。
-   * SDK 对失败事件会保留 pending 队列并阻塞后续发送，本地删除时需同步取消，
-   * 按事务 ID（`tx-<msgId>`）或本地回显事件 ID 匹配。
-   */
+  /** 取消仍在 SDK 发送队列中的本地失败消息。 */
   cancelPendingLocalEvent(roomId: string, msgId: string): boolean {
-    const room = this.getClient().getRoom(roomId)
-    if (!room || typeof room.getPendingEvents !== 'function') return false
-
-    let pending: MatrixEvent[] = []
-    try {
-      pending = room.getPendingEvents()
-    } catch (err) {
-      logger.warn(`[MatrixMessage] 读取待发事件失败: ${roomId} ${String(err)}`)
-      return false
-    }
-
-    const txnId = `tx-${msgId}`
-    const matched = pending.filter((event) => {
-      if (event.getTxnId?.() === txnId) return true
-      const eventId = event.getId()
-      return eventId === `~${roomId}:${txnId}` || eventId?.endsWith(`:${msgId}`) === true
-    })
-
-    for (const event of matched) {
-      try {
-        this.getClient().cancelPendingEvent(event)
-      } catch (err) {
-        logger.warn(`[MatrixMessage] 取消待发事件失败: ${event.getId() ?? ''} ${String(err)}`)
-      }
-    }
-    if (matched.length > 0) {
-      logger.info(`[MatrixMessage] 已取消 ${matched.length} 条待发本地消息: ${msgId}`)
-    }
-    return matched.length > 0
+    return this.eventIdRegistry.cancelPendingLocalEvent(this.getClient(), roomId, msgId)
   }
 
   // ===== 消息发送 =====

@@ -34,25 +34,13 @@ import { createLogger } from '@/utils/Logger'
 import { isDesktop } from '@/utils/PlatformConstants'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
 import { isHistoryFillInUseForSource, useLoginFlowSupport } from './loginFlowSupport'
+import { isLoginInFlight, setLoginInFlight } from './loginInFlightState'
 import { isMfaChallengeError } from './loginMfaGuard'
 
+export { isLoginInFlight } from './loginInFlightState'
 export { isMfaChallengeError } from './loginMfaGuard'
 
 const logger = createLogger('useLoginFlow')
-
-/**
- * 登录重入锁（模块级）：桌面端按钮点击 + 回车键、自动登录 + 手动重试都可能并发触发。
- * 放在模块级而非 composable 内，确保不同组件实例（桌面 orchestrator / 移动端 login.vue）之间也互斥。
- */
-let loginInFlight = false
-
-/**
- * 是否有登录流程正在进行。
- *
- * 供会话失效兜底（`SESSION_AUTH_INVALID`）判定：登录换新 token 期间，
- * 旧会话遗留请求返回的 401 不应打断正在进行的新登录。
- */
-export const isLoginInFlight = () => loginInFlight
 
 export const useLoginFlow = () => {
   const settingStore = useSettingStore()
@@ -437,15 +425,15 @@ export const useLoginFlow = () => {
     auto: boolean = settingStore.autoLoginEnabled,
     mfaCode?: string
   ) => {
-    if (loginInFlight) {
+    if (isLoginInFlight()) {
       logger.info('登录已在进行中，忽略重复触发')
       return
     }
-    loginInFlight = true
+    setLoginInFlight(true)
     try {
       await performLogin(_deviceType, _syncRecentMessages, auto, mfaCode)
     } finally {
-      loginInFlight = false
+      setLoginInFlight(false)
     }
   }
 
@@ -491,11 +479,11 @@ export const useLoginFlow = () => {
    * 入口是否渲染由登录页的能力探测决定；本方法只在探测通过后被调用。
    */
   const runTokenLogin = async (label: string, run: () => Promise<unknown>) => {
-    if (loginInFlight) {
+    if (isLoginInFlight()) {
       logger.info(`登录已在进行中，忽略重复${label}登录`)
       return
     }
-    loginInFlight = true
+    setLoginInFlight(true)
     try {
       beginLoginAttempt()
       await ensureAppStateReady()
@@ -506,7 +494,7 @@ export const useLoginFlow = () => {
     } catch (err) {
       await handleLoginFailure(err)
     } finally {
-      loginInFlight = false
+      setLoginInFlight(false)
     }
   }
 

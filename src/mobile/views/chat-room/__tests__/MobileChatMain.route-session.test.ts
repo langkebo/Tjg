@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   showFeedback: vi.fn(),
   loggerWarn: vi.fn(),
-  loggerInfo: vi.fn()
+  loggerInfo: vi.fn(),
+  loadContacts: vi.fn()
 }))
 
 const session = {
@@ -75,7 +76,10 @@ vi.mock('@/router', () => ({
   default: { replace: mocks.replace, push: mocks.push, currentRoute: { value: { name: 'mobileChatMain' } } }
 }))
 vi.mock('@/services/matrix/MatrixClientService', () => ({
-  matrixClientService: { getUserId: () => '@me:matrix.test' }
+  matrixClientService: {
+    getUserId: () => '@me:matrix.test',
+    waitForClientReady: () => Promise.resolve({})
+  }
 }))
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
   sessionOrchestrator: { waitSyncPrepared: mocks.waitSyncPrepared }
@@ -84,6 +88,9 @@ vi.mock('@/shared/composables/useChatSession', () => ({
   useChatSession: () => ({ switchSession: mocks.switchSession })
 }))
 vi.mock('@/stores/domains/chat/chat', () => ({ useChatStore: () => chatStore }))
+vi.mock('@/stores/domains/chat/contacts', () => ({
+  useContactStore: () => ({ contactsList: [], loadContacts: mocks.loadContacts })
+}))
 vi.mock('@/stores/domains/user/user', () => ({
   useUserStore: () => ({ userInfo: { uid: '@me:matrix.test' } })
 }))

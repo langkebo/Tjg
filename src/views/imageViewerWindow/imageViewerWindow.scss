@@ -1,0 +1,32 @@
+.viewer-tip-enter-active,
+.viewer-tip-leave-active {
+  transition: opacity var(--tjg-motion-duration-slow) ease;
+}
+
+.viewer-tip-enter-from,
+.viewer-tip-leave-to {
+  opacity: 0;
+}
+
+/* 自定义滚动条样式 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--tjg-scrollbar-thumb-inverse);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 添加以下样式来修改 ActionBar 中的 svg 颜色 */
+:deep(.action-close),
+:deep(.hover-box) {
+  svg {
+    color: var(--tjg-text-inverse) !important;
+  }
+}

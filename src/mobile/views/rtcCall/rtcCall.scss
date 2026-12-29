@@ -1,0 +1,79 @@
+.rtc-call-mobile {
+  @apply flex flex-col items-center justify-center h-full w-full bg-[--tjg-surface-page];
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+
+  &.is-video {
+    background: var(--tjg-surface-media-preview);
+  }
+}
+
+.incoming-call-screen,
+.outgoing-call-screen {
+  @apply flex flex-col items-center justify-center gap-40px flex-1 w-full;
+}
+
+.caller-info {
+  @apply flex flex-col items-center gap-12px;
+
+  .caller-avatar {
+    border: 2px solid var(--tjg-color-primary-500);
+  }
+
+  .caller-name {
+    @apply text-20px font-semibold;
+    color: var(--tjg-text-primary);
+  }
+
+  .call-type-label,
+  .call-state-text {
+    @apply text-14px;
+    color: var(--tjg-text-tertiary);
+  }
+}
+
+.incoming-actions {
+  @apply flex items-center gap-32px;
+
+  .btn-decline {
+    @apply size-64px;
+    background: var(--tjg-color-danger-500);
+    color: var(--tjg-text-inverse);
+    border: none;
+  }
+
+  .btn-answer {
+    @apply size-64px;
+    border: none;
+  }
+}
+
+.outgoing-actions {
+  .btn-cancel {
+    @apply size-64px;
+    background: var(--tjg-color-danger-500);
+    color: var(--tjg-text-inverse);
+    border: none;
+  }
+}
+
+.active-call-screen {
+  @apply flex flex-col h-full w-full relative;
+}
+
+.video-container {
+  @apply relative flex-1 w-full;
+
+  .remote-video {
+    @apply w-full h-full object-cover;
+  }
+
+  .local-video {
+    @apply absolute bottom-80px right-16px w-120px h-160px rounded-8px object-cover;
+    border: 2px solid var(--tjg-text-inverse);
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      border: 2px solid color-mix(in srgb, var(--tjg-text-inverse) 80%, transparent);
+    }
+  }
+}

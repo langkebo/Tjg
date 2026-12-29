@@ -4,17 +4,13 @@ import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('WaveformRenderer')
 
-/**
- * 波形颜色配置接口
- */
+/** 波形颜色配置接口 */
 type WaveformColors = {
   playedColor: string
   unplayedColor: string
 }
 
-/**
- * 波形渲染器返回接口
- */
+/** 波形渲染器返回接口 */
 type WaveformRendererReturn = {
   // 状态
   waveformData: Ref<number[]>

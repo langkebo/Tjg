@@ -17,7 +17,12 @@ const state = vi.hoisted(() => ({
   getRoomPrivacy: vi.fn(),
   isRoomEncrypted: vi.fn(),
   getAntiScreenshot: vi.fn(),
-  isMutualFriend: vi.fn()
+  isMutualFriend: vi.fn(),
+  syncBurnSettings: vi.fn()
+}))
+
+vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: (...args: unknown[]) => state.syncBurnSettings(...args)
 }))
 
 vi.mock('@/services/matrix/sdk', () => ({
@@ -86,6 +91,7 @@ describe('useRoomPrivacy（K-38 准入状态）', () => {
     state.isRoomEncrypted = vi.fn(async () => state.encrypted)
     state.getAntiScreenshot = vi.fn(async () => ({ enabled: false }))
     state.isMutualFriend = vi.fn(async () => state.mutual)
+    state.syncBurnSettings = vi.fn(async () => {})
   })
 
   afterEach(() => {
@@ -98,6 +104,7 @@ describe('useRoomPrivacy（K-38 准入状态）', () => {
     await flush()
 
     expect(state.isMutualFriend).toHaveBeenCalledWith('@peer:test')
+    expect(state.syncBurnSettings).toHaveBeenCalledWith('!room:test', { forceRefresh: true })
     expect(privacy.isMutualFriend.value).toBe(true)
     scope.stop()
   })

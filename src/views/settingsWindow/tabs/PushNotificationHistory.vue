@@ -15,7 +15,7 @@
         :data-notification-id="getNotificationId(notif)">
         <div class="notification-info">
           <div class="notification-content">
-            {{ getNotificationContent(notif, t('setting.push.history.no_content')) }}
+            {{ resolveNotificationContent(notif) }}
           </div>
           <div class="notification-meta">
             <span v-if="notif.room_id" class="notification-room">{{ notif.room_id }}</span>
@@ -44,10 +44,13 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixNotificationService } from '@/services/matrix/notifications/MatrixNotificationService'
+import type { NotificationHistoryEntry } from '@/services/matrix/notifications/notificationHistoryPresentation'
 import {
   filterUnreadNotifications,
   getNotificationContent,
   getNotificationId,
+  isEncryptedNotification,
+  isNotificationHistoryContentHidden,
   notificationKey
 } from '@/services/matrix/notifications/notificationHistoryPresentation'
 import { createLogger } from '@/utils/Logger'
@@ -96,6 +99,16 @@ async function fetchNotifications() {
   } finally {
     loading.value = false
   }
+}
+
+/** 通知历史正文：遵循「显示内容摘要」偏好，关闭或加密事件只显示折叠文案 */
+function resolveNotificationContent(notif: Record<string, unknown>): string {
+  const entry = notif as NotificationHistoryEntry
+  const contentSummaryEnabled = matrixNotificationService.getConfig().showMessageContent
+  if (isNotificationHistoryContentHidden(contentSummaryEnabled, isEncryptedNotification(entry))) {
+    return t('message.notify.folded')
+  }
+  return getNotificationContent(entry, t('setting.push.history.no_content'))
 }
 
 function isAcking(notif: Record<string, unknown>): boolean {

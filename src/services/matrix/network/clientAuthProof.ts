@@ -8,8 +8,6 @@
  * - `enforce` 下签名失败直接抛错，且生产构建禁止浏览器回退与非 Tauri 启动。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { useMitt } from '@/composables/common/useMitt'
-import { MittEnum } from '@/enums'
 import {
   CLIENT_VERSIONS,
   MATRIX_ROOT,
@@ -22,7 +20,13 @@ import {
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { APP_VERSION } from '@/utils/appVersion'
 import { createLogger } from '@/utils/Logger'
-import { isProductionBuild } from '@/utils/productionBuild'
+import { getClientClockOffsetMs } from './clientProofClock'
+import {
+  __resetClientProofIdentityHealthForTests,
+  CLIENT_PROOF_KEY_BACKING_HEADER,
+  getClientDeviceIdentityHealth
+} from './clientProofIdentityHealth'
+import { getClientProofMode } from './clientProofMode'
 import clientProofRoutes from './clientProofRoutes.json'
 import {
   buildClientProofHeaderEntries,
@@ -33,7 +37,34 @@ import {
   recordClientProofFailed,
   recordClientProofInjected
 } from './clientProofSigning'
+import { type ClientKeyBacking, ClientProofError } from './clientProofTypes'
 
+export {
+  __resetClientClockOffsetForTests,
+  calibrateClientClockFromResponse,
+  calibrateClientClockFromResponseBody,
+  calibrateClientClockFromServer,
+  calibrateClientClockFromServerTime,
+  ensureClientClockCalibrated,
+  getClientClockOffsetMs
+} from './clientProofClock'
+export {
+  CLIENT_PROOF_KEY_BACKING_HEADER,
+  getClientDeviceIdentity,
+  getClientDeviceIdentityHealth,
+  reportClientDeviceIdentityHealth,
+  resetClientDeviceIdentity
+} from './clientProofIdentityHealth'
+export {
+  type ClientProofMode,
+  getClientProofMode,
+  isClientProofBrowserFallbackForbidden,
+  isClientProofEnabled,
+  isClientProofEnforced,
+  isClientProofRuntimeBlocked,
+  isClientProofStartupVerificationRequired,
+  resolveClientProofMode
+} from './clientProofMode'
 export {
   buildClientProofHeaderEntries,
   buildClientProofSigningInput,
@@ -50,45 +81,17 @@ export {
   recordClientProofReplayRetried,
   resetClientProofAuditCounters
 } from './clientProofSigning'
+export {
+  type ClientDeviceIdentityHealth,
+  type ClientDeviceIdentityView,
+  type ClientKeyBacking,
+  ClientProofError,
+  type ClientProofFailureReason
+} from './clientProofTypes'
 
 const logger = createLogger('ClientProof')
 
-export type ClientProofMode = 'off' | 'audit' | 'enforce'
 type ClientProofRouteKind = 'anonymous' | 'refresh' | 'access'
-export type ClientProofFailureReason =
-  | 'client_proof_failed'
-  | 'runtime_unavailable'
-  | 'refresh_token_missing'
-  | 'sign_failed'
-  | 'identity_unavailable'
-
-/** 客户端 Proof 处理失败（enforce 模式抛出，供上层展示错误）。 */
-export class ClientProofError extends Error {
-  readonly reason: ClientProofFailureReason
-
-  constructor(
-    message: string,
-    reason: ClientProofFailureReason = 'client_proof_failed',
-    options?: { cause?: unknown }
-  ) {
-    super(message, options)
-    this.name = 'ClientProofError'
-    this.reason = reason
-  }
-}
-
-export interface ClientDeviceIdentityView {
-  installId: string
-  keyId: string
-  publicKey: string
-  algorithm: string
-  proofVersion: string
-  /** 私钥保管方式：移动端硬件 Keystore/Secure Enclave 为 hardware，软件回退为 software。 */
-  backing?: 'hardware' | 'software'
-  /** 移动端应使用硬件密钥但回退到软件密钥时为 true。 */
-  degraded?: boolean
-}
-
 /**
  * 匿名路由集合单一来源：`clientProofRoutes.json` 与
  * `synapse-rust/docs/contracts/fixtures/tjg-client-proof-v1-routes.json` 逐字节一致，
@@ -99,220 +102,7 @@ export interface ClientDeviceIdentityView {
  */
 const ANONYMOUS_PATHS: ReadonlySet<string> = new Set(clientProofRoutes.anonymous_paths)
 
-const CLOCK_SKEW_SYNC_THRESHOLD_MS = 5000
-const CLOCK_CALIBRATION_TTL_MS = 30 * 60 * 1000
-const IDENTITY_HEALTH_STORAGE_KEY = 'tjg.client-proof.device-identity-health:v1'
-
-/** 契约 §7 可选请求头：登录/刷新上报设备密钥 backing（hardware/software/unknown）。 */
-export const CLIENT_PROOF_KEY_BACKING_HEADER = 'X-Tjg-Key-Backing'
-
-export type ClientKeyBacking = 'hardware' | 'software' | 'unknown'
-
-export interface ClientDeviceIdentityHealth {
-  backing: ClientKeyBacking
-  degraded: boolean
-  updatedAt: number
-}
-
 let warnedSigningFailure = false
-let clientClockOffsetMs = 0
-let clockCalibrationInFlight: Promise<boolean> | null = null
-let clockCalibratedAt = 0
-let warnedClockCalibrationUnavailable = false
-let cachedDeviceIdentityHealth: ClientDeviceIdentityHealth | null = null
-let deviceIdentityHealthLoaded = false
-let identityHealthReportInFlight: Promise<ClientDeviceIdentityView | null> | null = null
-let degradedNoticeEmitted = false
-
-function parseServerClockMs(raw: string | number | null | undefined): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
-  if (!raw) return null
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  if (/^\d{10,}$/.test(trimmed)) {
-    const numeric = Number(trimmed)
-    if (!Number.isFinite(numeric)) return null
-    return trimmed.length <= 10 ? numeric * 1000 : numeric
-  }
-  const parsed = Date.parse(trimmed)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-function applyServerClockMs(serverMs: number | null): boolean {
-  if (serverMs === null) return false
-  const offset = serverMs - Date.now()
-  if (Math.abs(offset) < CLOCK_SKEW_SYNC_THRESHOLD_MS) {
-    clientClockOffsetMs = 0
-    return false
-  }
-  if (Math.abs(offset - clientClockOffsetMs) < 1000) return false
-  clientClockOffsetMs = offset
-  return true
-}
-
-/**
- * 根据响应头校准客户端 Proof 时间戳偏移。
- *
- * 优先读取标准 `Date` 头（原生通道可直接读取）；浏览器跨域 fallback 未暴露 `Date` 时，
- * 兼容服务端显式暴露的 `X-Tjg-Server-Time` / `X-Server-Time` 头。返回是否发生了有效校准。
- */
-export function calibrateClientClockFromResponse(response: Pick<Response, 'headers'> | null | undefined): boolean {
-  const headers = response?.headers
-  const candidates = [headers?.get?.('date'), headers?.get?.('x-tjg-server-time'), headers?.get?.('x-server-time')]
-  for (const candidate of candidates) {
-    const serverMs = parseServerClockMs(candidate)
-    if (serverMs !== null) return applyServerClockMs(serverMs)
-  }
-  return false
-}
-
-/**
- * 从响应体（`/_matrix/client/versions` 的 `server_time_ms` / `server_time`）校准时钟。
- *
- * 用于浏览器 fallback 无法读取跨域 `Date` 头的场景（契约 §2.5 免鉴权校时信号）。
- */
-export function calibrateClientClockFromResponseBody(body: unknown): boolean {
-  if (!body || typeof body !== 'object') return false
-  const record = body as Record<string, unknown>
-  for (const key of ['server_time_ms', 'server_time']) {
-    const value = record[key]
-    if (typeof value === 'number' || typeof value === 'string') {
-      const serverMs = parseServerClockMs(value)
-      if (serverMs !== null) return applyServerClockMs(serverMs)
-    }
-  }
-  return false
-}
-
-/** 直接按服务端时间戳（毫秒）校准，供校时接口/测试使用。 */
-export function calibrateClientClockFromServerTime(serverMs: number): boolean {
-  return applyServerClockMs(parseServerClockMs(serverMs))
-}
-
-function resolveHomeserverBaseUrl(homeserverUrl?: string): string | null {
-  const raw = (homeserverUrl ?? (import.meta.env.VITE_HOMESERVER_URL as string | undefined) ?? '').trim()
-  return raw.length > 0 ? raw.replace(/\/+$/, '') : null
-}
-
-async function resolveClockFetch(fetchImpl?: typeof fetch): Promise<typeof fetch> {
-  if (fetchImpl) return fetchImpl
-  if (hasTauriRuntime()) {
-    try {
-      const nativeModule = await import('@tauri-apps/plugin-http')
-      return nativeModule.fetch as typeof fetch
-    } catch {
-      // 原生模块不可用时回退全局 fetch
-    }
-  }
-  return globalThis.fetch.bind(globalThis)
-}
-
-/**
- * 通过免鉴权的 `/_matrix/client/versions` 主动校准客户端与服务端时钟偏移。
- *
- * 浏览器 fallback 若无法读取 `Date` 头，再用响应体 `server_time_ms` 兜底；
- * 两者均不可用时记录一次告警，不再静默失败。
- */
-export async function calibrateClientClockFromServer(
-  homeserverUrl?: string,
-  fetchImpl?: typeof fetch
-): Promise<boolean> {
-  if (!isClientProofEnabled()) return false
-  const baseUrl = resolveHomeserverBaseUrl(homeserverUrl)
-  if (!baseUrl) return false
-  try {
-    const clockFetch = await resolveClockFetch(fetchImpl)
-    const response = await clockFetch(`${baseUrl}${CLIENT_VERSIONS}`, {
-      method: 'GET',
-      credentials: 'omit'
-    })
-    let calibrated = calibrateClientClockFromResponse(response)
-    if (!calibrated) {
-      try {
-        calibrated = calibrateClientClockFromResponseBody(await response.clone().json())
-      } catch {
-        // 响应体非 JSON 或不可读：继续按未校准处理
-      }
-    }
-    if (!calibrated && response.ok && !warnedClockCalibrationUnavailable) {
-      warnedClockCalibrationUnavailable = true
-      logger.warn('服务端未提供可读时钟信号（Date 头或 server_time_ms），无法校准客户端时钟偏移')
-    }
-    return calibrated
-  } catch (error) {
-    logger.debug(`主动校准客户端时钟失败: ${String(error)}`)
-    return false
-  }
-}
-
-/**
- * 登录前/启动时主动校时（带 TTL 缓存与并发去重）。
- *
- * 避免设备时钟偏差导致首个 Proof 请求必然失败一次；失败不抛错，调用方可继续登录流程。
- */
-export async function ensureClientClockCalibrated(homeserverUrl?: string, fetchImpl?: typeof fetch): Promise<boolean> {
-  if (!isClientProofEnabled()) return false
-  if (clockCalibrationInFlight) return clockCalibrationInFlight
-  if (clockCalibratedAt > 0 && Math.abs(Date.now() - clockCalibratedAt) < CLOCK_CALIBRATION_TTL_MS) {
-    return false
-  }
-  clockCalibrationInFlight = calibrateClientClockFromServer(homeserverUrl, fetchImpl).finally(() => {
-    clockCalibrationInFlight = null
-    clockCalibratedAt = Date.now()
-  })
-  return clockCalibrationInFlight
-}
-
-/** 当前客户端与服务端时钟偏移（毫秒），用于 proof 签名时间戳校准。 */
-export function getClientClockOffsetMs(): number {
-  return clientClockOffsetMs
-}
-
-export function __resetClientClockOffsetForTests(): void {
-  clientClockOffsetMs = 0
-  clockCalibrationInFlight = null
-  clockCalibratedAt = 0
-  warnedClockCalibrationUnavailable = false
-}
-
-/** 解析 `VITE_CLIENT_PROOF_MODE`，非法值回退 `off`。 */
-export function resolveClientProofMode(raw: string | undefined): ClientProofMode {
-  const normalized = String(raw ?? '')
-    .trim()
-    .toLowerCase()
-  if (normalized === 'audit' || normalized === 'enforce') return normalized
-  return 'off'
-}
-
-/** 读取构建期 `VITE_CLIENT_PROOF_MODE` 开关；未配置或非法值一律按 `off` 处理。 */
-export function getClientProofMode(): ClientProofMode {
-  return resolveClientProofMode(import.meta.env.VITE_CLIENT_PROOF_MODE)
-}
-
-/** 关闭模式下不注入任何 Proof 逻辑。 */
-export function isClientProofEnabled(): boolean {
-  return getClientProofMode() !== 'off'
-}
-
-/** 当前是否处于 `enforce`（生产强制 Proof）模式。 */
-export function isClientProofEnforced(): boolean {
-  return getClientProofMode() === 'enforce'
-}
-
-/** 生产构建 + `enforce` 且缺少 Tauri 运行时：应停止应用初始化。 */
-export function isClientProofRuntimeBlocked(): boolean {
-  return isProductionBuild() && isClientProofEnforced() && !hasTauriRuntime()
-}
-
-/** 生产构建 + `enforce` 时禁止运行时回退到浏览器 fetch。 */
-export function isClientProofBrowserFallbackForbidden(): boolean {
-  return isProductionBuild() && isClientProofEnforced()
-}
-
-/** 生产构建 + `enforce` 时启动须校验设备身份密钥可用（失败拒绝启动）。 */
-export function isClientProofStartupVerificationRequired(): boolean {
-  return isProductionBuild() && isClientProofEnforced()
-}
 
 function resolveMethod(input: URL | RequestInfo | undefined, init: RequestInit | undefined): string {
   if (typeof init?.method === 'string' && init.method.length > 0) {
@@ -516,12 +306,13 @@ async function invokeSignClientProof(args: {
   includePublicKey: boolean
 }): Promise<ClientProofHeadersResponse> {
   try {
-    if (clientClockOffsetMs === 0) {
+    const clockOffsetMs = getClientClockOffsetMs()
+    if (clockOffsetMs === 0) {
       return await invoke<ClientProofHeadersResponse>('sign_client_proof', args)
     }
     return await invoke<ClientProofHeadersResponse>('sign_client_proof', {
       ...args,
-      timestampMs: Date.now() + clientClockOffsetMs
+      timestampMs: Date.now() + clockOffsetMs
     })
   } catch (error) {
     throw new ClientProofError('client proof signing failed', 'sign_failed', { cause: error })
@@ -594,119 +385,8 @@ export async function applyClientProofHeaders(
   }
 }
 
-/** 读取当前安装实例的公开设备身份（不含私钥材料）。 */
-export async function getClientDeviceIdentity(): Promise<ClientDeviceIdentityView> {
-  try {
-    return await invoke<ClientDeviceIdentityView>('get_client_device_identity')
-  } catch (error) {
-    throw new ClientProofError('client device identity unavailable', 'identity_unavailable', { cause: error })
-  }
-}
-
-function normalizeKeyBacking(backing: ClientDeviceIdentityView['backing']): ClientKeyBacking {
-  return backing === 'hardware' || backing === 'software' ? backing : 'unknown'
-}
-
-function readPersistedIdentityHealth(): ClientDeviceIdentityHealth | null {
-  try {
-    const storage = globalThis.localStorage
-    if (!storage) return null
-    const raw = storage.getItem(IDENTITY_HEALTH_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<ClientDeviceIdentityHealth>
-    if (parsed.backing !== 'hardware' && parsed.backing !== 'software' && parsed.backing !== 'unknown') {
-      return null
-    }
-    return {
-      backing: parsed.backing,
-      degraded: Boolean(parsed.degraded),
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
-    }
-  } catch {
-    return null
-  }
-}
-
-function persistIdentityHealth(health: ClientDeviceIdentityHealth): void {
-  cachedDeviceIdentityHealth = health
-  deviceIdentityHealthLoaded = true
-  try {
-    globalThis.localStorage?.setItem(IDENTITY_HEALTH_STORAGE_KEY, JSON.stringify(health))
-  } catch {
-    // 存储不可用（隐私模式/配额）时仍保留内存态
-  }
-}
-
-/** 读取最近一次持久化的设备密钥 backing/降级状态（供诊断与登录前提示）。 */
-export function getClientDeviceIdentityHealth(): ClientDeviceIdentityHealth | null {
-  if (!deviceIdentityHealthLoaded) {
-    deviceIdentityHealthLoaded = true
-    cachedDeviceIdentityHealth = readPersistedIdentityHealth()
-  }
-  return cachedDeviceIdentityHealth
-}
-
-function recordClientDeviceIdentityHealth(identity: ClientDeviceIdentityView): ClientDeviceIdentityHealth {
-  const backing = normalizeKeyBacking(identity.backing)
-  const degraded = Boolean(identity.degraded) || backing === 'software'
-  const health: ClientDeviceIdentityHealth = { backing, degraded, updatedAt: Date.now() }
-  persistIdentityHealth(health)
-  if (!degraded) {
-    degradedNoticeEmitted = false
-    return health
-  }
-  logger.warn(`客户端设备密钥处于软件回退模式（backing=${backing}, degraded=${String(degraded)}），未受硬件密钥保护`)
-  if (!degradedNoticeEmitted) {
-    degradedNoticeEmitted = true
-    useMitt.emit(MittEnum.CLIENT_KEY_DEGRADED, { backing, degraded })
-  }
-  return health
-}
-
-/**
- * 检查、持久化并上报设备密钥 backing 状态：软件回退（无硬件密钥保护）时持久化
- * `backing/degraded`、记录告警并广播用户可见提示；后续登录/refresh 请求会携带
- * `X-Tjg-Key-Backing` 供服务端指标/审计日志留痕（F-07 / 契约 §7）。
- */
-export async function reportClientDeviceIdentityHealth(options?: {
-  force?: boolean
-}): Promise<ClientDeviceIdentityView | null> {
-  if (!isClientProofEnabled() || !hasTauriRuntime()) return null
-  if (identityHealthReportInFlight && !options?.force) return identityHealthReportInFlight
-  const report = (async () => {
-    try {
-      const identity = await getClientDeviceIdentity()
-      recordClientDeviceIdentityHealth(identity)
-      return identity
-    } catch (error) {
-      logger.debug(`读取客户端设备身份健康状态失败: ${String(error)}`)
-      return null
-    }
-  })()
-  identityHealthReportInFlight = report
-  return report
-}
-
-/**
- * 重置本机客户端设备身份：清除安全存储中的旧私钥并生成新的 install_id/key_id/keypair。
- * 仅在服务端返回 M_CLIENT_REVOKED 时调用，用于解除被吊销设备身份的登录死锁。
- */
-export async function resetClientDeviceIdentity(): Promise<ClientDeviceIdentityView> {
-  try {
-    const identity = await invoke<ClientDeviceIdentityView>('reset_client_device_identity')
-    identityHealthReportInFlight = null
-    recordClientDeviceIdentityHealth(identity)
-    return identity
-  } catch (error) {
-    throw new ClientProofError('client device identity reset failed', 'identity_unavailable', { cause: error })
-  }
-}
-
 /** 测试用：重置日志节流与设备身份健康状态。 */
 export function __resetClientProofWarningsForTests(): void {
   warnedSigningFailure = false
-  cachedDeviceIdentityHealth = null
-  deviceIdentityHealthLoaded = false
-  identityHealthReportInFlight = null
-  degradedNoticeEmitted = false
+  __resetClientProofIdentityHealthForTests()
 }

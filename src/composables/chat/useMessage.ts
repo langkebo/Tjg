@@ -1,10 +1,9 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
-import { useMitt } from '@/composables/common/useMitt'
 import { useWindow } from '@/composables/common/useWindow'
 import { usePrivateRoomActions } from '@/composables/secretChat/usePrivateRoomActions'
-import { CallTypeEnum, MittEnum, NotificationTypeEnum, RoomTypeEnum, SessionOperateEnum, UserType } from '@/enums'
+import { CallTypeEnum, NotificationTypeEnum, RoomTypeEnum, SessionOperateEnum, UserType } from '@/enums'
 import { matrixSessionService } from '@/services/matrix/auth/MatrixSessionService'
 import { matrixRoomNotificationService } from '@/services/matrix/notifications/MatrixRoomNotificationService'
 import { matrixRoomActionFacade } from '@/services/matrix/room/RoomFacade'
@@ -17,20 +16,8 @@ import { useRoomStore } from '@/stores/domains/chat/room'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useGlobalStore } from '@/stores/domains/widget/global'
 
-const msgBoxShow = ref(false)
-const shrinkStatus = ref(false)
-
-// 模块级别注册事件监听，避免 hook 被多次调用时重复注册
-let isShrinkListenerRegistered = false
-const registerShrinkListener = () => {
-  if (isShrinkListenerRegistered) return
-  isShrinkListenerRegistered = true
-  useMitt.on(MittEnum.SHRINK_WINDOW, async (event: unknown) => {
-    shrinkStatus.value = event as boolean
-  })
-}
-
 import { createLogger } from '@/utils/Logger'
+import { msgBoxShow, registerShrinkListener } from './messagePanelState'
 
 const logger = createLogger('Message')
 

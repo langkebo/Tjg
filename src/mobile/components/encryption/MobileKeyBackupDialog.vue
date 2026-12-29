@@ -40,6 +40,12 @@
       <div v-else-if="isSetup && step === 'showKey'" class="flex flex-col gap-3" data-test="setup-showkey">
         <van-notice-bar type="success" :text="t('encryption.keyBackup.setupComplete')" />
         <van-notice-bar type="warning" :text="t('encryption.backup.recovery_key_desc')" />
+        <div
+          v-if="recoveryKey"
+          data-testid="key-backup-recovery-key"
+          class="rounded-lg border border-[var(--tjg-border-default)] bg-[var(--tjg-surface-list-hover)] px-3 py-2 text-center text-13px font-mono break-all select-all">
+          {{ recoveryKey }}
+        </div>
         <van-button block type="primary" :loading="loading" @click="handleConfirmKeySaved">
           {{ t('encryption.backup.key_saved_confirm') }}
         </van-button>
@@ -103,6 +109,7 @@ const {
   step,
   loading,
   errorMessage,
+  recoveryKey,
   passphrase,
   isFinished,
   createBackup,

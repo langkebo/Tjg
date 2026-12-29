@@ -93,11 +93,14 @@ import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import SettingCellIcon from '@/mobile/components/my/SettingCellIcon.vue'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixNotificationService } from '@/services/matrix/notifications/MatrixNotificationService'
+import type { NotificationHistoryEntry } from '@/services/matrix/notifications/notificationHistoryPresentation'
 import {
   filterUnreadNotifications,
   formatNotificationTime,
   getNotificationContent,
   getNotificationId,
+  isEncryptedNotification,
+  isNotificationHistoryContentHidden,
   isNotificationRead,
   notificationKey
 } from '@/services/matrix/notifications/notificationHistoryPresentation'
@@ -250,6 +253,12 @@ async function ackOne(notif: Record<string, unknown>): Promise<boolean> {
  * 回查事件正文（明文事件可直接取 body）；查不到或已加密未解密时用通用提示，而非「无内容」。
  */
 function resolveNotificationContent(notif: Record<string, unknown>): string {
+  // 与系统通知、应用内提示条口径一致：关闭「显示内容摘要」或加密事件只显示折叠文案
+  const entry = notif as NotificationHistoryEntry
+  const contentSummaryEnabled = matrixNotificationService.getConfig().showMessageContent
+  if (isNotificationHistoryContentHidden(contentSummaryEnabled, isEncryptedNotification(entry))) {
+    return t('message.notify.folded')
+  }
   const direct = getNotificationContent(notif, '')
   if (direct.trim()) return direct
   try {

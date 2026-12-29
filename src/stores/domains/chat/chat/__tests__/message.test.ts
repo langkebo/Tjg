@@ -376,6 +376,30 @@ describe('ChatMessageStore', () => {
     expect(sessionStoreMock.updateSession).toHaveBeenCalledWith('room-secret', { text: '' })
   })
 
+  it('纯黑名单路径（markEventBurned 未删 store）下也应回退会话摘要（D-57）', async () => {
+    const { clearBurnedEventIds, markEventBurned, resetBurnedEventCache } = await import('@/utils/burnedMessages')
+    const store = useChatStore()
+    const roomId = 'room-d57'
+    const session = { roomId, type: RoomTypeEnum.SINGLE, text: 'message-30' }
+    sessionStoreMock.getSession.mockReturnValue(session as never)
+
+    await store.pushMsg(createMessage('10', roomId))
+    await store.pushMsg(createMessage('30', roomId))
+    sessionStoreMock.updateSession.mockClear()
+
+    // 只落黑名单：消息不经过 deleteMsg，store 里条目仍在，但已不可见
+    markEventBurned('30')
+    try {
+      const synced = store.syncSessionPreviewFromVisibleMessages()
+      expect(sessionStoreMock.updateSession).toHaveBeenCalledWith(roomId, { text: 'message-10' })
+      expect(synced).toBeGreaterThanOrEqual(0)
+    } finally {
+      // 黑名单是 localStorage + 模块级缓存，必须复位，否则后续用例里 '30' 会被当作已焚毁而消失
+      clearBurnedEventIds()
+      resetBurnedEventCache()
+    }
+  })
+
   it('should hide locally deleted messages after reload/resync (D-34)', async () => {
     const store = useChatStore()
     markEventLocallyDeleted('$local-del:1')

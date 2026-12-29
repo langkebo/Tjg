@@ -5,6 +5,7 @@
  * 纯函数，接收 MatrixClient / MediaManager 作为依赖。
  */
 
+import { createUploadAbortedError } from '@/services/media/uploadAbort'
 import { chunkUploadService, type ServerUploadProgress } from '@/services/performance/ChunkUploadService'
 import { createLogger } from '@/utils/Logger'
 import type { MediaManager } from '../sdk'
@@ -57,27 +58,41 @@ export async function uploadContentWithChunkFallback(
   file: File,
   opts: UploadOpts,
   onProgress?: (progress: number) => void,
-  onServerProgress?: (progress: ServerUploadProgress) => void
+  onServerProgress?: (progress: ServerUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<string> {
+  const abortController = signal ? new AbortController() : undefined
+  const onAbort = () => abortController?.abort(signal?.reason)
+  if (signal) {
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
   try {
-    const uploadResponse = await getMedia().uploadContent(
-      file,
-      opts as { name?: string; type?: string; progress?: (p: { loaded: number; total: number }) => void }
-    )
+    if (signal?.aborted) throw createUploadAbortedError()
+    const uploadResponse = await getMedia().uploadContent(file, {
+      ...opts,
+      abortController
+    } as { name?: string; type?: string; progress?: (p: { loaded: number; total: number }) => void })
+    if (signal?.aborted) throw createUploadAbortedError()
     const contentUri = typeof uploadResponse === 'string' ? uploadResponse : uploadResponse.content_uri
     notifyMediaQuotaChanged()
     return contentUri
   } catch (err) {
+    if (signal?.aborted) throw createUploadAbortedError()
     if (isPayloadTooLarge(err)) {
+      if (signal?.aborted) throw createUploadAbortedError()
       logger.warn(`[MatrixMedia] 上传返回 413,回退到分片上传: ${file.name}`)
       const result = await chunkUploadService.upload({
         file,
         onProgress: (p) => onProgress?.(p.percentage),
-        onServerProgress
+        onServerProgress,
+        signal
       })
       notifyMediaQuotaChanged()
       return result.mxcUrl
     }
     throw err
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
   }
 }

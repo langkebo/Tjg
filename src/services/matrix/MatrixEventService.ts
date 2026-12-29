@@ -6,31 +6,12 @@ import type { MessageType } from '@/types/message'
 import { getBurnEntry } from '@/utils/burnLedger'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from './BaseMatrixService'
+import { type MediaInfo, type ThumbnailInfo, type UploadResponse, withTimeout } from './eventServiceTypes'
 import matrixMessageAdapter from './messaging/MatrixMessageAdapter'
 import { matrixRoomQueryService } from './room/QueryService'
 import { isRoomEncrypted } from './roomEncryption'
 
 const logger = createLogger('MatrixEvent')
-
-interface UploadResponse {
-  content_uri?: string
-  contentUri?: string
-}
-
-interface MediaInfo {
-  size?: number
-  mimetype?: string
-  width?: number
-  height?: number
-  duration?: number
-}
-
-interface ThumbnailInfo {
-  width?: number
-  height?: number
-  size?: number
-  mimetype?: string
-}
 
 type EventContent = IContent
 type MessageSendSource = File | string
@@ -38,22 +19,6 @@ type MessageSendSource = File | string
 // scrollback / 反向分页的超时保护：避免 SlidingSync 下 scrollback 挂起导致 UI 永久卡在骨架屏。
 const SCROLLBACK_TIMEOUT_MS = 15_000
 const PAGINATE_TIMEOUT_MS = 15_000
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`操作超时(${ms}ms)`)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (err) => {
-        clearTimeout(timer)
-        reject(err)
-      }
-    )
-  })
-}
 
 class MatrixEventService extends BaseMatrixService {
   private extractEventId(response: unknown): string {

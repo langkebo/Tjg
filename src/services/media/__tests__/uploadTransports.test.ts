@@ -57,4 +57,13 @@ describe('uploadPathViaMatrix', () => {
 
     expect(uploadedFile().type).toBe('application/octet-stream')
   })
+
+  it('透传上传进度回调给 MatrixMediaService', async () => {
+    readFileMock.mockResolvedValue(Uint8Array.from([0x00, 0x01]))
+    const onProgress = vi.fn()
+
+    await uploadPathViaMatrix('/tmp/progress.bin', undefined, {}, onProgress)
+
+    expect(uploadFileMock).toHaveBeenCalledWith(expect.any(File), onProgress, undefined, undefined)
+  })
 })

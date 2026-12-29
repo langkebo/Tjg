@@ -67,8 +67,9 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     step.value = 'create'
     errorMessage.value = null
     try {
-      // CryptoService.setupKeyBackup 内部封装 createKeyBackupVersion 等细节
-      await matrixCryptoService?.setupKeyBackup?.(passphrase.value || '')
+      // createSecureBackup 返回客户端派生的恢复密钥，必须展示给用户用于换设备恢复
+      const result = await matrixCryptoService?.createSecureBackup?.(passphrase.value || '')
+      recoveryKey.value = result?.recoveryKey ?? ''
       // 创建成功后获取最新 version
       await refreshStatus()
       step.value = 'showKey'

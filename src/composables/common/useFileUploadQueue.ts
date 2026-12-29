@@ -44,7 +44,8 @@ const useFileUploadQueue = () => {
   // 计算属性
   const progress = computed(() => {
     if (queue.totalFiles === 0) return 0
-    return Math.round((queue.completedFiles / queue.totalFiles) * 100)
+    const weighted = queue.items.reduce((sum, item) => sum + Math.min(100, Math.max(0, item.progress)), 0)
+    return Math.round(weighted / queue.totalFiles)
   })
 
   const isUploading = computed(() => {

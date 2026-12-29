@@ -25,6 +25,7 @@ const pendingEvent = (eventId: string, overrides: Record<string, unknown> = {}) 
 })
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     getPendingBurns: getPendingBurnsMock,
     cancelBurn: cancelBurnMock

@@ -1,0 +1,53 @@
+@use '@/styles/scss/mixins/liquid-glass' as *;
+
+/**
+ * 遮罩模糊：走统一 mixin 输出双声明，不用 UnoCSS 的 `backdrop-blur-sm` ——
+ * 仓库未接 autoprefixer，工具类只产不带前缀的 backdrop-filter，
+ * 旧 iOS/Android WebView 直接丢掉，等于没有模糊。
+ * 值与原先的 blur-sm 一致（4px）。
+ */
+.mobile-mask--blurred {
+  @include backdrop-filter-pair('blur(4px)');
+}
+
+/* 低性能设备关闭遮罩模糊，保留正常态的 bg-black/20 */
+.mobile-mask--blur {
+  @include backdrop-blur-fallback;
+}
+
+/* 长按菜单：悬浮玻璃气泡，文字走主文本色以避免浅色玻璃上的白字不可读 */
+.long-press-menu {
+  background: var(--tjg-glass-sheet-bg);
+  border: var(--tjg-glass-border-soft);
+  border-radius: var(--tjg-radius-xl);
+  box-shadow: var(--tjg-glass-inner-highlight), var(--tjg-glass-shadow-strong);
+  @include backdrop-filter-pair('blur(var(--tjg-glass-blur-strong)) saturate(var(--tjg-glass-saturate-soft))');
+  color: var(--tjg-text-primary);
+}
+
+.long-press-menu__arrow {
+  fill: var(--tjg-glass-sheet-bg);
+}
+
+@include without-backdrop-filter-support {
+  .long-press-menu {
+    background: var(--tjg-surface-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .long-press-menu__arrow {
+    fill: var(--tjg-surface-panel);
+  }
+}
+
+/* 低性能设备关闭实时模糊，保留不透明底色保证可读 */
+html.low-perf .long-press-menu {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--tjg-surface-panel);
+}
+
+html.low-perf .long-press-menu__arrow {
+  fill: var(--tjg-surface-panel);
+}

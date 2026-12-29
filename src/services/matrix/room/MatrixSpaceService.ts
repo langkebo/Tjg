@@ -1,5 +1,5 @@
 import { SPACE_SEARCH_LIMIT } from '@/common/constants'
-import { extractErrorReason, isHttpStatusError, isMatrixErrcode } from '@/common/errors'
+import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { matrixClientService } from '../MatrixClientService'
@@ -10,6 +10,7 @@ import type {
   SpaceMember as SdkSpaceMember
 } from '../sdk-compat'
 import { matrixRoomActionFacade, matrixRoomMemberFacade } from './RoomFacade'
+import { addSpaceChild, removeSpaceChild, setSpaceChildSuggested } from './spaceChildOps'
 import {
   extractViaServers,
   getSpaceChildIds,
@@ -19,6 +20,7 @@ import {
   sdkSpaceToSpaceInfo,
   toSdkVisibility
 } from './spaceHelpers'
+import { joinSpaceWithFallback } from './spaceJoinOps'
 import { createSpaceQueries } from './spaceQueries'
 // 本地作用域需要这些类型做返回标注与断言；上面那块 export type 只是对外重导出，
 // 不会把名字引进来，所以这里单独 import 一次。
@@ -316,58 +318,13 @@ class SpaceService extends BaseMatrixService {
 
   /** 加入 Space（未传 viaServers 时从 spaceId 自动提取），临时错误自动重试，最终回退到客户端 joinRoom；仅限邀请或联邦失败时抛出友好错误。 */
   async joinSpace(spaceId: string, viaServers?: string[]): Promise<void> {
-    // 自动获取 viaServers（如果未提供）
-    if (!viaServers || viaServers.length === 0) {
-      viaServers = extractViaServers(spaceId)
-    }
-
-    let lastError: Error | null = null
-    const maxRetries = 2
-
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        await this.getSpaceManager().member.joinSpace(spaceId)
-        // SDK joinSpace 只清理成员缓存，不清理 query 的用户空间列表缓存；
-        // 不清缓存会导致目录加入成功后空间列表仍看不到新空间。
-        this.clearSpaceQueryCache()
-        logger.info(`[Space] 加入 Space 成功: ${spaceId} (尝试 ${attempt + 1})`)
-        return
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err))
-
-        // 403 错误：需要邀请，不重试
-        if (
-          isHttpStatusError(err, 403) ||
-          isMatrixErrcode(err, 'M_FORBIDDEN') ||
-          extractErrorReason(err) === 'invite-only'
-        ) {
-          throw new Error('该空间仅限邀请加入，请联系空间管理员获取邀请')
-        }
-
-        // 临时性错误：重试
-        if (attempt < maxRetries) {
-          logger.info(`[Space] 加入 Space 失败，${attempt + 1}/${maxRetries} 重试: ${err}`)
-          await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)))
-        }
-      }
-    }
-
-    // 所有重试失败，尝试回退到客户端调用
-    logger.info(`[Space] SpaceManager 加入失败，回退到客户端调用: ${lastError}`)
-    try {
-      await this.getClient().joinRoom(spaceId, { viaServers })
-      // 回退路径绕过了 SpaceManager，不会自动清缓存：手动清理，避免空间列表看不到新加入的空间
-      this.clearSpaceQueryCache()
-      logger.info(`[Space] 加入 Space 成功（回退）: ${spaceId}`)
-    } catch (fallbackErr) {
-      // 400 错误：联邦连接问题
-      if (isHttpStatusError(fallbackErr, 400) || extractErrorReason(fallbackErr) === 'make_join') {
-        throw new Error('无法连接到远程服务器，请稍后重试或检查网络连接')
-      }
-
-      logger.error(`[Space] 加入 Space 失败: ${fallbackErr}`)
-      throw fallbackErr
-    }
+    await joinSpaceWithFallback(
+      this.getClient(),
+      this.getSpaceManager(),
+      () => this.clearSpaceQueryCache(),
+      spaceId,
+      viaServers
+    )
   }
 
   /** 申请加入 knock 空间（joinRule = knock，成员需管理员审批后入群） */
@@ -415,21 +372,7 @@ class SpaceService extends BaseMatrixService {
 
   /** 从 Space 移除子房间；SpaceManager 失败时回退为发送空的 m.space.child 状态事件。 */
   async removeChild(spaceId: string, roomId: string): Promise<void> {
-    try {
-      await this.getSpaceManager().child.removeChild(spaceId, roomId)
-      this.clearSpaceQueryCache()
-      logger.info(`[Space] 子房间已移除: ${roomId} 从 ${spaceId}`)
-    } catch (err) {
-      logger.info(`[Space] SpaceManager 移除子房间失败，回退到状态事件: ${err}`)
-      try {
-        await this.getClient().sendStateEvent(spaceId, 'm.space.child', {}, roomId)
-        this.clearSpaceQueryCache()
-        logger.info(`[Space] 子房间已移除（回退）: ${roomId} 从 ${spaceId}`)
-      } catch (fallbackErr) {
-        logger.error(`[Space] 移除子房间失败: ${fallbackErr}`)
-        throw fallbackErr
-      }
-    }
+    await removeSpaceChild(this.getClient(), this.getSpaceManager(), () => this.clearSpaceQueryCache(), spaceId, roomId)
   }
 
   async addChildToSpace(
@@ -437,57 +380,27 @@ class SpaceService extends BaseMatrixService {
     roomId: string,
     options?: { via?: string[]; suggested?: boolean; order?: string }
   ): Promise<void> {
-    const via = options?.via || []
-    const suggested = options?.suggested || false
-    const order = options?.order
-    const content = { via, suggested, ...(order === undefined ? {} : { order }) }
-    const client = this.getClient()
-    try {
-      await this.getSpaceManager().child.addChild(spaceId, {
-        room_id: roomId,
-        via_servers: via,
-        suggested,
-        ...(order === undefined ? {} : { order })
-      })
-      // manager 走 vendor 端点，后端可能返回 200 却未写入 m.space.child，
-      // 因此以服务端 state 校验为准，缺失时回退到标准状态写入。
-      if (await this.hasSpaceChildState(spaceId, roomId)) {
-        this.clearSpaceQueryCache()
-        logger.info(`[Space] 子房间已添加: ${roomId} 到 ${spaceId}`)
-        return
-      }
-      logger.info(`[Space] SpaceManager 添加子房间未写入服务端状态，回退到状态事件: ${roomId} 到 ${spaceId}`)
-    } catch (err) {
-      logger.info(`[Space] SpaceManager 添加子房间失败，回退到状态事件: ${err}`)
-    }
-    try {
-      await client.sendStateEvent(spaceId, 'm.space.child', content, roomId)
-      this.clearSpaceQueryCache()
-      logger.info(`[Space] 子房间已添加（回退）: ${roomId} 到 ${spaceId}`)
-    } catch (fallbackErr) {
-      logger.error(`[Space] 添加子房间失败: ${fallbackErr}`)
-      throw fallbackErr
-    }
-  }
-
-  /** 校验服务端是否存在有效的 m.space.child 状态（空对象表示已移除）。 */
-  private async hasSpaceChildState(spaceId: string, roomId: string): Promise<boolean> {
-    try {
-      const state = await this.getClient().getStateEvent(spaceId, 'm.space.child', roomId)
-      return Boolean(state) && Object.keys(state).length > 0
-    } catch {
-      return false
-    }
+    await addSpaceChild(
+      this.getClient(),
+      this.getSpaceManager(),
+      () => this.clearSpaceQueryCache(),
+      spaceId,
+      roomId,
+      options
+    )
   }
 
   /** 切换子房间的 suggested 标记，保留既有 via / order。 */
   async setChildSuggested(spaceId: string, roomId: string, suggested: boolean): Promise<void> {
-    const child = (await this.getSpaceChildren(spaceId)).find((c) => c.room_id === roomId)
-    await this.addChildToSpace(spaceId, roomId, {
-      via: child?.via_servers ?? [],
-      suggested,
-      ...(child?.order === undefined ? {} : { order: child.order })
-    })
+    await setSpaceChildSuggested(
+      this.getClient(),
+      this.getSpaceManager(),
+      () => this.clearSpaceQueryCache(),
+      (id) => this.getSpaceChildren(id),
+      spaceId,
+      roomId,
+      suggested
+    )
   }
 
   // ── Space queries（委托 spaceQueries）──

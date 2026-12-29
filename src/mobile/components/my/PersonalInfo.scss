@@ -1,0 +1,88 @@
+$font-family-system: -apple-system, BlinkMacSystemFont;
+$font-family-windows: 'Segoe UI', 'Microsoft YaHei';
+$font-family-chinese: 'PingFang SC', 'Hiragino Sans GB';
+$font-family-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+
+.medal-number {
+  margin: 0 5px 0 3px;
+  font-style: italic;
+  font-weight: bolder;
+  font-size: 1.25em;
+  font-family: $font-family-system, $font-family-windows, $font-family-chinese, $font-family-sans;
+}
+
+.custom-rounded {
+  border-top-left-radius: var(--tjg-radius-2xl);
+  border-top-right-radius: var(--tjg-radius-2xl);
+  overflow: hidden;
+}
+
+.slide-fade-enter-active,
+.slide-fade-leave-active {
+  transition:
+    color var(--tjg-motion-duration-slow) ease,
+    background-color var(--tjg-motion-duration-slow) ease,
+    border-color var(--tjg-motion-duration-slow) ease,
+    box-shadow var(--tjg-motion-duration-slow) ease,
+    opacity var(--tjg-motion-duration-slow) ease,
+    transform var(--tjg-motion-duration-slow) ease;
+}
+
+.slide-fade-enter-from {
+  opacity: 0;
+  transform: translateY(-20px);
+}
+
+.slide-fade-enter-to {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.slide-fade-leave-from {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.slide-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-20px);
+}
+
+.medal-fade-enter-active,
+.medal-fade-leave-active {
+  transition:
+    max-height 0.3s ease,
+    opacity 0.3s ease;
+  overflow: hidden;
+}
+
+.medal-fade-enter-from {
+  max-height: 0;
+  opacity: 0;
+}
+
+.medal-fade-enter-to {
+  max-height: 24px;
+  opacity: 1;
+}
+
+.medal-fade-leave-from {
+  max-height: 24px;
+  opacity: 1;
+}
+
+.medal-fade-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+
+.avatar-collapsible {
+  transition:
+    color var(--tjg-motion-duration-slow) ease,
+    background-color var(--tjg-motion-duration-slow) ease,
+    border-color var(--tjg-motion-duration-slow) ease,
+    box-shadow var(--tjg-motion-duration-slow) ease,
+    opacity var(--tjg-motion-duration-slow) ease,
+    transform var(--tjg-motion-duration-slow) ease;
+  transform-origin: top;
+}

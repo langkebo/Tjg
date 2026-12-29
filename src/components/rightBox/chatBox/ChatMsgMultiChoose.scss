@@ -1,0 +1,36 @@
+/**! 修改naive-ui复选框的样式 */
+:deep(.n-checkbox .n-checkbox-box) {
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+
+.custom-task-card {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 126px;
+  min-height: 168px;
+  padding: 12px;
+  border: 1px solid var(--tjg-border-default);
+  border-radius: var(--tjg-radius-surface);
+  background-color: var(--tjg-surface-panel);
+  cursor: pointer;
+}
+
+.custom-task-card .image-wrapper {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-color: var(--tjg-surface-panel-muted);
+}
+
+.custom-task-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

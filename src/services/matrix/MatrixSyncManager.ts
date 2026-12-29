@@ -1,16 +1,11 @@
 import { CLIENT_READY_TIMEOUT_MS } from '@/common/constants'
-import { resolveMatrixRuntimeHomeserverUrl } from '@/services/backend'
-import type { MatrixClient, MatrixEvent, MSC3575Filter, SlidingSync } from '@/services/matrix/sdk'
+import type { MatrixClient, MatrixEvent, SlidingSync } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import type { MatrixClientConfig } from './MatrixClientService'
-import {
-  captureRoomMetadataEvents,
-  type RoomDataWithRequiredState,
-  reconcileRoomMetadataFromTimeline,
-  reconcileRoomMetadataState
-} from './room/reconcileRoomMetadataState'
-import { SlidingSyncEvent, SlidingSyncState } from './sdkRuntimeConstants'
-import { createProfileUpdatesExtension } from './sync/profileUpdatesExtension'
+import { captureRoomMetadataEvents, type RoomDataWithRequiredState } from './room/reconcileRoomMetadataState'
+import { SlidingSyncEvent, type SlidingSyncState } from './sdkRuntimeConstants'
+import { buildSlidingSync } from './slidingSyncFactory'
+import { createSyncLifecycleListener } from './syncLifecycleHandler'
 
 const logger = createLogger('SyncManager')
 
@@ -21,12 +16,7 @@ const logger = createLogger('SyncManager')
 export type SlidingSyncLifecycleListener = (state: SlidingSyncState, resp: unknown, err?: Error) => void
 
 import type { NetworkType } from './slidingSyncConfig'
-import {
-  detectNetworkType,
-  normalizeSlidingSyncReceiptsExtension,
-  normalizeSlidingSyncTypingExtension,
-  SLIDING_SYNC_PRESETS
-} from './slidingSyncConfig'
+import { detectNetworkType, SLIDING_SYNC_PRESETS } from './slidingSyncConfig'
 
 export {
   detectNetworkType,
@@ -78,73 +68,11 @@ export class MatrixSyncManager {
    * localStorage 里有未过期 pos 时用它做增量同步起点。
    */
   async create(client: MatrixClient, config: MatrixClientConfig): Promise<SlidingSync> {
-    const networkType = detectNetworkType()
-    const preset = SLIDING_SYNC_PRESETS[networkType]
+    const { slidingSync, networkType, roomRangeEnd, timelineLimit, pollTimeout, runtimeHomeserverUrl } =
+      await buildSlidingSync(client, config)
     this.currentNetworkType = networkType
 
-    const ss = config.slidingSync ?? {}
-    const roomRangeEnd = ss.roomRangeEnd ?? preset.roomRangeEnd
-    const timelineLimit = ss.timelineLimit ?? preset.timelineLimit
-    const pollTimeout = ss.pollTimeout ?? preset.pollTimeout
-
-    const requiredState: Array<[string, string]> = [
-      ['m.room.name', ''],
-      ['m.room.topic', ''],
-      ['m.room.avatar', ''],
-      ['m.room.encryption', ''],
-      ['m.room.create', ''],
-      ['m.room.power_levels', ''],
-      ['m.room.member', '*'],
-      // 私密房间标记（K-49）：不拉取该状态会导致私密房漏进普通会话列表与搜索
-      ['com.hula.privacy', '']
-    ]
-
-    const lists = new Map()
-    lists.set('default', {
-      ranges: [[0, roomRangeEnd]],
-      sort: ['by_recency'],
-      timeline_limit: timelineLimit,
-      required_state: requiredState
-    })
-
-    // §9.2 多列表订阅：空间/DM 列表，使用最小 timeline_limit 减少首屏负载
-    // spec §5 P3-3：已移除 friends 列表。原过滤常量 im.hula.friend_list 与后端不符
-    // （后端好友列表房间 room_type 为 m.friends），该 list 恒空；且前端与 SDK 均无消费点
-    // （好友数据走 SDK FriendManager → REST /friends），好友列表房间仍由 default 列表覆盖。
-    const extensionListFilters: { [listName: string]: MSC3575Filter } = {
-      spaces: { room_types: ['m.space'] },
-      dms: { is_dm: true }
-    }
-    for (const [name, filters] of Object.entries(extensionListFilters)) {
-      lists.set(name, {
-        ranges: [[0, roomRangeEnd]],
-        sort: ['by_recency'],
-        timeline_limit: 1,
-        required_state: [['m.room.name', '']],
-        filters
-      })
-    }
-
-    // 使用 runtime-resolved homeserver URL，确保 dev 环境下走 Vite proxy
-    // 避免 SlidingSync 直接请求 https://matrix.test 导致 net::ERR_ABORTED
-    const runtimeHomeserverUrl = resolveMatrixRuntimeHomeserverUrl(config.homeserverUrl)
-
-    const { SlidingSync } = await import('./sdk')
-    const slidingSync = new SlidingSync(
-      runtimeHomeserverUrl,
-      lists,
-      { timeline_limit: timelineLimit, required_state: requiredState },
-      client,
-      pollTimeout
-    )
-
-    // R-11 / MSC4204：请求并消费 profile_updates 扩展，服务端资料变更可增量推送
-    slidingSync.registerExtension(createProfileUpdatesExtension())
-
-    // 恢复持久化的 pos，实现增量 sync
-    // 4.2.2: 仅当 room store 已有房间数据时才恢复增量 pos。若 room store
-    // 为空（崩溃恢复 / 存储被清 / room store 未持久化），增量 pos 会让新
-    // store 的 timeline 为空，因此清掉 pos 强制走全量初始同步。
+    // 恢复持久化的 pos，实现增量 sync（4.2.2：仅当 room store 已有房间数据时恢复）
     const persistedPos = this.loadPersistedPos()
     this.awaitingInitialSyncResult = !(persistedPos && this.hasRoomData(client))
     if (persistedPos && this.hasRoomData(client)) {
@@ -155,8 +83,7 @@ export class MatrixSyncManager {
       logger.info('SlidingSync room store empty — clearing persisted pos to force a full initial sync')
     }
 
-    // K-73：先于 SDK 的 RoomData 监听器登记（SDK 在 startClient 时才挂监听），
-    // 在 ensureNameEvent 改写 required_state 之前克隆原始 m.room.name / m.room.topic 事件。
+    // K-73：先于 SDK 的 RoomData 监听器登记，在 ensureNameEvent 改写 required_state 前克隆原始事件。
     this.roomMetadataSnapshots.clear()
     this.roomDataListener = (roomId, roomData) => {
       if (!roomId || !roomData || typeof roomData !== 'object') return
@@ -171,60 +98,17 @@ export class MatrixSyncManager {
     slidingSync.on(SlidingSyncEvent.RoomData, this.roomDataListener)
 
     // 订阅 Lifecycle 事件，在 Complete 时归一化 receipts 并持久化 pos，在 400 错误时清除 pos
-    this.posPersistListener = (state, resp, err) => {
-      if (state === SlidingSyncState.Complete) {
-        // SDK 广播 Complete 之后才 await onPostExtensionsResponse，这里同步改写在 SDK 消费之前
-        normalizeSlidingSyncReceiptsExtension(resp)
-        normalizeSlidingSyncTypingExtension(resp)
-        // K-73：synapse-rust 摘要 name 陈旧且每次增量仍会下发，SDK ensureNameEvent 会覆盖
-        // required_state 中最新群名；在同步完成点按原始 required_state 快照与时间线兜底校正 RoomState。
-        if (typeof client.getRooms === 'function') {
-          for (const room of client.getRooms()) {
-            let changed = false
-            const snapshot = this.roomMetadataSnapshots.get(room.roomId)
-            if (snapshot) {
-              for (const event of snapshot.values()) {
-                if (reconcileRoomMetadataState(room, event)) changed = true
-              }
-            }
-            if (reconcileRoomMetadataFromTimeline(room)) changed = true
-            if (changed) {
-              room.recalculate?.()
-            }
-          }
-        }
-        if (this.awaitingInitialSyncResult) {
-          this.awaitingInitialSyncResult = false
-          const rooms = (resp as { rooms?: Record<string, unknown> } | null)?.rooms
-          const responseRoomCount = rooms && typeof rooms === 'object' ? Object.keys(rooms).length : 0
-          const clientWithRooms = client as { getRooms?: () => unknown[] }
-          const storeEmpty = typeof clientWithRooms.getRooms === 'function' && clientWithRooms.getRooms().length === 0
-          // K-82：首次安装偶发全量同步返回 0 个房间，若同时持久化了该 pos，
-          // 后续启动会走增量同步并一直拿不到历史房间。跳过持久化，让下次启动自动全量恢复。
-          if (responseRoomCount === 0 && storeEmpty) {
-            this.clearPersistedPos()
-            logger.warn(
-              'K-82: initial Sliding Sync returned 0 rooms; skip persisting pos so next start retries a full sync'
-            )
-            return
-          }
-        }
-        if (resp && typeof resp === 'object' && 'pos' in resp) {
-          const pos = (resp as { pos: string }).pos
-          if (pos) {
-            this.persistPos(pos)
-          }
-        }
-      } else if (state === SlidingSyncState.RequestFinished && err) {
-        // 400 错误表示 pos 已过期（session expiry），清除持久化 pos
-        // 避免下次重启时重用过期 pos 导致再次 400
-        const httpStatus = (err as { httpStatus?: number }).httpStatus
-        if (httpStatus === 400) {
-          this.clearPersistedPos()
-          logger.info('SlidingSync pos cleared due to 400 error (session expiry)')
-        }
-      }
-    }
+    this.posPersistListener = createSyncLifecycleListener({
+      client,
+      roomMetadataSnapshots: this.roomMetadataSnapshots,
+      consumeAwaitingInitialSync: () => {
+        if (!this.awaitingInitialSyncResult) return false
+        this.awaitingInitialSyncResult = false
+        return true
+      },
+      persistPos: (pos) => this.persistPos(pos),
+      clearPersistedPos: () => this.clearPersistedPos()
+    })
     slidingSync.on(SlidingSyncEvent.Lifecycle, this.posPersistListener)
 
     // 网络变化只记日志，不热重建实例（会丢监听器 + startClient 引用失效）
@@ -236,8 +120,7 @@ export class MatrixSyncManager {
     this.instance = slidingSync
     // 新实例的订阅集合是空的，重置缓存键后重放，避免被上一实例的缓存误判为「集合未变」
     this.lastPushedSubscriptionKey = null
-    // 重建实例（forceReconnect / 重新登录）后必须重放订阅：SlidingSync 的订阅集合是实例内的，
-    // 新实例不会继承；不重放则新建/打开过的房间又回到「拿不到 initial」的状态。
+    // 重建实例后必须重放订阅：SlidingSync 的订阅集合是实例内的，新实例不会继承。
     this.pushRoomSubscriptions()
     return slidingSync
   }

@@ -115,6 +115,13 @@ describe('MobileKeyBackupDialog', () => {
     expect(wrapper.find('[data-test="setup-showkey"]').exists()).toBe(true)
   })
 
+  it('shows generated recovery key in showKey step', () => {
+    mockStep.value = 'showKey'
+    mockRecoveryKey.value = 'WARDEN-EXAMPLE-RECOVERY-KEY'
+    const wrapper = createWrapper({ mode: 'setup' })
+    expect(wrapper.find('[data-testid="key-backup-recovery-key"]').text()).toContain('WARDEN-EXAMPLE-RECOVERY-KEY')
+  })
+
   it('shows loading spinner in verify step', () => {
     mockStep.value = 'verify'
     const wrapper = createWrapper({ mode: 'setup' })

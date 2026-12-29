@@ -26,6 +26,7 @@ vi.mock('@/services/matrix/room/RoomOperations', () => ({
 }))
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     refreshBurnSettings: refreshBurnSettingsMock,
     disableBurn: disableBurnMock,

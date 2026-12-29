@@ -58,6 +58,23 @@ export const useInAppMessageNoticeStore = defineStore('inAppMessageNotice', () =
     notices.value = []
   }
 
+  /**
+   * 按消息事件 ID 剔除提示条（D-57）。
+   *
+   * 焚毁消息在纯黑名单路径（`markEventBurned` 未经 `deleteMsg`）下不会走
+   * `BURN_PURGED` 广播，提示条会把旧正文留到 5s 自动消失；调用方可凭事件 ID
+   * 直接剔除，避免焚毁正文在前台通知条上多停留一个展示周期。
+   */
+  const purge = (messageIds: string[]): number => {
+    const ids = new Set(messageIds.filter((id) => Boolean(id)))
+    if (ids.size === 0) return 0
+    const removed = notices.value.filter((notice) => ids.has(notice.messageId))
+    if (removed.length === 0) return 0
+    for (const notice of removed) clearTimer(notice.id)
+    notices.value = notices.value.filter((notice) => !ids.has(notice.messageId))
+    return removed.length
+  }
+
   const push = (input: InAppMessageNoticeInput): InAppMessageNotice | null => {
     if (!input.roomId || !input.messageId) return null
     const id = `${input.roomId}:${input.messageId}`
@@ -80,5 +97,5 @@ export const useInAppMessageNoticeStore = defineStore('inAppMessageNotice', () =
     return notice
   }
 
-  return { notices, push, dismiss, clearAll }
+  return { notices, push, dismiss, clearAll, purge }
 })

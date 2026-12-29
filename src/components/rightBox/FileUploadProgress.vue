@@ -4,7 +4,7 @@
     class="file-upload-progress"
     :class="{ 'is-completed': !queue.isActive && queue.endTime }">
     <!-- 进度条头部信息 -->
-    <div class="flex-y-center pb-10px">
+    <div class="flex-y-center justify-between gap-12px pb-10px">
       <div class="flex-center gap-8px">
         <svg class="size-16px color-[--tjg-text-primary]" aria-hidden="true">
           <use href="#file2"></use>
@@ -14,6 +14,18 @@
         </span>
         <span class="text-(12px [--tjg-text-primary])">{{ queue.completedFiles }}/{{ queue.totalFiles }}</span>
       </div>
+      <button
+        v-if="queue.isActive"
+        type="button"
+        class="upload-cancel-btn"
+        data-testid="file-upload-cancel"
+        :aria-label="t('message.file_upload_progress.cancel')"
+        @click="handleCancelUploads">
+        <svg class="size-12px" aria-hidden="true">
+          <use href="#close"></use>
+        </svg>
+        <span>{{ t('message.file_upload_progress.cancel') }}</span>
+      </button>
     </div>
 
     <!-- 主进度条 -->
@@ -36,6 +48,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { cancelActiveFileUploads } from '@/composables/chat/fileUploadTaskRegistry'
 import { globalFileUploadQueue } from '@/composables/common/useFileUploadQueue'
 import { formatBytes } from '@/utils/Formatting'
 
@@ -43,6 +56,10 @@ const { t } = useI18n()
 
 // 队列状态
 const { queue, progress, isUploading } = globalFileUploadQueue
+
+const handleCancelUploads = () => {
+  cancelActiveFileUploads()
+}
 
 // 服务端分片接收进度（仅分片上传时存在）
 const serverProgressText = computed(() => {
@@ -110,5 +127,24 @@ const getStatusText = () => {
   margin-top: 6px;
   font-size: var(--tjg-font-size-2xs);
   color: var(--tjg-text-tertiary);
+}
+
+.upload-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 6px;
+  font-size: var(--tjg-font-size-2xs);
+  color: var(--tjg-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.upload-cancel-btn:hover {
+  color: var(--tjg-text-primary);
+  background: var(--tjg-surface-subtle);
 }
 </style>

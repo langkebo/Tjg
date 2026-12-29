@@ -67,4 +67,25 @@ describe('inAppMessageNotice store (G4 / D-08)', () => {
     expect(store.push({ roomId: '!room:test', messageId: '', senderName: 'a', preview: 'x' })).toBeNull()
     expect(store.notices).toHaveLength(0)
   })
+
+  it('purge 按消息事件 ID 剔除提示条并停掉定时器（D-57）', () => {
+    const store = useInAppMessageNoticeStore()
+    store.push({ roomId: '!room:test', messageId: '$m1', senderName: 'a', preview: '焚毁正文' })
+    store.push({ roomId: '!room:test', messageId: '$m2', senderName: 'a', preview: '保留正文' })
+
+    expect(store.purge(['$m1'])).toBe(1)
+    expect(store.notices.map((notice) => notice.messageId)).toEqual(['$m2'])
+
+    // 保留项的自动消失仍按原定时器工作（purge 不会误停别人的定时器）
+    vi.advanceTimersByTime(IN_APP_NOTICE_DURATION_MS)
+    expect(store.notices).toHaveLength(0)
+  })
+
+  it('purge 对未知 ID 空转不报错（D-57）', () => {
+    const store = useInAppMessageNoticeStore()
+    store.push({ roomId: '!room:test', messageId: '$m1', senderName: 'a', preview: 'x' })
+    expect(store.purge(['$unknown'])).toBe(0)
+    expect(store.purge([])).toBe(0)
+    expect(store.notices).toHaveLength(1)
+  })
 })

@@ -21,6 +21,7 @@ import {
 import type { NotificationMessageInput } from './notificationDecision'
 import { shouldNotifyMessage as decideShouldNotifyMessage, renderNotificationDisplay } from './notificationDecisionGate'
 import type { NotificationHistoryEntry } from './notificationHistoryPresentation'
+import { resolveNotificationMirrorUserId } from './notificationMirrorUser'
 import { findPushRuleKind, flattenPushRules } from './pushRuleUtils'
 import { isSystemNotificationPermissionGranted } from './systemNotificationPermission'
 
@@ -154,7 +155,7 @@ class MatrixNotificationService extends BaseMatrixService {
 
       const applied = this.dndStore.replace(normalized)
       // 回写本地镜像：否则冷启动时 DND 不水合，用户会被静默重新打开通知，或在设置页看到与账号数据不一致的本地状态。
-      this.dndStore.writeMirror(this.resolveMirrorUserId())
+      this.dndStore.writeMirror(resolveNotificationMirrorUserId())
       logger.info('[MatrixNotification] 从服务端同步 DND 设置成功')
       return applied
     } catch (err) {
@@ -163,24 +164,9 @@ class MatrixNotificationService extends BaseMatrixService {
     }
   }
 
-  /**
-   * 解析当前账号 uid，用作 DND 镜像的归属。
-   *
-   * 客户端未就绪 / 尚未登录时返回 null：此时不写无主镜像，也不做换号判定
-   * （没有身份就没有隔离维度），读取退回设备本地默认值。
-   */
-  private resolveMirrorUserId(): string | null {
-    try {
-      const client = matrixClientService.getClient() as { getUserId?: () => string | null } | null
-      return client?.getUserId?.() ?? null
-    } catch {
-      return null
-    }
-  }
-
   /** 从 localStorage 镜像同步水合（跨窗口改动的唯一刷新入口）。 */
   private loadDndFromMirror(): DndWindow {
-    const loaded = this.dndStore.load(this.resolveMirrorUserId())
+    const loaded = this.dndStore.load(resolveNotificationMirrorUserId())
     return loaded
   }
 
@@ -196,7 +182,7 @@ class MatrixNotificationService extends BaseMatrixService {
    * 否则未就绪 / 网络失败会变成 unhandled rejection（`syncDndToAccountData` 内部已兜底）。
    */
   setDndSettings(settings: DndWindowInput): void {
-    const written = this.dndStore.applyInput(settings, this.resolveMirrorUserId())
+    const written = this.dndStore.applyInput(settings, resolveNotificationMirrorUserId())
 
     void this.syncDndToAccountData(written).catch((err) => {
       logger.warn(`[MatrixNotification] DND 同步到服务端失败（本地镜像已写入）: ${err}`)

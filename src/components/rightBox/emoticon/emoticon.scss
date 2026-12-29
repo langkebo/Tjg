@@ -1,0 +1,132 @@
+/**! 修改naive-ui滚动条的间距 */
+.n-scrollbar > .n-scrollbar-rail.n-scrollbar-rail--vertical,
+.n-scrollbar + .n-scrollbar-rail.n-scrollbar-rail--vertical {
+  right: 0;
+}
+
+.n-scrollbar > .n-scrollbar-rail.n-scrollbar-rail--horizontal > .n-scrollbar-rail__scrollbar,
+.n-scrollbar + .n-scrollbar-rail.n-scrollbar-rail--horizontal > .n-scrollbar-rail__scrollbar {
+  top: 4px;
+}
+
+.emoji-item {
+  @apply cursor-pointer;
+  @apply size-36px text-26px hover:bg-[--tjg-menu-hover] rounded-8px;
+}
+
+.emoji-item--image {
+  @apply size-60px hover:bg-transparent;
+
+  &:hover .emoji-image {
+    @apply scale-116 bg-[--tjg-menu-hover] rounded-8px;
+  }
+}
+
+.emoji-visibility-wrapper {
+  @apply w-full h-full;
+}
+
+.expression-item {
+  @apply h-50px w-full p-[0_14px] box-border select-none;
+  border-top: 1px solid var(--tjg-border-default);
+
+  .scrollbar-container {
+    @apply w-full max-w-420px;
+    overflow-x: auto;
+  }
+
+  .series-container {
+    @apply flex items-center;
+    white-space: nowrap;
+    width: max-content;
+
+    svg {
+      @apply size-26px my-4px p-6px rounded-8px mr-12px flex-shrink-0 inline-flex items-center justify-center;
+      &:not(.active):hover {
+        background-color: var(--tjg-menu-hover);
+        cursor: pointer;
+      }
+    }
+  }
+
+  .series-icon {
+    @apply size-30px my-4px p-4px rounded-8px mr-12px flex-shrink-0 inline-flex items-center justify-center;
+    &:not(.active):hover {
+      background-color: var(--tjg-menu-hover);
+      cursor: pointer;
+    }
+
+    &.active {
+      background-color: var(--tjg-color-primary-500);
+    }
+
+    &:last-child {
+      margin-right: 0;
+    }
+  }
+}
+
+.emoji-content {
+  position: relative;
+  width: 100%;
+}
+
+.emoji-pack-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  padding: 6px 12px;
+  min-height: 72px;
+}
+
+.series-virtual-container {
+  width: 100%;
+  margin: 0;
+  padding: 6px 0 0 0;
+}
+
+.emoji-panel-series > .n-scrollbar-rail.n-scrollbar-rail--vertical {
+  // 仅隐藏外层滚动条，不影响内层虚拟列表
+  display: none;
+}
+
+.n-scrollbar.emoji-panel-series {
+  padding: 14px 0 0 0;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition:
+    color var(--tjg-motion-duration-overlay) ease,
+    background-color var(--tjg-motion-duration-overlay) ease,
+    border-color var(--tjg-motion-duration-overlay) ease,
+    box-shadow var(--tjg-motion-duration-overlay) ease,
+    opacity var(--tjg-motion-duration-overlay) ease,
+    transform var(--tjg-motion-duration-overlay) ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+
+// 移动端表情网格布局 - 普通emoji表情（7列）
+// 双类选择器提高特异性，压过 naive-ui 的 `.n-flex { display: flex }`
+.n-flex.emoji-grid-mobile {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  justify-items: center;
+  width: 100%;
+}
+
+// 移动端表情包网格布局 - 表情包图片（4列）
+// 双类选择器提高特异性，压过 naive-ui 的 `.n-flex { display: flex }`
+.n-flex.emoji-pack-grid-mobile {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  justify-items: center;
+  width: 100%;
+}

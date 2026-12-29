@@ -131,7 +131,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Validation from '@/components/common/Validation.vue'
-import { isValidSmsCode, isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
+import { isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import {
   EMAIL_IDENTITY_STAGE,
@@ -142,7 +142,6 @@ import {
 import { useSessionActions } from '@/composables/user/useSessionActions'
 import type { RegisterUserReq } from '@/services/types'
 import { createLogger } from '@/utils/Logger'
-import { padZero } from '@/utils/StringUtils'
 import {
   validateAlphaNumeric,
   validatePasswordMinLength,
@@ -151,7 +150,14 @@ import {
 } from '@/utils/Validate'
 import { useSendCodeCountdown } from '../../composables/useSendCodeCountdown'
 import MobileSmsCaptchaField from './MobileSmsCaptchaField.vue'
+import {
+  isValidRegisterEmail,
+  isValidRegisterSmsCaptcha,
+  isValidRegisterStep1,
+  isValidRegisterStep2
+} from './mobileRegisterValidation'
 import RegisterEmailVerifyStep from './RegisterEmailVerifyStep.vue'
+import { useMobileRegisterSubmit } from './useMobileRegisterSubmit'
 
 const logger = createLogger('MobileRegisterForm')
 const { register: registerAccount, registerWithCaptcha, requestEmailToken, submitEmailToken } = useSessionActions()
@@ -209,46 +215,33 @@ const showConfirmPassword = ref(false)
 
 const filterNoSideSpace = (value: string) => value.replace(/^\s+|\s+$/g, '')
 
-const isEmailValid = computed(() => {
-  const email = registerInfo.value.email.trim()
-  if (!email) return false
-  return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)
-})
-
-const isNicknameValid = computed(() => validateUsername(registerInfo.value.nickName))
-
-const isPasswordValid = computed(() => {
-  return (
-    validatePasswordMinLength(registerInfo.value.password) &&
-    validateAlphaNumeric(registerInfo.value.password) &&
-    validateSpecialChar(registerInfo.value.password)
-  )
-})
+const isEmailValid = computed(() => isValidRegisterEmail(registerInfo.value.email))
 
 // 按服务端 /register 声明的 flows 渲染注册方式：声明注册验证码阶段时展示短信验证码且必填
 const { registrationFlows, reload: reloadAuthFlows } = useAuthFlows()
 const smsCaptchaEnabled = computed(() => isRegistrationCaptchaEnabled(registrationFlows.value))
-const isSmsCaptchaValid = computed(
-  () => isValidSmsPhone(smsTarget.value) && isValidSmsCode(smsCode.value) && !!smsCaptchaId.value.trim()
+const isSmsCaptchaValid = computed(() => isValidRegisterSmsCaptcha(smsTarget.value, smsCode.value, smsCaptchaId.value))
+
+const isStep1Valid = computed(() =>
+  isValidRegisterStep1({
+    nickName: registerInfo.value.nickName,
+    password: registerInfo.value.password,
+    confirmPassword: registerInfo.value.confirmPassword,
+    registerProtocol: registerProtocol.value,
+    smsCaptchaEnabled: smsCaptchaEnabled.value,
+    smsTarget: smsTarget.value,
+    smsCode: smsCode.value,
+    smsCaptchaId: smsCaptchaId.value
+  })
 )
 
-const isStep1Valid = computed(() => {
-  const baseValid =
-    registerInfo.value.nickName &&
-    isNicknameValid.value &&
-    isPasswordValid.value &&
-    registerInfo.value.confirmPassword === registerInfo.value.password &&
-    registerProtocol.value
-  if (!smsCaptchaEnabled.value) return baseValid
-  return !!baseValid && isSmsCaptchaValid.value
-})
-
-/**
- * 第二步必须同时具备「邮箱格式合法 + 已填验证码 + 已拿到邮箱会话」。
- * 只用验证码判断会绕过邮箱身份校验：空 session 时直接注册成功。
- */
-const isStep2Valid = computed(
-  () => isEmailValid.value && !!registerInfo.value.code.trim() && !!emailSessionId.value && !!emailClientSecret.value
+const isStep2Valid = computed(() =>
+  isValidRegisterStep2({
+    email: isEmailValid.value ? registerInfo.value.email : '',
+    code: registerInfo.value.code,
+    emailSessionId: emailSessionId.value,
+    emailClientSecret: emailClientSecret.value
+  })
 )
 
 const resetRegisterForm = () => {
@@ -297,112 +290,25 @@ const handleRegisterStep = async () => {
   await handleDirectRegister()
 }
 
-/** 短信验证码注册：captcha_id + code 由后端 /register 单次校验消费 */
-const handleSmsCaptchaRegister = async () => {
-  if (registerLoading.value) return
-  try {
-    registerLoading.value = true
-    registerInfo.value.systemType = GENERAL_USER_SYSTEM_TYPE
-    const avatarNum = Math.floor(Math.random() * 21) + 1
-    registerInfo.value.avatar = padZero(avatarNum, 3)
-
-    await registerWithCaptcha(
-      registerInfo.value.nickName,
-      registerInfo.value.password,
-      smsCaptchaId.value.trim(),
-      smsCode.value.trim()
-    )
-
-    showFeedback(t('login.mobile.register_success'), 'success')
-    emit('registered', registerInfo.value.nickName)
-  } catch (error) {
-    showFeedback(error instanceof Error && error.message ? error.message : t('login.mobile.register_fail'), 'error')
-    logger.error('Registration failed:', error)
-  } finally {
-    registerLoading.value = false
-  }
-}
-
-/** 服务端未声明邮箱身份阶段时的免验证直注册 */
-const handleDirectRegister = async () => {
-  if (registerLoading.value) return
-  try {
-    registerLoading.value = true
-    registerInfo.value.systemType = GENERAL_USER_SYSTEM_TYPE
-    const avatarNum = Math.floor(Math.random() * 21) + 1
-    registerInfo.value.avatar = padZero(avatarNum, 3)
-
-    await registerAccount(registerInfo.value.nickName, registerInfo.value.password)
-
-    showFeedback(t('login.mobile.register_success'), 'success')
-    emit('registered', registerInfo.value.nickName || registerInfo.value.email)
-  } catch (error) {
-    showFeedback(error instanceof Error && error.message ? error.message : t('login.mobile.register_fail'), 'error')
-    logger.error('Registration failed:', error)
-  } finally {
-    registerLoading.value = false
-  }
-}
-
-const handleSendEmailCode = async () => {
-  if (!isEmailValid.value) {
-    showFeedback(t('login.mobile.email_invalid'), 'warning')
-    return
-  }
-  if (sendCodeCountdown.value > 0 || sendCodeLoading.value) return
-
-  sendCodeLoading.value = true
-  try {
-    const result = await requestEmailToken(registerInfo.value.email, 1)
-    emailSessionId.value = result.sid
-    emailClientSecret.value = result.client_secret
-    showFeedback(t('login.mobile.code_sent_email'), 'success')
-    startSendCodeCountdown()
-  } catch (error) {
-    logger.error(t('login.mobile.code_send_failed_with_reason', { reason: error }))
-    showFeedback(
-      error instanceof Error && error.message ? error.message : t('login.mobile.code_send_failed_retry'),
-      'error'
-    )
-  } finally {
-    sendCodeLoading.value = false
-  }
-}
-
-const handleRegisterComplete = async () => {
-  if (!isStep2Valid.value) {
-    showFeedback(t('login.mobile.complete_info_before_register'), 'warning')
-    return
-  }
-
-  try {
-    registerLoading.value = true
-    registerInfo.value.email = registerInfo.value.email.trim()
-    registerInfo.value.code = registerInfo.value.code.trim()
-    registerInfo.value.systemType = GENERAL_USER_SYSTEM_TYPE
-    const avatarNum = Math.floor(Math.random() * 21) + 1
-    registerInfo.value.avatar = padZero(avatarNum, 3)
-
-    await submitEmailToken(registerInfo.value.code, emailClientSecret.value, emailSessionId.value)
-
-    await registerAccount(
-      registerInfo.value.nickName,
-      registerInfo.value.password,
-      emailSessionId.value,
-      'm.login.email.identity',
-      undefined,
-      emailClientSecret.value
-    )
-
-    showFeedback(t('login.mobile.register_success'), 'success')
-    emit('registered', registerInfo.value.nickName || registerInfo.value.email)
-  } catch (error) {
-    showFeedback(error instanceof Error && error.message ? error.message : t('login.mobile.register_fail'), 'error')
-    logger.error('Registration failed:', error)
-  } finally {
-    registerLoading.value = false
-  }
-}
+const { handleSmsCaptchaRegister, handleDirectRegister, handleSendEmailCode, handleRegisterComplete } =
+  useMobileRegisterSubmit({
+    t,
+    showFeedback,
+    logger,
+    actions: { register: registerAccount, registerWithCaptcha, requestEmailToken, submitEmailToken },
+    registerInfo,
+    registerLoading,
+    sendCodeLoading,
+    emailSessionId,
+    emailClientSecret,
+    smsCaptchaId,
+    smsCode,
+    sendCodeCountdown,
+    startSendCodeCountdown,
+    isEmailValid,
+    isStep2Valid,
+    onRegistered: (account) => emit('registered', account)
+  })
 
 watch(
   () => props.activeTab,

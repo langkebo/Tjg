@@ -51,6 +51,7 @@ const enableBurnMock = vi.fn().mockResolvedValue(true)
 const disableBurnMock = vi.fn().mockResolvedValue(true)
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     enableBurn: enableBurnMock,
     disableBurn: disableBurnMock,

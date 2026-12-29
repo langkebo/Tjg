@@ -13,24 +13,14 @@ export type { MessageBody, MessageType }
 import { isEventBurned } from '@/utils/burnedMessages'
 import { isMessageClearedByHistory, markRoomHistoryCleared } from '@/utils/clearedRoomHistory'
 import { isEventLocallyDeleted } from '@/utils/localDeletedMessages'
-import type { MessageLoadFailure } from './messageLoadFailure'
 import { createMessageLoading } from './messageLoading'
 import { createMessageMutations } from './messageMutations'
 import { createMessageReplyMapping } from './messageReplyMapping'
 import { createMessageRoomIndex } from './messageRoomIndex'
+import { createMessageScopedState, type MessageListOptions } from './messageScopedState'
 import { createMessageSortedKeys } from './messageSortedKeys'
 import { pruneToTransientMessages } from './messageTransientPrune'
 import { createRecallManager } from './recallManager'
-
-type MessageListOptions = {
-  isLast: boolean
-  isLoading: boolean
-  cursor: string
-  hasLoadedOnce?: boolean
-  loadFailed?: MessageLoadFailure | null
-  /** 实时帧处理失败标记：与 loadFailed 分开，避免把「单帧失败」误写成「首屏/翻页失败」 */
-  liveFailed?: MessageLoadFailure | null
-}
 
 export const useChatStore = defineStore(StoresEnum.CHAT, () => {
   const route = useRoute()
@@ -89,35 +79,12 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     return messageMap[globalStore.currentSessionRoomId] || {}
   })
 
-  // getter 必须纯：读取时写入会把房间“播种”成 hasLoadedOnce:false 永不翻转（骨架屏卡死）；缺失房间给稳定默认对象即可
-  const currentMessageOptions = computed({
-    get: () => {
-      const roomId = globalStore.currentSessionRoomId
-      return (
-        messageOptions[roomId] ??
-        ({ isLast: false, isLoading: false, cursor: '', hasLoadedOnce: false } as MessageListOptions)
-      )
-    },
-    set: (val) => {
-      const roomId = globalStore.currentSessionRoomId
-      messageOptions[roomId] = val as MessageListOptions
-    }
-  })
-
-  const currentReplyMap = computed({
-    get: () => {
-      const roomId = globalStore.currentSessionRoomId
-      const current = replyMapping[roomId]
-      if (current === undefined) {
-        replyMapping[roomId] = {}
-      }
-      return replyMapping[roomId]
-    },
-    set: (val) => {
-      const roomId = globalStore.currentSessionRoomId
-      replyMapping[roomId] = val as Record<string, string[]>
-    }
-  })
+  const { currentMessageOptions, currentReplyMap, newMsgCount, currentNewMsgCount, currentMsgReply } =
+    createMessageScopedState({
+      getCurrentRoomId: () => globalStore.currentSessionRoomId,
+      messageOptions,
+      replyMapping
+    })
 
   const shouldShowNoMoreMessage = computed(() => currentMessageOptions.value?.isLast)
 
@@ -128,25 +95,6 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     if (!roomId) return undefined
     return sessionStore.getSession(roomId)
   })
-
-  const newMsgCount = reactive<Record<string, { count: number; isStart: boolean }>>({})
-
-  const currentNewMsgCount = computed({
-    get: () => {
-      const roomId = globalStore.currentSessionRoomId
-      const current = newMsgCount[roomId]
-      if (current === undefined) {
-        newMsgCount[roomId] = { count: 0, isStart: false }
-      }
-      return newMsgCount[roomId]
-    },
-    set: (val) => {
-      const roomId = globalStore.currentSessionRoomId
-      newMsgCount[roomId] = val as { count: number; isStart: boolean }
-    }
-  })
-
-  const currentMsgReply = ref<Partial<MessageType>>({})
 
   const clearOtherRoomsMessages = (currentRoomId: string) => {
     for (const roomId in messageMap) {
@@ -261,6 +209,7 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     notifyMessage,
     updateMsg,
     deleteMsg,
+    syncSessionPreviewFromVisibleMessages,
     clearRoomMessages,
     clearRedundantMessages,
     clearAllMessages,
@@ -360,30 +309,6 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     return currentMessageMap.value?.[messageId]
   }
 
-  const markSessionRead = (roomId: string) => {
-    sessionStore.markSessionRead(roomId)
-  }
-
-  const removeSession = (roomId: string) => {
-    sessionStore.removeSession(roomId)
-  }
-
-  const updateTotalUnreadCount = () => {
-    sessionStore.updateTotalUnreadCount()
-  }
-
-  const requestUnreadCountUpdate = (_sessionId?: string) => {
-    sessionStore.requestUnreadCountUpdate()
-  }
-
-  const clearUnreadCount = () => {
-    sessionStore.clearUnreadCount()
-  }
-
-  const getGroupSessions = () => {
-    return sessionStore.getGroupSessions()
-  }
-
   const setMsgMultiChoose = (flag: boolean, mode: 'normal' | 'forward' = 'normal') => {
     isMsgMultiChoose.value = flag
     msgMultiChooseMode.value = flag ? mode : 'normal'
@@ -411,6 +336,7 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     pushMsg,
     notifyMessage,
     deleteMsg,
+    syncSessionPreviewFromVisibleMessages,
     clearRoomMessages,
     clearRoomHistory,
     clearNewMsgCount,
@@ -436,7 +362,7 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     updateSession: (roomId: string, data: Partial<SessionItem>) => sessionStore.updateSession(roomId, data),
     updateSessionLastActiveTime: (roomId: string, session?: SessionItem) =>
       sessionStore.updateSessionLastActiveTime(roomId, session),
-    markSessionRead,
+    markSessionRead: (roomId: string) => sessionStore.markSessionRead(roomId),
     getSession: (roomId: string) => sessionStore.getSession(roomId),
     isGroup,
     currentSessionInfo,
@@ -446,16 +372,16 @@ export const useChatStore = defineStore(StoresEnum.CHAT, () => {
     recalledMessages,
     clearAllExpirationTimers,
     cleanupExpiredRecalledMessages,
-    updateTotalUnreadCount,
-    requestUnreadCountUpdate,
-    clearUnreadCount,
+    updateTotalUnreadCount: () => sessionStore.updateTotalUnreadCount(),
+    requestUnreadCountUpdate: (_sessionId?: string) => sessionStore.requestUnreadCountUpdate(),
+    clearUnreadCount: () => sessionStore.clearUnreadCount(),
     resetAndRefreshCurrentRoomMessages,
     clearAllMessages,
     fetchCurrentRoomRemoteOnce,
     markLiveFailure,
     clearLiveFailure,
-    getGroupSessions,
-    removeSession,
+    getGroupSessions: () => sessionStore.getGroupSessions(),
+    removeSession: (roomId: string) => sessionStore.removeSession(roomId),
     changeRoom,
     addSession: (session: SessionItem) => sessionStore.addSession(session),
     setAllSessionMsgList,

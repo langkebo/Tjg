@@ -26,6 +26,7 @@
     "type_not_supported": "暂不支持发送类型消息",
     "file_send_failed": "{fileName} 发送失败",
     "file_too_large": "{fileName} 超过服务器上传上限（已尝试分片上传），请压缩后重试",
+    "file_upload_cancelled": "已取消上传",
     "send_failed_kept": "消息发送失败，内容已保留在输入框"
   },
   "mention": {

@@ -106,6 +106,7 @@ vi.mock('../chat/useMessageSender', () => ({
 }))
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     isRoomBurnEnabled: () => false,
     getRoomBurnDuration: () => 0

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { MessageStatusEnum, MsgEnum } from '@/enums'
+import { cancelActiveFileUploads, retryFileUploadTask } from '../fileUploadTaskRegistry'
 import { useMsgInputFileUpload } from '../useMsgInputFileUpload'
 
 const {
@@ -567,5 +568,67 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
     })
     expect(payload.body.encryptedFile).toMatchObject({ v: 'v2', url: 'mxc://example.com/enc-video' })
     expect(payload.body.thumbUrl).toBeUndefined()
+  })
+})
+
+describe('useMsgInputFileUpload 取消与重试', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    encryptionState.encrypted = false
+    vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock)
+    vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrameMock)
+    queueState.items = []
+    checkQuotaMock.mockResolvedValue(null)
+  })
+
+  it('取消上传会中止信号、标记失败，并可经重试重新上传', async () => {
+    const strategy = createStrategy()
+    strategy.getMsg.mockResolvedValue({
+      type: MsgEnum.FILE,
+      path: '',
+      fileName: 'a.txt',
+      size: 100,
+      mimeType: 'text/plain'
+    })
+    getStrategyMock.mockResolvedValue(strategy)
+
+    let releaseFirst: (() => void) | undefined
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    uploadFileMock.mockImplementationOnce(async (_file, _onProgress, _onServer, signal: AbortSignal) => {
+      await firstGate
+      if (signal.aborted) {
+        const error = new Error('Upload aborted')
+        error.name = 'AbortError'
+        throw error
+      }
+      return { contentUri: 'mxc://example.com/first', size: 100, mimetype: 'text/plain' }
+    })
+    uploadFileMock.mockResolvedValueOnce({ contentUri: 'mxc://example.com/retry', size: 100, mimetype: 'text/plain' })
+
+    const { uploader, ctx } = createUploader()
+    const sending = uploader.sendFilesDirect([makeFile('a.txt', 100)])
+
+    await vi.waitFor(() => expect(uploadFileMock).toHaveBeenCalledTimes(1))
+    const firstCall = ctx.chatStore.pushMsg.mock.calls[0]
+    if (!firstCall) throw new Error('pushMsg 未被调用')
+    const tempMsgId = (firstCall[0] as { message: { id: string } }).message.id
+    expect(cancelActiveFileUploads()).toBe(1)
+    releaseFirst?.()
+    await sending
+
+    expect(ctx.chatStore.updateMsg).toHaveBeenCalledWith({
+      msgId: tempMsgId,
+      status: MessageStatusEnum.FAILED
+    })
+    expect(showFeedbackMock).toHaveBeenCalledWith('hooks.msg_input.file_upload_cancelled', 'info')
+    expect(ctx.sendWithTracking).not.toHaveBeenCalled()
+
+    expect(retryFileUploadTask(tempMsgId)).toBe(true)
+    await vi.waitFor(() => expect(uploadFileMock).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(ctx.sendWithTracking).toHaveBeenCalledTimes(1))
+    const payload = ctx.sendWithTracking.mock.calls[0]?.[0]?.payload as { body: { url?: string } }
+    expect(payload.body.url).toBe('mxc://example.com/retry')
   })
 })

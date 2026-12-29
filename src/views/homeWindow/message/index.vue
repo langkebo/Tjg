@@ -371,12 +371,10 @@ useMitt.on(MittEnum.LOCATE_SESSION, async (e: { roomId: string }) => {
 })
 
 onMounted(async () => {
-  // SysNTF 通知处理
   window.addEventListener('focus', clearCurrentRoomUnreadIfVisible)
   document.addEventListener('visibilitychange', clearCurrentRoomUnreadIfVisible)
   clearCurrentRoomUnreadIfVisible()
 
-  // 会话切换已通过 openMsgSession 中的防抖优化
   if (appWindow && appWindow.label === 'home') {
     await addListener(
       appWindow.listen('search_to_msg', (event: { payload: { uid: string; roomType: number } }) => {
@@ -398,14 +396,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style lang="scss" scoped>
-@use '@/styles/scss/message';
-
-.message-list-page {
-  background: var(--tjg-surface-panel);
-}
-
-#image-no-data {
-  @apply size-full mt-60px text-[--tjg-text-primary] text-[length:var(--tjg-font-size-base)];
-}
-</style>
+<style lang="scss" scoped src="./message.scss"></style>

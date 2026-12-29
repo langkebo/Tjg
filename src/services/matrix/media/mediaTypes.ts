@@ -56,4 +56,5 @@ export interface UploadOpts {
   name?: string | undefined
   includeFilename?: boolean
   progressHandler?: ((progress: { loaded: number; total: number }) => void) | undefined
+  abortController?: AbortController | undefined
 }

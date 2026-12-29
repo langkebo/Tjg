@@ -18,8 +18,8 @@
 import { useMitt } from '@/composables/common/useMitt'
 import { MittEnum } from '@/enums'
 import { matrixWorkerHost } from '@/services/matrix/MatrixWorkerHost'
-import { createLogger } from '@/utils/Logger'
 import type { SearchEventDoc } from '@/workers/matrixWorkerTypes'
+import { SearchEventBatcher } from './eventRouterSearchBatcher'
 import type { MatrixSyncManager } from './MatrixSyncManager'
 import { BURN_READ_TO_DEVICE_EVENT, type BurnReadToDeviceContent } from './messaging/burnReadSignal'
 import { reconcileRoomMetadataState } from './room/reconcileRoomMetadataState'
@@ -38,44 +38,9 @@ type SyncLifecycleResetHandler = () => void
 /** 事件解密回调（由 facade 设置，委托给 CryptoStateTracker） */
 type EventDecryptedHandler = (event: MatrixEvent, err?: Error) => void
 
-const logger = createLogger('MatrixEventRouter')
-
-/** 搜索索引事件的聚合窗口（ms）：同步风暴时把逐条写索引合并为批量请求。 */
-const SEARCH_EVENT_BATCH_WINDOW_MS = 50
-/** 单批事件上限：超出按最旧丢弃，形成背压保护（索引可重建，丢批优于内存持续膨胀）。 */
-const SEARCH_EVENT_BATCH_MAX = 200
-/** 真实写入报错的最大重试次数；超过后丢批并告警一次。 */
-const SEARCH_FLUSH_MAX_RETRIES = 3
-/**
- * worker 未启动时的退避参数（起点 / 单次上限 / 总时限）。
- *
- * 冷启动实测 spawn + SDK 求值需要 0.6–1.5s，旧实现按「50ms 窗口 × 3 次」重试，
- * 预算只有约 150ms，冷启动期间到达的事件必然被丢弃。改为指数退避 + 总时限：
- * 等待期间既不算作写入失败，也不会无限攒内存（单批上限仍在生效）。
- */
-const SEARCH_FLUSH_WAIT_BASE_MS = 50
-const SEARCH_FLUSH_WAIT_MAX_MS = 1_600
-const SEARCH_FLUSH_WAIT_DEADLINE_MS = 30_000
-
-/**
- * 事件路由器
- *
- * 深模块：小接口（setup/detach/on/off/emit）+ 大实现
- * （8 个 SDK 事件监听器、Room 级监听器管理、Worker 转发、Mitt 事件桥接）
- */
 export class MatrixEventRouter {
   private readonly eventListeners: Map<string, Set<(...args: unknown[]) => void>> = new Map()
-  /** 待写入搜索索引的事件缓冲（P-02：50ms 窗口聚合，降低跨线程消息数）。 */
-  private pendingSearchEvents: SearchEventDoc[] = []
-  private searchFlushTimer: ReturnType<typeof setTimeout> | null = null
-  /** 因单批上限被丢弃的事件数，仅在下次落批时汇总告警一次。 */
-  private droppedSearchEvents = 0
-  /** 连续写入失败次数（不含等待 worker 启动）；成功一次即清零。 */
-  private searchFlushRetries = 0
-  /** 等待 worker 启动的退避次数。 */
-  private searchFlushWaitAttempts = 0
-  /** 开始等待 worker 启动的时间戳（ms）；成功落批后清空。 */
-  private searchFlushWaitingSince: number | null = null
+  private readonly searchBatcher = new SearchEventBatcher()
   private readonly roomListeners: Map<string, { room: Room; handlers: Map<string, (...args: unknown[]) => void> }> =
     new Map()
   private observedClient: MatrixClient | null = null
@@ -410,118 +375,12 @@ export class MatrixEventRouter {
     this.observedClient = null
   }
 
-  /** 缓冲一条搜索索引事件，按 50ms 窗口批量落盘（P-02）。 */
   private queueSearchEvent(doc: SearchEventDoc): void {
-    this.pendingSearchEvents.push(doc)
-    if (this.pendingSearchEvents.length > SEARCH_EVENT_BATCH_MAX) {
-      const overflow = this.pendingSearchEvents.length - SEARCH_EVENT_BATCH_MAX
-      this.pendingSearchEvents.splice(0, overflow)
-      this.droppedSearchEvents += overflow
-    }
-    if (this.searchFlushTimer) return
-    this.searchFlushTimer = setTimeout(() => this.flushSearchEvents(), SEARCH_EVENT_BATCH_WINDOW_MS)
+    this.searchBatcher.queue(doc)
   }
 
-  /**
-   * 落批：一次跨线程写入整批事件。
-   *
-   * `discardOnFailure` 用于 detach 等收尾路径（此时不再保留数据）；
-   * 正常路径下 worker 未启动或写入失败都把批次放回缓冲，下个窗口重试——
-   * 旧实现直接丢弃，worker 启动稍晚就会永久丢掉这段时间的搜索索引。
-   */
   private flushSearchEvents(discardOnFailure = false): void {
-    if (this.searchFlushTimer) {
-      clearTimeout(this.searchFlushTimer)
-      this.searchFlushTimer = null
-    }
-    if (this.pendingSearchEvents.length === 0) {
-      this.resetSearchFlushState()
-      return
-    }
-    if (!matrixWorkerHost.isStarted) {
-      if (discardOnFailure) {
-        // P-12：detach 收尾时 worker 可能已被登出流程 terminate。索引已随 worker 销毁，
-        // 此处静默丢弃缓冲，不再发一个注定失败的请求（旧实现会绕过 guard 并报写入失败）。
-        this.pendingSearchEvents = []
-        this.droppedSearchEvents = 0
-        this.resetSearchFlushState()
-        return
-      }
-      this.requeueSearchEvents(undefined, 'worker-not-started')
-      return
-    }
-
-    const batch = this.pendingSearchEvents
-    this.pendingSearchEvents = []
-    if (this.droppedSearchEvents > 0) {
-      logger.warn(`搜索索引背压丢弃 ${this.droppedSearchEvents} 条事件（单批上限 ${SEARCH_EVENT_BATCH_MAX}）`)
-      this.droppedSearchEvents = 0
-    }
-    void matrixWorkerHost
-      .upsertSearchEvents(batch)
-      .then(() => {
-        this.resetSearchFlushState()
-      })
-      .catch((err) => {
-        if (discardOnFailure) {
-          logger.warn('搜索索引批量写入失败（收尾丢弃）:', err)
-          return
-        }
-        logger.warn('搜索索引批量写入失败，稍后重试:', err)
-        this.requeueSearchEvents(batch, 'write-failed')
-      })
-  }
-
-  /**
-   * 把批次放回缓冲并安排下一次落批。
-   *
-   * - `worker-not-started`：worker 还没起来，按指数退避重试，不消耗写入失败预算；
-   *   超过 {@link SEARCH_FLUSH_WAIT_DEADLINE_MS} 仍未启动才丢批。
-   * - `write-failed`：真实写入报错，保留 {@link SEARCH_FLUSH_MAX_RETRIES} 次上限。
-   */
-  private requeueSearchEvents(
-    batch: SearchEventDoc[] | undefined,
-    reason: 'worker-not-started' | 'write-failed'
-  ): void {
-    if (batch) {
-      this.pendingSearchEvents = batch.concat(this.pendingSearchEvents)
-    }
-    if (reason === 'worker-not-started') {
-      const now = Date.now()
-      this.searchFlushWaitingSince ??= now
-      if (now - this.searchFlushWaitingSince >= SEARCH_FLUSH_WAIT_DEADLINE_MS) {
-        const dropped = this.pendingSearchEvents.length
-        this.pendingSearchEvents = []
-        this.resetSearchFlushState()
-        if (dropped > 0) {
-          logger.warn(`worker 在 ${SEARCH_FLUSH_WAIT_DEADLINE_MS}ms 内仍未启动，丢弃 ${dropped} 条搜索索引事件`)
-        }
-        return
-      }
-      const delay = Math.min(SEARCH_FLUSH_WAIT_BASE_MS * 2 ** this.searchFlushWaitAttempts, SEARCH_FLUSH_WAIT_MAX_MS)
-      this.searchFlushWaitAttempts += 1
-      this.searchFlushTimer = setTimeout(() => this.flushSearchEvents(), delay)
-      return
-    }
-
-    if (this.searchFlushRetries >= SEARCH_FLUSH_MAX_RETRIES) {
-      const dropped = this.pendingSearchEvents.length
-      this.pendingSearchEvents = []
-      this.resetSearchFlushState()
-      if (dropped > 0) {
-        logger.warn(`搜索索引连续 ${SEARCH_FLUSH_MAX_RETRIES} 次写入失败，丢弃 ${dropped} 条事件`)
-      }
-      return
-    }
-    this.searchFlushRetries += 1
-    this.searchFlushTimer = setTimeout(() => this.flushSearchEvents(), SEARCH_EVENT_BATCH_WINDOW_MS)
-  }
-
-  /** 落批成功或批次清空后重置退避/重试状态。 */
-  private resetSearchFlushState(): void {
-    this.searchFlushRetries = 0
-    this.searchFlushWaitAttempts = 0
-    this.searchFlushWaitingSince = null
+    this.searchBatcher.flush(discardOnFailure)
   }
 
   /** 分离房间事件监听器

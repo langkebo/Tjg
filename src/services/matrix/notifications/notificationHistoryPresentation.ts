@@ -1,4 +1,8 @@
 import dayjs from 'dayjs'
+import {
+  loadNotificationDisplayPreferences,
+  materializeNotificationContent
+} from '@/services/matrix/notifications/notificationDisplayPreferences'
 import type { IContent } from '@/services/matrix/sdk'
 
 /**
@@ -23,6 +27,30 @@ export interface NotificationHistoryEntry {
   read?: boolean | number
   content?: IContent | null
   [key: string]: unknown
+}
+
+/** 通知条目是否为加密事件：content 只有 ciphertext、没有明文 body */
+export const isEncryptedNotification = (notif: NotificationHistoryEntry): boolean => {
+  const content = notif.content
+  if (!content || typeof content !== 'object') return false
+  return content.msgtype === 'm.room.encrypted' || ('ciphertext' in content && !('body' in content))
+}
+
+/**
+ * 通知历史正文是否应隐藏。
+ *
+ * 与系统通知、应用内提示条共用同一套展示偏好（`contentSummary` / `priority`）与账号级
+ * `showMessageContent` 开关：关闭「显示内容摘要」后通知历史只显示折叠文案，不再回显明文。
+ * 加密事件始终折叠，与系统通知口径一致。
+ */
+export const isNotificationHistoryContentHidden = (contentSummaryEnabled: boolean, encrypted = false): boolean => {
+  if (encrypted) return true
+  const preferences = loadNotificationDisplayPreferences()
+  const decision = materializeNotificationContent(
+    { title: '', body: '' },
+    { ...preferences, contentSummary: preferences.contentSummary && contentSummaryEnabled }
+  )
+  return !decision.contentVisible
 }
 
 /** 通知正文：取 `notif.content.body`，缺失时用调用方给的兜底文案 */

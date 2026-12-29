@@ -506,46 +506,4 @@ watch(
 )
 </script>
 
-<style scoped lang="scss">
-.chat-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background-color: var(--tjg-surface-panel);
-  border-bottom: 1px solid var(--tjg-border-layout-divider);
-  min-height: 60px;
-}
-
-.private-confirm-body {
-  padding: 4px 0;
-}
-
-.private-confirm-desc {
-  margin: 0 0 12px;
-  font-size: 14px;
-  color: var(--tjg-text-secondary);
-}
-
-.private-feature-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-
-  li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    color: var(--tjg-text-secondary);
-
-    svg {
-      color: var(--tjg-color-danger-500);
-      flex-shrink: 0;
-    }
-  }
-}
-</style>
+<style scoped lang="scss" src="./ChatHeaderRoot.scss"></style>

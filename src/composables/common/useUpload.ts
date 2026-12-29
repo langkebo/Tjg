@@ -6,6 +6,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useTempObjectUrls } from '@/composables/common/useTempObjectUrls'
 import { TauriCommand, type UploadSceneEnum } from '@/enums'
 import { useI18nGlobal } from '@/services/i18n'
+import { createUploadAbortedError, isUploadAbortedError } from '@/services/media/uploadAbort'
 import {
   isAbsoluteFsPath,
   uploadFileViaMatrix,
@@ -13,13 +14,12 @@ import {
   uploadPresignedPut
 } from '@/services/media/uploadTransports'
 import { uploadService } from '@/services/performance/UploadService'
-import { renderWorker } from '@/services/renderWorker'
-import { useUserStore } from '@/stores/domains/user/user'
 import { resolveUploadMimeTypeFromFile } from '@/utils/FileType'
 import { extractFileName } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
 import { getCacheBaseDir, getCacheBaseDirName } from '@/utils/PathUtil'
 import { invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
+import { generateUploadHashKey } from './uploadHashKey'
 
 const logger = createLogger('Upload')
 
@@ -66,7 +66,7 @@ const isAbsolutePath = isAbsoluteFsPath
  * 文件上传Hook
  */
 export const useUpload = () => {
-  const userStore = useUserStore()
+  const generateHashKey = generateUploadHashKey
   const { t } = useI18nGlobal()
   const { showFeedback } = useActionFeedback()
   const isUploading = ref(false) // 是否正在上传
@@ -90,64 +90,6 @@ export const useUpload = () => {
       },
       downloadUrlPrefix ? { downloadUrlPrefix } : {}
     )
-
-  /**
-   * 计算文件的MD5哈希值
-   * @param file 文件
-   * @returns MD5哈希值
-   */
-  const calculateFileHash = async (file: File): Promise<string> => {
-    const startTime = performance.now()
-    try {
-      logger.debug('开始计算MD5哈希值，文件大小:', file.size, 'bytes')
-      const arrayBuffer = await file.arrayBuffer()
-
-      const result = await renderWorker.executeWithTransfer<{ buffer: ArrayBuffer }, { hash: string }>(
-        'calculate-hash',
-        { buffer: arrayBuffer },
-        [arrayBuffer]
-      )
-
-      const endTime = performance.now()
-      const duration = (endTime - startTime).toFixed(2)
-      logger.debug(`MD5计算完成，耗时: ${duration}ms，哈希值: ${result.hash}`)
-      return result.hash
-    } catch (error) {
-      const endTime = performance.now()
-      const duration = (endTime - startTime).toFixed(2)
-      logger.error(`计算文件哈希值失败，耗时: ${duration}ms:`, error)
-      return Date.now().toString()
-    }
-  }
-
-  /**
-   * 生成文件哈希
-   * @param options 上传配置
-   * @param fileObj 文件对象
-   * @param fileName 文件名
-   * @returns 文件哈希
-   */
-  const generateHashKey = async (
-    options: { scene: UploadSceneEnum; enableDeduplication: boolean },
-    fileObj: File,
-    fileName: string
-  ) => {
-    let key: string
-
-    if (options.enableDeduplication) {
-      // 使用文件哈希作为文件名的一部分，实现去重
-      const fileHash = await calculateFileHash(fileObj)
-      const fileSuffix = fileName.split('.').pop() || ''
-      // 获取当前登录用户的account
-      const account = userStore.userInfo?.account ?? userStore.userInfo?.uid ?? 'anonymous'
-      key = `${options.scene}/${account}/${fileHash}.${fileSuffix}`
-      logger.debug('使用文件去重模式，文件哈希:', fileHash)
-    } else {
-      // 使用时间戳生成唯一的文件名
-      key = `${options.scene}/${Date.now()}_${fileName}`
-    }
-    return key
-  }
 
   const resolveProvider = async (provider?: UploadProviderEnum): Promise<UploadProviderEnum> => {
     if (provider) {
@@ -321,6 +263,7 @@ export const useUpload = () => {
     uploadUrl: string,
     options?: {
       progressCallback?: (pct: number) => void
+      signal?: AbortSignal
       objectKey?: string
       provider?: string
       downloadUrl?: string
@@ -328,6 +271,7 @@ export const useUpload = () => {
     }
   ): Promise<string> => {
     const absolutePath = isAbsolutePath(path)
+    const signal = options?.signal
     logger.debug('执行文件上传:', path)
     try {
       const baseDir = getCacheBaseDir()
@@ -342,7 +286,21 @@ export const useUpload = () => {
 
       // 无预签名地址 ⇒ Matrix 原生上传（旧实现直接抛错，附件全发不出去）
       if (!uploadUrl) {
-        const downloadUrl = await uploadPathViaMatrix(path)
+        let lastMatrixProgress = -1
+        const downloadUrl = await uploadPathViaMatrix(
+          path,
+          undefined,
+          {},
+          (pct) => {
+            if (pct === lastMatrixProgress) return
+            lastMatrixProgress = pct
+            progress.value = pct
+            trigger('progress')
+            options?.progressCallback?.(pct)
+          },
+          undefined,
+          signal
+        )
         isUploading.value = false
         progress.value = 100
         logger.debug('文件经 Matrix 原生通道上传成功')
@@ -377,6 +335,10 @@ export const useUpload = () => {
       return options?.downloadUrl || ''
     } catch (error) {
       isUploading.value = false
+      if (signal?.aborted || isUploadAbortedError(error)) {
+        logger.info('文件上传已取消')
+        throw createUploadAbortedError()
+      }
       trigger('fail')
       logger.error('文件上传失败:', error)
       throw new Error(t('hooks.upload.upload_failed'))

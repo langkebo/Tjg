@@ -466,40 +466,4 @@ const handleRefresh = async () => {
 }
 </script>
 
-<style scoped lang="scss">
-.device-trust-popup {
-  display: flex;
-  flex-direction: column;
-}
-
-.device-trust-manager-mobile {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0;
-  background: var(--van-background-2);
-
-  &__body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-}
-
-.device-list {
-  padding: 0;
-}
-
-.device-icon-cell {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--tjg-color-primary-50);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-</style>
+<style scoped lang="scss" src="./MobileDeviceTrustManager.scss"></style>

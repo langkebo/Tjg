@@ -14,6 +14,7 @@ interface ChunkUploadOptions {
   onChunkComplete?: (chunkIndex: number, total: number) => void
   onComplete?: (result: UploadResult) => void
   onError?: (error: Error) => void
+  signal?: AbortSignal | undefined
 }
 
 export interface ServerUploadProgress {
@@ -93,8 +94,15 @@ class ChunkUploadService {
       onServerProgress,
       onChunkComplete,
       onComplete,
-      onError
+      onError,
+      signal
     } = options
+
+    if (signal?.aborted) {
+      const error = new Error('Upload aborted')
+      error.name = 'AbortError'
+      throw error
+    }
 
     const client = getMatrixClient()
     if (!client) {
@@ -155,6 +163,11 @@ class ChunkUploadService {
     }
 
     this.uploads.set(serverUploadId, context)
+    const onAbort = () => this.abort(serverUploadId)
+    if (signal) {
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
     const stopServerProgress = this.startServerProgressPolling(context)
 
     try {
@@ -170,6 +183,7 @@ class ChunkUploadService {
       }
       throw err
     } finally {
+      signal?.removeEventListener('abort', onAbort)
       stopServerProgress()
       this.uploads.delete(serverUploadId)
       // 恢复 SDK 默认重试，避免影响后续 MediaManager 操作（uploadContent 等）
@@ -193,11 +207,19 @@ class ChunkUploadService {
 
         try {
           await this.uploadChunk(context, chunk, media)
+          if (context.aborted) {
+            chunk.status = 'failed'
+            return
+          }
           chunk.status = 'completed'
           context.uploadedSize += chunk.end - chunk.start
           this.updateProgress(context)
           context.onChunkComplete?.(chunk.index, context.totalChunks)
         } catch (err) {
+          if (context.aborted) {
+            chunk.status = 'failed'
+            throw err
+          }
           chunk.retryCount++
           if (chunk.retryCount >= context.maxRetries) {
             chunk.status = 'failed'
@@ -205,6 +227,10 @@ class ChunkUploadService {
             throw err
           }
           await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (chunk.retryCount - 1)))
+          if (context.aborted) {
+            chunk.status = 'failed'
+            return
+          }
           chunk.status = 'pending'
         }
       }

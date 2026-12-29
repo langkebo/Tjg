@@ -21,7 +21,8 @@ vi.mock('@/composables/common/useActionFeedback', () => ({
 }))
 vi.mock('@/services/matrix/notifications/MatrixNotificationService', () => ({
   matrixNotificationService: {
-    getNotifications: (...args: unknown[]) => getNotificationsMock(...args)
+    getNotifications: (...args: unknown[]) => getNotificationsMock(...args),
+    getConfig: () => ({ showMessageContent: true })
   }
 }))
 vi.mock('naive-ui', () => ({
@@ -96,6 +97,34 @@ describe('PushNotificationHistory', () => {
 
     expect(wrapper.find('[data-testid="notification-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="notification-error"]').exists()).toBe(false)
+  })
+
+  it('关闭「显示内容摘要」后历史只显示折叠文案，不回显正文', async () => {
+    localStorage.setItem('tjg-notification-display-preferences', JSON.stringify({ contentSummary: false }))
+    getNotificationsMock.mockResolvedValue({ notifications: [unreadNotification(3)] })
+
+    const wrapper = mountHistory()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('message.notify.folded')
+    expect(wrapper.text()).not.toContain('message 3')
+    localStorage.removeItem('tjg-notification-display-preferences')
+  })
+
+  it('加密事件的通知历史始终折叠，不输出明文', async () => {
+    getNotificationsMock.mockResolvedValue({
+      notifications: [
+        {
+          ...unreadNotification(4),
+          content: { msgtype: 'm.room.encrypted', ciphertext: 'x' }
+        }
+      ]
+    })
+
+    const wrapper = mountHistory()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('message.notify.folded')
   })
 
   it('会话未就绪时不抢跑拉取', async () => {

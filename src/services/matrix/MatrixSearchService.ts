@@ -1,7 +1,7 @@
 import { DEFAULT_SEARCH_LIMIT } from '@/common/constants'
 import { isHttpStatusError, isMatrixErrcode } from '@/common/errors'
 import { useI18nGlobal } from '@/services/i18n'
-import type { IContent, MatrixClient, Room } from '@/services/matrix/sdk'
+import type { MatrixClient } from '@/services/matrix/sdk'
 import type { SearchEventContext } from '@/types/matrix-api'
 import { createLogger } from '@/utils/Logger'
 import type { SearchMessageHit } from '@/workers/matrixWorkerTypes'
@@ -14,77 +14,20 @@ import {
   type RoomSearchResult,
   type SearchPublicRoomsOptions
 } from './publicRoomsDirectory'
+import { toRoomSearchResult } from './searchMappers'
+import type {
+  MatrixSearchResponse,
+  SearchManagerInstance,
+  SearchMessagesOptions,
+  SearchResult,
+  ServerRoomSearchResult,
+  UserSearchResult
+} from './searchTypes'
 
 export type { PublicRoomsPage, RoomSearchResult, SearchPublicRoomsOptions } from './publicRoomsDirectory'
+export type { SearchResult, UserSearchResult } from './searchTypes'
 
 const logger = createLogger('MatrixSearchService')
-
-export interface UserSearchResult {
-  userId: string
-  displayName?: string | undefined
-  avatarUrl?: string | undefined
-}
-
-export interface SearchResult {
-  roomId: string
-  eventId: string
-  sender: string
-  content: IContent
-  timestamp: number
-  roomName?: string | undefined
-  context?: SearchEventContext | undefined
-}
-
-interface MatrixSearchEventResult {
-  result: {
-    room_id: string
-    event_id: string
-    sender: string
-    content: IContent
-    origin_server_ts: number
-  }
-  context?: {
-    profile_info?: Record<string, { displayname?: string }>
-    events_before?: unknown[]
-    events_after?: unknown[]
-  }
-}
-
-interface MatrixSearchResponse {
-  search_categories?: {
-    room_events?: {
-      results?: MatrixSearchEventResult[]
-      count?: number
-      highlights?: string[]
-    }
-  }
-}
-
-type SearchSource = 'remote' | 'local' | 'hybrid'
-
-interface SearchMessagesOptions {
-  roomId?: string
-  limit?: number
-  beforeLimit?: number
-  afterLimit?: number
-  source?: SearchSource
-}
-
-/**
- * SearchManager 实例类型。
- *
- * 注：`matrix-js-sdk/search` 子路径在 package.json exports 中未导出，
- * 但 MatrixClient.getSearchManager() 已在 matrix-client-extensions.d.ts 中声明，
- * 这里通过 MatrixClient 访问器返回类型派生，保持与其他 Manager 一致的类型模式。
- */
-type SearchManagerInstance = ReturnType<NonNullable<MatrixClient['getSearchManager']>>
-
-interface ServerRoomSearchResult {
-  room_id: string
-  name?: string
-  avatar_url?: string
-  num_joined_members?: number
-}
 
 class MatrixSearchService {
   private getSearchMgr(): SearchManagerInstance {
@@ -426,7 +369,7 @@ class MatrixSearchService {
         const roomId = room.roomId.toLowerCase()
         return roomName.includes(lowerQuery) || roomId.includes(lowerQuery)
       })
-      .map((room) => this.toRoomSearchResult(room, client.getUserId() || ''))
+      .map((room) => toRoomSearchResult(room, client.getUserId() || ''))
       .sort((a, b) => a.roomName.localeCompare(b.roomName))
   }
 
@@ -437,7 +380,7 @@ class MatrixSearchService {
         const localRoom = client.getRoom(item.room_id)
         if (localRoom) {
           return {
-            ...this.toRoomSearchResult(localRoom, myUserId),
+            ...toRoomSearchResult(localRoom, myUserId),
             roomName: localRoom.name || item.name || item.room_id,
             avatarUrl: localRoom.getMxcAvatarUrl() || item.avatar_url || undefined,
             memberCount: localRoom.getJoinedMemberCount() || item.num_joined_members || 0
@@ -454,21 +397,6 @@ class MatrixSearchService {
         }
       })
       .sort((a, b) => a.roomName.localeCompare(b.roomName))
-  }
-
-  private toRoomSearchResult(room: Room, myUserId: string): RoomSearchResult {
-    const member = room.getMember(myUserId)
-    const isSpaceRoom = typeof room.isSpaceRoom === 'function' ? (room.isSpaceRoom() as boolean) : false
-    const dmInviter = (room as Room & { getDMInviter?: () => string | undefined }).getDMInviter?.()
-    return {
-      roomId: room.roomId,
-      roomName: room.name || room.roomId,
-      avatarUrl: room.getMxcAvatarUrl() || undefined,
-      memberCount: room.getJoinedMemberCount(),
-      isJoined: member?.membership === 'join',
-      // 与 MatrixRoomStoreAdapter 一致的 DM 判定：优先用 dmInviter，回退到成员数
-      isDirect: isSpaceRoom ? false : dmInviter !== undefined || room.getJoinedMembers().length <= 2
-    }
   }
 
   /** 分页搜索公开房间目录。SearchManager 无等价方法，保留 client.publicRooms。空查询时不传 filter，用于浏览公共目录首页。 */

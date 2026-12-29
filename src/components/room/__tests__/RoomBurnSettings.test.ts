@@ -10,6 +10,7 @@ let roomBurnEnabled = false
 let roomBurnDurationSeconds = 60
 
 vi.mock('@/composables/useBurnAfterRead', () => ({
+  syncRoomBurnSettings: vi.fn(async () => undefined),
   useBurnAfterRead: () => ({
     isRoomBurnEnabled: () => roomBurnEnabled,
     getRoomBurnDuration: () => roomBurnDurationSeconds,

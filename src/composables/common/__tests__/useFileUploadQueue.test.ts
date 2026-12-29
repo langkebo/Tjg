@@ -88,4 +88,20 @@ describe('useFileUploadQueue — 批次隔离', () => {
 
     expect(globalFileUploadQueue.queue.items[0]?.progress).toBe(0)
   })
+
+  it('队列总进度按各文件上传进度加权，完成文件计 100', () => {
+    globalFileUploadQueue.initQueue([
+      { kind: 'path', path: '/tmp/a.bin', name: 'a.bin', size: 10, type: 'application/octet-stream' },
+      { kind: 'path', path: '/tmp/b.bin', name: 'b.bin', size: 10, type: 'application/octet-stream' }
+    ])
+    const items = globalFileUploadQueue.queue.items
+    globalFileUploadQueue.updateFileStatus(items[0].id, 'uploading', 0)
+    globalFileUploadQueue.updateFileStatus(items[1].id, 'uploading', 0)
+    globalFileUploadQueue.updateFileProgress(items[0].id, 50)
+    expect(globalFileUploadQueue.progress.value).toBe(25)
+    globalFileUploadQueue.updateFileStatus(items[0].id, 'completed', 100)
+    expect(globalFileUploadQueue.progress.value).toBe(50)
+    globalFileUploadQueue.updateFileProgress(items[1].id, 40)
+    expect(globalFileUploadQueue.progress.value).toBe(70)
+  })
 })

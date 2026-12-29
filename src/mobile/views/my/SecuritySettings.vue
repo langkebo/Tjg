@@ -157,7 +157,7 @@
 
           <MobileSecureBackupDialog v-model="showSecureBackup" @complete="onSecureBackupComplete" />
           <input
-            ref="importInputRef"
+            :ref="setImportInputRef"
             data-testid="security-import-input"
             class="hidden"
             type="file"
@@ -287,7 +287,7 @@
 </template>
 
 <script setup lang="ts">
-import { showConfirmDialog, showLoadingToast, showToast } from 'vant'
+import { showToast } from 'vant'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -299,7 +299,6 @@ import { useRefreshOnReactivate } from '@/mobile/composables/useRefreshOnReactiv
 import { matrixAccountService } from '@/services/matrix/user/MatrixAccountService'
 import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
-import { useSettingStore } from '@/stores/domains/settings/setting'
 import { createLogger } from '@/utils/Logger'
 import {
   MOBILE_SETTINGS_DEACTIVATE_PATH,
@@ -309,6 +308,8 @@ import {
   MOBILE_SETTINGS_PASSWORD_PATH,
   MOBILE_SETTINGS_THREE_PID_PATH
 } from './settingsRoutes'
+import { useMobileKeyTransfer } from './useMobileKeyTransfer'
+import { useMobilePrivacyToggles } from './useMobilePrivacyToggles'
 
 const logger = createLogger('SecuritySettings')
 
@@ -329,37 +330,26 @@ const {
   importRecoveryKeys
 } = useSecuritySettings()
 
-// I5：移动端隐私开关（与桌面 PrivacySettingsSection 同源 setting store）
-const settingStore = useSettingStore()
-const showOnlineStatus = computed(() => settingStore.showOnlineStatusEnabled)
-const showTypingStatus = computed(() => settingStore.sendTypingNotificationsEnabled)
-const sendReadReceipts = computed(() => settingStore.sendReadReceiptsEnabled)
-const trustGateStrict = computed(() => settingStore.trustGateStrictEnabled)
+const {
+  showOnlineStatus,
+  showTypingStatus,
+  sendReadReceipts,
+  trustGateStrict,
+  handleShowOnlineStatusChange,
+  handleShowTypingStatusChange,
+  handleSendReadReceiptsChange,
+  handleTrustGateStrictChange
+} = useMobilePrivacyToggles(t)
 
-function handleShowOnlineStatusChange(value: boolean) {
-  settingStore.setShowOnlineStatusEnabled(value)
-  showToast(t('mobile_security.privacy_saved'))
-}
+const { importInputRef, triggerImportKeys, handleExportKeys, handleImportKeysChange } = useMobileKeyTransfer({
+  t,
+  logger,
+  exportRecoveryKeys,
+  importRecoveryKeys
+})
 
-function handleShowTypingStatusChange(value: boolean) {
-  settingStore.setSendTypingNotificationsEnabled(value)
-  showToast(t('mobile_security.privacy_saved'))
-}
-
-function handleSendReadReceiptsChange(value: boolean) {
-  settingStore.setSendReadReceiptsEnabled(value)
-  showToast(t('mobile_security.privacy_saved'))
-}
-
-function handleTrustGateStrictChange(value: boolean) {
-  settingStore.setTrustGateStrict(value)
-  showToast(t('mobile_security.privacy_saved'))
-}
-
-const importInputRef = ref<HTMLInputElement | null>(null)
-
-function triggerImportKeys() {
-  importInputRef.value?.click()
+const setImportInputRef = (el: unknown) => {
+  importInputRef.value = el instanceof HTMLInputElement ? el : null
 }
 
 const matrixStore = useMatrixStore()
@@ -403,67 +393,6 @@ async function loadSecurityInfo() {
 
   // 加密/备份状态统一由 useSecuritySettings 汇总（内部 Promise.allSettled，单项失败不影响其余项）
   await refreshEncryptionStatus()
-}
-
-async function handleExportKeys() {
-  try {
-    await showConfirmDialog({
-      title: t('mobile_security.export_keys_confirm.title'),
-      message: t('mobile_security.export_keys_confirm.message'),
-      confirmButtonText: t('mobile_security.export_keys_confirm.confirm'),
-      cancelButtonText: t('mobile_security.export_keys_confirm.cancel')
-    })
-
-    showLoadingToast({
-      message: t('mobile_security.exporting_keys'),
-      forbidClick: true
-    })
-
-    // 导出与前置判定与桌面端共用 useSecuritySettings → useKeyExport，只有文件名保留移动端格式
-    const result = await exportRecoveryKeys(`tjg-keys-${new Date().toISOString().slice(0, 10)}.json`)
-    if (result.ok) {
-      showToast({
-        type: 'success',
-        message: t('mobile_security.export_keys_success')
-      })
-    } else {
-      showToast({
-        type: 'fail',
-        message:
-          result.reason === 'encryption-disabled'
-            ? t('setting.security.enable_encryption_first')
-            : t('mobile_security.export_keys_empty')
-      })
-    }
-  } catch (error) {
-    if (error !== 'cancel') {
-      logger.error('Failed to export keys', error)
-      showToast({
-        type: 'fail',
-        message: t('mobile_security.export_keys_failed')
-      })
-    }
-  }
-}
-
-async function handleImportKeysChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  const result = await importRecoveryKeys(file)
-  if (result.ok) {
-    showToast({
-      type: 'success',
-      message: t('mobile_security.keys_imported', { count: String(result.imported) })
-    })
-  } else if (result.reason === 'disabled') {
-    showToast({ type: 'fail', message: t('setting.security.enable_encryption_first') })
-  } else if (result.reason === 'empty') {
-    showToast({ type: 'fail', message: t('mobile_security.import_keys_empty') })
-  } else {
-    showToast({ type: 'fail', message: t('mobile_security.import_keys_failed') })
-  }
 }
 
 /**
