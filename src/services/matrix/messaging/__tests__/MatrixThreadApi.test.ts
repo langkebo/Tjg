@@ -135,26 +135,26 @@ describe('MatrixThreadApi', () => {
   })
 
   describe('getThreadRepliesViaApi', () => {
-    it('should return replies (SDK returns array)', async () => {
+    it('should derive replies from v3 thread detail and not call legacy getThreadReplies', async () => {
       enableManager()
-      mockManager.getThreadReplies.mockResolvedValue([{ id: 'r1' }])
+      mockManager.getRoomThread.mockResolvedValue({ replies: [{ event_id: '$r1' }] })
 
-      expect(await api.getThreadRepliesViaApi('!room', 't1')).toEqual([{ id: 'r1' }])
-      // API 透传查询对象给 SDK（SDK 内部 buildQuery 会剔除 undefined），不再传裸 undefined
-      expect(mockManager.getThreadReplies).toHaveBeenCalledWith('!room', 't1', { limit: undefined })
+      expect(await api.getThreadRepliesViaApi('!room', 't1')).toEqual([{ event_id: '$r1' }])
+      expect(mockManager.getRoomThread).toHaveBeenCalledWith('!room', 't1', { includeReplies: true, replyLimit: 50 })
+      expect(mockManager.getThreadReplies).not.toHaveBeenCalled()
     })
 
-    it('should return empty on non-array result', async () => {
+    it('should return empty when thread detail is unavailable', async () => {
       enableManager()
-      mockManager.getThreadReplies.mockResolvedValue(null)
+      mockManager.getRoomThread.mockResolvedValue(null)
       expect(await api.getThreadRepliesViaApi('!room', 't1')).toEqual([])
     })
 
-    it('should rethrow errors so callers can tell failure from empty', async () => {
+    it('should return empty when v3 thread detail request fails', async () => {
       enableManager()
-      mockManager.getThreadReplies.mockRejectedValue(new Error('boom'))
+      mockManager.getRoomThread.mockRejectedValue(new Error('boom'))
 
-      await expect(api.getThreadRepliesViaApi('!room', 't1')).rejects.toThrow('boom')
+      expect(await api.getThreadRepliesViaApi('!room', 't1')).toEqual([])
     })
 
     it('should return empty when manager unavailable', async () => {
@@ -253,23 +253,21 @@ describe('MatrixThreadApi', () => {
   })
 
   describe('getThreadStatsViaApi', () => {
-    it('should return stats with camelCase field mapping', async () => {
+    it('should derive stats from v3 thread detail without calling legacy stats API', async () => {
       enableManager()
-      mockManager.getThreadStats.mockResolvedValue({
-        id: 1,
-        room_id: '!room',
-        thread_id: 't1',
-        total_replies: 10,
-        total_participants: 3,
-        total_edits: 0,
-        total_redactions: 0,
-        first_reply_ts: null,
-        last_reply_ts: 2000,
-        avg_reply_time_ms: null,
-        created_ts: 1000,
-        updated_ts: 2000
+      mockManager.getRoomThread.mockResolvedValue({
+        root: { reply_count: 10 },
+        replies: [],
+        reply_count: 10,
+        participants: ['@a:s', '@b:s', '@c:s'],
+        summary: { participants: ['@a:s', '@b:s', '@c:s'], latest_origin_server_ts: 2000 }
       })
       const result = await api.getThreadStatsViaApi('!room', 't1')
+      expect(mockManager.getRoomThread).toHaveBeenCalledWith('!room', 't1', {
+        includeReplies: false,
+        replyLimit: 50
+      })
+      expect(mockManager.getThreadStats).not.toHaveBeenCalled()
       expect(result).toEqual({
         totalReplies: 10,
         totalParticipants: 3,
@@ -281,14 +279,15 @@ describe('MatrixThreadApi', () => {
       })
     })
 
-    it('should return null when manager unavailable', async () => {
-      disableManager()
+    it('should return null when thread detail is unavailable', async () => {
+      enableManager()
+      mockManager.getRoomThread.mockResolvedValue(null)
       expect(await api.getThreadStatsViaApi('!room', 't1')).toBeNull()
     })
 
     it('should return null on error', async () => {
       enableManager()
-      mockManager.getThreadStats.mockRejectedValue(new Error('boom'))
+      mockManager.getRoomThread.mockRejectedValue(new Error('boom'))
       expect(await api.getThreadStatsViaApi('!room', 't1')).toBeNull()
     })
   })

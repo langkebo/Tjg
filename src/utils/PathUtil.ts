@@ -3,6 +3,7 @@ import { BaseDirectory, exists, mkdir, readFile, remove, writeFile } from '@taur
 import { type FileTypeResult, fileTypeFromBuffer } from 'file-type'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { getStorageLayout } from '@/platform/storageLayout'
+import { getMatrixAccessToken, getMatrixHomeserverUrl } from '@/services/matrix/matrixClientAccessor'
 import type { FilesMeta } from '@/services/types'
 import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
@@ -12,6 +13,29 @@ const logger = createLogger('PathUtil')
 
 // Tauri 资源目录下存放用户数据的根目录名
 const USER_DATA = 'userData'
+
+/**
+ * 将 Matrix 标识（用户 ID / 房间 ID / 会话 ID）转换为跨平台安全的单级目录名。
+ * Windows 禁止 `<>:"/\|?*` 与控制字符，例如 `@test1:matrix.top` 会触发 os error 123。
+ */
+export const sanitizePathSegment = (value: string): string => {
+  const invalidChars = '<>:"/\\|?*'
+  const sanitized = Array.from(value)
+    .map((ch) => ((ch.codePointAt(0) ?? 0) < 32 || invalidChars.includes(ch) ? '_' : ch))
+    .join('')
+    .replace(/[. ]+$/g, '')
+  return sanitized || '_'
+}
+
+/**
+ * 将服务端/消息中的附件文件名转换为 Windows/macOS/Linux 均可安全落盘的单级文件名。
+ * 去除路径前缀、替换非法字符，并避开 Windows 保留设备名（CON、PRN、NUL、COM1 等）。
+ */
+export const sanitizeFileName = (value: string): string => {
+  const leafName = value.replace(/^.*[\\/]/, '')
+  const sanitized = sanitizePathSegment(leafName)
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(sanitized) ? `_${sanitized}` : sanitized
+}
 // 统一存放三维模型的子目录名
 const MODELS_DIR = 'models'
 // 用户专属表情包目录名
@@ -139,7 +163,7 @@ const ensureUserDataRoot = async (): Promise<void> => {
 const getUserVideosDir = async (userUid: string, roomId: string): Promise<string> => {
   await ensureUserDataRoot()
   // 确保用户ID和房间ID的子目录也存在
-  const userRoomDir = await join(USER_DATA, userUid, roomId)
+  const userRoomDir = await join(USER_DATA, sanitizePathSegment(userUid), sanitizePathSegment(roomId))
   const baseDir = BaseDirectory.AppData
   const userRoomDirExists = await exists(userRoomDir, { baseDir })
   if (!userRoomDirExists) {
@@ -167,7 +191,7 @@ export const getUserAbsoluteVideosDir = async (userUid: string, roomId: string) 
  */
 export const getUserEncryptedMediaDir = async (userUid: string): Promise<string> => {
   await ensureUserDataRoot()
-  const mediaDir = await join(USER_DATA, userUid, ENCRYPTED_MEDIA_DIR)
+  const mediaDir = await join(USER_DATA, sanitizePathSegment(userUid), ENCRYPTED_MEDIA_DIR)
   const baseDir = BaseDirectory.AppData
   const hasMediaDir = await exists(mediaDir, { baseDir })
   if (!hasMediaDir) {
@@ -191,7 +215,7 @@ export const removeUserEncryptedMediaCache = async (userUid: string): Promise<vo
   }
   const baseDir = BaseDirectory.AppData
   try {
-    const mediaDir = await join(USER_DATA, userUid, ENCRYPTED_MEDIA_DIR)
+    const mediaDir = await join(USER_DATA, sanitizePathSegment(userUid), ENCRYPTED_MEDIA_DIR)
     const hasMediaDir = await exists(mediaDir, { baseDir })
     if (!hasMediaDir) {
       return
@@ -209,7 +233,7 @@ export const removeUserEncryptedMediaCache = async (userUid: string): Promise<vo
  */
 const getUserEmojiDir = async (userUid: string): Promise<string> => {
   await ensureUserDataRoot()
-  const emojiDir = await join(USER_DATA, userUid, EMOJIS_DIR)
+  const emojiDir = await join(USER_DATA, sanitizePathSegment(userUid), EMOJIS_DIR)
   const baseDir = BaseDirectory.AppData
   const hasEmojiDir = await exists(emojiDir, { baseDir })
   if (!hasEmojiDir) {
@@ -222,7 +246,7 @@ const getUserEmojiDir = async (userUid: string): Promise<string> => {
 }
 
 const getImageCache = (subFolder: string, userUid: string): string => {
-  return 'cache/' + String(userUid) + '/' + subFolder + '/'
+  return 'cache/' + sanitizePathSegment(String(userUid)) + '/' + subFolder + '/'
 }
 
 // 确保 userData/ai 根目录存在，移动端使用 AppData，桌面使用 Resource
@@ -243,7 +267,7 @@ const ensureAiDir = async (): Promise<string> => {
 // 确保 AI 图片目录 userData/ai/{uid}/{conversationId} 存在，并返回相对路径
 const ensureAiConversationDir = async (userUid: string, conversationId: string): Promise<string> => {
   const aiRoot = await ensureAiDir()
-  const aiConversationDir = await join(aiRoot, userUid, conversationId)
+  const aiConversationDir = await join(aiRoot, sanitizePathSegment(userUid), sanitizePathSegment(conversationId))
   const baseDir = BaseDirectory.AppData
   const hasConversationDir = await exists(aiConversationDir, { baseDir })
   if (!hasConversationDir) {
@@ -366,10 +390,25 @@ export async function detectRemoteFileType(options: {
     try {
       const { url, byteLength = 4100 } = options
 
+      // Matrix 认证媒体端点需要 Bearer token；仅对当前 homeserver 同源附加，避免令牌外泄。
+      const authHeaders: Record<string, string> | undefined = (() => {
+        const token = getMatrixAccessToken()
+        const homeserver = getMatrixHomeserverUrl()
+        if (!token || !homeserver) return undefined
+        try {
+          return new URL(url).origin === new URL(homeserver).origin ? { Authorization: `Bearer ${token}` } : undefined
+        } catch {
+          return undefined
+        }
+      })()
+
       // 1. 先发送 HEAD 请求，检查文件是否存在及大小
       let headResponse: Response
       try {
-        headResponse = await HttpClient.head(url, { allowDynamicHost: true })
+        headResponse = await HttpClient.head(url, {
+          allowDynamicHost: true,
+          ...(authHeaders ? { headers: authHeaders } : {})
+        })
       } catch (e) {
         showFeedback('找不到文件', 'error')
         throw e
@@ -403,8 +442,12 @@ export async function detectRemoteFileType(options: {
       const shouldUseRange = resolvedFileSize === null || resolvedFileSize >= byteLength
       const rangeEnd = shouldUseRange ? byteLength - 1 : void 0
 
+      const downloadHeaders = {
+        ...(shouldUseRange ? { Range: `bytes=0-${rangeEnd}` } : {}),
+        ...authHeaders
+      }
       const buffer = await HttpClient.downloadBytes(url, {
-        ...(shouldUseRange ? { headers: { Range: `bytes=0-${rangeEnd}` } } : {}),
+        ...(Object.keys(downloadHeaders).length > 0 ? { headers: downloadHeaders } : {}),
         allowDynamicHost: true
       })
 

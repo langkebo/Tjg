@@ -8,6 +8,20 @@ import type { MatrixClient, Room } from '@/services/matrix/sdk'
  * 成员事件时，`m.direct` 与 `getDMInviter()` 都可能拿不到 DM 信号，房间会被
  * 误判成群聊（右键菜单与私密聊天入口全部走错分支），这个后端事实是兜底信号。
  */
+/**
+ * 安全判断 roomId 是否登记在 m.direct 中。
+ *
+ * 服务端返回的 m.direct 可能混入非数组字段（实测账号接口会带回 `error` 字符串），
+ * 直接对对象值调用 `.some` 会抛 `TypeError: s.some is not a function`，导致整份会话列表加载失败。
+ */
+function hasDirectRoom(content: unknown, roomId: string): boolean {
+  if (!content || typeof content !== 'object') return false
+  return Object.values(content as Record<string, unknown>).some((rooms) => {
+    if (!Array.isArray(rooms)) return false
+    return rooms.some((r) => (typeof r === 'string' ? r === roomId : (r as { room_id?: string } | null)?.room_id === roomId))
+  })
+}
+
 function isDirectFromCreateEvent(room: Room): boolean {
   try {
     const createEvent = room.currentState?.getStateEvents?.('m.room.create', '')
@@ -35,13 +49,7 @@ export function isDirectMessageRoom(client: MatrixClient | null | undefined, roo
 
   // 1. 检查 m.direct account data
   const directAccount = client.getAccountData('m.direct')
-  const directMap = directAccount?.getContent() as Record<string, Array<string | { room_id?: string }>> | undefined
-  if (directMap) {
-    const isDm = Object.values(directMap).some((rooms) =>
-      rooms?.some((r) => (typeof r === 'string' ? r === roomId : r?.room_id === roomId))
-    )
-    if (isDm) return true
-  }
+  if (hasDirectRoom(directAccount?.getContent(), roomId)) return true
 
   // 2. 检查 Room 对象的 DM 标记（SDK 内部状态）
   const room = client.getRoom(roomId)
@@ -154,13 +162,7 @@ export function isDirectMessageRoomFromRoom(client: MatrixClient | null | undefi
 
   // 1. 检查 m.direct account data（测试替身/精简 client 未必暴露 getAccountData）
   const directAccount = typeof client.getAccountData === 'function' ? client.getAccountData('m.direct') : undefined
-  const directMap = directAccount?.getContent() as Record<string, Array<string | { room_id?: string }>> | undefined
-  if (directMap) {
-    const isDm = Object.values(directMap).some((rooms) =>
-      rooms?.some((r) => (typeof r === 'string' ? r === room.roomId : r?.room_id === room.roomId))
-    )
-    if (isDm) return true
-  }
+  if (hasDirectRoom(directAccount?.getContent(), room.roomId)) return true
 
   // 2. 检查 Room 对象的 DM 标记
   const dmInviter = room.getDMInviter?.()

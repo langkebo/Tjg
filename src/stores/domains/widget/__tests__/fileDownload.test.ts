@@ -57,7 +57,12 @@ vi.mock('@/utils/PathUtil', () => ({
   getDownloadBaseDir: () => 'Base',
   getDownloadBaseDirPath: async () => '/abs',
   getFilesMeta: async () => [{ exists: false }],
-  getUserEncryptedMediaDir: async (uid: string) => `userData/${uid}/encrypted-media`
+  getUserEncryptedMediaDir: async (uid: string) => `userData/${uid}/encrypted-media`,
+  sanitizeFileName: (value: string) =>
+    value
+      .replace(/^.*[\\/]/, '')
+      .replace(/[<>:"/\\|?*]/g, '_')
+      .replace(/[. ]+$/g, '') || '_'
 }))
 
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
@@ -217,6 +222,18 @@ describe('fileDownload store', () => {
     expect(downloadBytesMock).not.toHaveBeenCalled()
     expect(path).toBe('/abs/chat-files/s.bin')
     expect(store.getFileStatus(signedUrl)).toMatchObject({ status: 'completed', progress: 100 })
+  })
+
+  it('服务端文件名含 Windows 非法字符时清洗后再落盘', async () => {
+    downloadFileBytesMock.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    const store = useFileDownloadStore()
+
+    const path = await store.downloadFile('mxc://media.test/bad-name', '报告:第1版?.txt')
+
+    expect(path).toBe('/abs/chat-files/报告_第1版_.txt')
+    expect(writeFileMock).toHaveBeenCalledWith('chat-files/报告_第1版_.txt', expect.anything(), {
+      baseDir: 'Base'
+    })
   })
 
   it('签名媒体下载失败时标记 failed 并允许重试', async () => {

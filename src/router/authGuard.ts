@@ -13,7 +13,11 @@ const PUBLIC_ROUTE_PREFIXES = [
   '/mobile/splashscreen',
   '/mobile/MobileForgetPassword',
   '/mobile/serviceAgreement',
-  '/mobile/privacyAgreement'
+  '/mobile/privacyAgreement',
+  // 桌面端登录页打开的服务协议/隐私指引/远程登录独立窗口，未登录状态必须可访问
+  '/modal-serviceAgreement',
+  '/modal-privacyAgreement',
+  '/modal-remoteLogin'
 ]
 
 interface AuthGuardLogger {

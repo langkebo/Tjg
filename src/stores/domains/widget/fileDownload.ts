@@ -12,7 +12,13 @@ import { useUserStore } from '@/stores/domains/user/user'
 import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
 import { md5FromString } from '@/utils/Md5Util'
-import { getDownloadBaseDir, getDownloadBaseDirPath, getFilesMeta, getUserEncryptedMediaDir } from '@/utils/PathUtil'
+import {
+  getDownloadBaseDir,
+  getDownloadBaseDirPath,
+  getFilesMeta,
+  getUserEncryptedMediaDir,
+  sanitizeFileName
+} from '@/utils/PathUtil'
 import { hasOwn } from '@/utils/webCompat'
 
 const logger = createLogger('FileDownloadStore')
@@ -123,7 +129,7 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
     }
 
     const resourceDirPath = await userStore.getUserRoomAbsoluteDir()
-    const absolutePath = await join(resourceDirPath, options.fileName)
+    const absolutePath = await join(resourceDirPath, sanitizeFileName(options.fileName))
 
     // 如果直接知道文件不存在，那就直接刷新，如果不知道则再做处理
     if (hasOwn(options, 'exists')) {
@@ -184,7 +190,7 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
   const checkFileExists = async (fileUrl: string, fileName: string): Promise<boolean> => {
     try {
       const downloadsDir = await userStore.getUserRoomDir()
-      const filePath = await join(downloadsDir, fileName)
+      const filePath = await join(downloadsDir, sanitizeFileName(fileName))
 
       const baseDir = getDownloadBaseDir()
       const fileExists = await exists(filePath, { baseDir })
@@ -260,9 +266,9 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
           progress: 0
         })
 
-        // 获取下载目录
+        // 获取下载目录（文件名同样清洗，避免服务端文件名含 `:`/`/` 等触发 os error 123）
         const downloadsDir = await userStore.getUserRoomDir()
-        const filePath = await join(downloadsDir, fileName)
+        const filePath = await join(downloadsDir, sanitizeFileName(fileName))
 
         // 下载文件
         // 用户消息中的文件 URL（动态 host）
@@ -308,8 +314,9 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
       return null
     }
     const cacheDir = await getUserEncryptedMediaDir(uid)
-    const extensionIndex = fileName.lastIndexOf('.')
-    const extension = extensionIndex > 0 ? fileName.slice(extensionIndex) : ''
+    const safeFileName = sanitizeFileName(fileName)
+    const extensionIndex = safeFileName.lastIndexOf('.')
+    const extension = extensionIndex > 0 ? safeFileName.slice(extensionIndex) : ''
     const hashedFileName = `${await md5FromString(fileUrl)}${extension}`
     return await join(cacheDir, hashedFileName)
   }
@@ -378,7 +385,7 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
   const saveFileFromBytes = async (fileUrl: string, fileName: string, data: Uint8Array): Promise<string | null> => {
     try {
       const downloadsDir = await userStore.getUserRoomDir()
-      const filePath = await join(downloadsDir, fileName)
+      const filePath = await join(downloadsDir, sanitizeFileName(fileName))
       const baseDir = getDownloadBaseDir()
 
       await writeFile(filePath, data, { baseDir })

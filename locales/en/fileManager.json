@@ -67,7 +67,8 @@
     "unknownUser": "Unknown user",
     "unknown": "Unknown",
     "loading": "Loading",
-    "retry": "Retry"
+    "retry": "Retry",
+    "loadFailed": "Failed to load file list"
   },
   "storage": {
     "label": "Media storage",

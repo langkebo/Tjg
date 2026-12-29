@@ -151,16 +151,19 @@ describe('MatrixThreadService - REST API Methods', () => {
   })
 
   describe('getThreadStatsViaApi', () => {
-    it('should return thread statistics', async () => {
-      // Mock 必须返回 SDK ThreadStatisticsResponse 的 snake_case 结构，API 层负责映射
-      mockThreadingManager.getThreadStats.mockResolvedValue({
-        total_replies: 10,
-        total_participants: 3
+    it('should derive thread statistics from v3 thread detail', async () => {
+      mockThreadingManager.getRoomThread.mockResolvedValue({
+        root: {},
+        replies: [],
+        reply_count: 10,
+        participants: ['@a:s', '@b:s', '@c:s'],
+        summary: { participants: ['@a:s', '@b:s', '@c:s'] }
       })
 
       const result = await matrixThreadService.getThreadStatsViaApi('!room', 't1')
 
       expect(result?.totalReplies).toBe(10)
+      expect(result?.totalParticipants).toBe(3)
     })
   })
 

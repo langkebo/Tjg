@@ -381,7 +381,7 @@
       "routeSet": "desktop",
       "live": false,
       "oracle": "dom",
-      "covers": ["removed-legacy-routes"],
+      "covers": ["file-manager-upload"],
       "owner": "ui"
     },
     {

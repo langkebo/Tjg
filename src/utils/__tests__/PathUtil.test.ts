@@ -118,7 +118,9 @@ import {
   persistAiImageFile,
   removeUserEncryptedMediaCache,
   resolveAiImagePath,
-  safeExistsPath
+  safeExistsPath,
+  sanitizeFileName,
+  sanitizePathSegment
 } from '../PathUtil'
 
 describe('PathUtil', () => {
@@ -147,6 +149,28 @@ describe('PathUtil', () => {
     vi.clearAllMocks()
   })
 
+  describe('sanitizeFileName', () => {
+    it('replaces Windows illegal characters and strips path prefixes', () => {
+      expect(sanitizeFileName('报告:第1版?.txt')).toBe('报告_第1版_.txt')
+      expect(sanitizeFileName('../../secret/a<b>c.txt')).toBe('a_b_c.txt')
+      expect(sanitizeFileName('trailing. ')).toBe('trailing')
+    })
+
+    it('prefixes Windows reserved device names', () => {
+      expect(sanitizeFileName('CON')).toBe('_CON')
+      expect(sanitizeFileName('com1.txt')).toBe('_com1.txt')
+      expect(sanitizeFileName('')).toBe('_')
+    })
+  })
+
+  describe('sanitizePathSegment', () => {
+    it('replaces Windows-illegal characters in Matrix identifiers', () => {
+      expect(sanitizePathSegment('@test1:matrix.top')).toBe('@test1_matrix.top')
+      expect(sanitizePathSegment('!room:matrix.top')).toBe('!room_matrix.top')
+      expect(sanitizePathSegment('a/b\\c<d>e"f|g?h*i.')).toBe('a_b_c_d_e_f_g_h_i')
+    })
+  })
+
   describe('getUserEncryptedMediaDir / removeUserEncryptedMediaCache', () => {
     it('creates the per-user encrypted-media directory under AppData', async () => {
       existsMock.mockResolvedValue(false)
@@ -156,6 +180,12 @@ describe('PathUtil', () => {
         recursive: true
       })
       expect(dir).toBe('userData/user-1/encrypted-media')
+    })
+
+    it('sanitizes Matrix user IDs when building per-user media directories', async () => {
+      existsMock.mockResolvedValue(false)
+      const dir = await getUserEncryptedMediaDir('@test1:matrix.top')
+      expect(dir).toBe('userData/@test1_matrix.top/encrypted-media')
     })
 
     it('skips removal when the cache directory does not exist', async () => {

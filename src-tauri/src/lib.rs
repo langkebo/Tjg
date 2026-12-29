@@ -82,7 +82,7 @@ use crate::command::secure_storage::session_secret_decrypt;
 use crate::command::secure_storage::session_secret_encrypt;
 use crate::command::secure_storage::set_secret;
 use crate::command::setting_command::get_settings;
-use crate::command::setting_command::update_settings;
+use crate::command::setting_command::{report_matrix_homeserver, update_settings};
 use crate::command::user_command::remove_tokens;
 use crate::configuration::Settings;
 use crate::configuration::get_configuration;
@@ -871,6 +871,7 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         debug_message_stats,
         get_settings,
         update_settings,
+        report_matrix_homeserver,
         // AI 相关命令
         ai_message_cancel_stream,
         check_openclaw_installation,
@@ -919,7 +920,7 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
 }
 
 #[cfg(desktop)]
-async fn start_homeserver_health_check(app_handle: AppHandle) {
+async fn start_homeserver_health_check(_app_handle: AppHandle) {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
@@ -931,13 +932,9 @@ async fn start_homeserver_health_check(app_handle: AppHandle) {
         let backoff_secs = (60u64 * 2u64.pow(failures.min(4))).min(600);
         tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
 
-        let hs_url = {
-            if let Some(state) = app_handle.try_state::<crate::AppData>() {
-                let config = state.config.read().await;
-                config.backend.base_url.clone()
-            } else {
-                continue;
-            }
+        // 使用前端上报的实际 homeserver 地址；尚未上报时跳过，避免误探测后端网关地址
+        let Some(hs_url) = crate::command::setting_command::get_reported_matrix_homeserver() else {
+            continue;
         };
 
         let health_url = format!("{}/_matrix/client/versions", hs_url.trim_end_matches('/'));

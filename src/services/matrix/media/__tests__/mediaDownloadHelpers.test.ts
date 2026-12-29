@@ -115,6 +115,18 @@ describe('downloadFileBytes', () => {
     })
   })
 
+  it('attaches Bearer header when homeserver origin omits the default :443 port', async () => {
+    downloadRaw.mockResolvedValue(new ArrayBuffer(0))
+    const client = createClient({ token: 'tok', homeserverUrl: 'https://hs.example.com:443' })
+    const downloadUrl = 'https://hs.example.com/_matrix/client/v1/media/download/a/b?allow_redirect=true'
+
+    await downloadFileBytes(client, downloadUrl, (m) => m, t)
+
+    expect(downloadRaw).toHaveBeenCalledWith(downloadUrl, {
+      headers: { Authorization: 'Bearer tok' }
+    })
+  })
+
   it('falls back to the SDK-provided MSC3916 authenticated download URL on 404', async () => {
     downloadRaw.mockRejectedValueOnce(transportError(404)).mockResolvedValueOnce(new ArrayBuffer(0))
 

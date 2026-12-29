@@ -77,6 +77,11 @@ export const getDesktopRoutes = (): Array<RouteRecordRaw> => [
     component: () => import('@/views/aboutWindow/index.vue')
   },
   {
+    path: '/fileManager',
+    name: 'fileManager',
+    component: () => import('@/views/fileManagerWindow/index.vue')
+  },
+  {
     path: '/general',
     redirect: '/settings?tab=preferences'
   },

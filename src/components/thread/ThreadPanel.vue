@@ -351,37 +351,54 @@ const mergeReplies = (incoming: ThreadMessage[]): ThreadMessage[] => {
   return Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp)
 }
 
+const toThreadMessage = (reply: {
+  event_id: string
+  sender: string
+  content?: { body?: unknown } | null
+  origin_server_ts: number
+}): ThreadMessage => ({
+  id: reply.event_id,
+  senderId: reply.sender,
+  senderName: reply.sender,
+  content: typeof reply.content?.body === 'string' ? reply.content.body : '',
+  timestamp: reply.origin_server_ts
+})
+
+const readLocalThreadReplies = (roomId: string, threadId: string): ThreadMessage[] => {
+  try {
+    return matrixThreadService.getThreadViewData(roomId, threadId).replies.map((reply) => ({
+      id: reply.eventId,
+      senderId: reply.sender,
+      senderName: reply.senderName,
+      senderAvatar: reply.avatarUrl ?? '',
+      content: reply.content,
+      timestamp: reply.timestamp
+    }))
+  } catch (localErr) {
+    logger.warn(`Failed to read local thread replies: ${localErr}`)
+    return []
+  }
+}
+
 const loadThreadReplies = async (options: { silent?: boolean } = {}) => {
   if (!props.roomId || !props.threadId) return
   const { roomId, threadId } = props
   try {
-    const replies = await matrixThreadService.getThreadRepliesViaApi(roomId, threadId)
-    threadReplies.value = mergeReplies(
-      replies.map((reply) => ({
-        id: reply.event_id,
-        senderId: reply.sender,
-        senderName: reply.sender,
-        content: typeof reply.content?.body === 'string' ? reply.content.body : '',
-        timestamp: reply.origin_server_ts
-      }))
-    )
-  } catch (err) {
-    // 刚创建线程/刚回复时服务端可能还查不到（404 Thread not found）：
-    // 回退本地 SDK Thread 模型，避免面板显示「暂无回复」并误报加载失败。
-    let localReplies: ThreadMessage[] = []
-    try {
-      localReplies = matrixThreadService.getThreadViewData(roomId, threadId).replies.map((reply) => ({
-        id: reply.eventId,
-        senderId: reply.sender,
-        senderName: reply.senderName,
-        senderAvatar: reply.avatarUrl ?? '',
-        content: reply.content,
-        timestamp: reply.timestamp
-      }))
-    } catch (localErr) {
-      logger.warn(`Failed to read local thread replies: ${localErr}`)
+    // 统一使用客户端 v3 线程详情获取 replies，避免旧版 v1 replies 返回空导致面板与主时间线计数不一致。
+    const detail = await matrixThreadService.getRoomThreadViaApi(roomId, threadId, true)
+    const replies = detail?.replies ?? []
+    if (replies.length > 0) {
+      threadReplies.value = mergeReplies(replies.map(toThreadMessage))
+    } else {
+      threadReplies.value = mergeReplies(readLocalThreadReplies(roomId, threadId))
+      if (!options.silent && !detail && threadReplies.value.length === 0) {
+        showFeedback(t('thread.load_failed'), 'error')
+      }
     }
-    threadReplies.value = mergeReplies(localReplies)
+  } catch (err) {
+    // 刚创建线程/刚回复时服务端可能还查不到：
+    // 回退本地 SDK Thread 模型，避免面板显示「暂无回复」并误报加载失败。
+    threadReplies.value = mergeReplies(readLocalThreadReplies(roomId, threadId))
     logger.warn(`Failed to load thread replies, fallback to local: ${err}`)
     if (!options.silent && threadReplies.value.length === 0) {
       showFeedback(t('thread.load_failed'), 'error')

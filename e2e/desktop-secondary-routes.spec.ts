@@ -1,7 +1,8 @@
 /**
  * 路由集: desktop
  * 依据：断言桌面次级路由 DOM（`/window/chat/:roomId`），以及已下线的无入口路由
- * （`/addGroupVerify`、`/trendradar`、`/fileManager`、`/dynamic*`）落回 404。
+ * （`/addGroupVerify`、`/trendradar`、`/dynamic*`）落回 404；`/fileManager` 有侧栏入口，
+ * 由 `e2e/file-manager-upload.spec.ts` 覆盖。
  * 移动 dev server（5210）没有这些路由。
  * 校验：`tests/lint/e2e-route-sets.test.ts`（与 `e2e/specRouteSets.ts` 名单逐条比对）。
  */
@@ -13,7 +14,7 @@ const DESKTOP_RUNTIME_ISSUE_OPTIONS = {
   componentResolveErrorMessage: '次级路由不应出现桌面端组件解析失败'
 }
 
-const REMOVED_DESKTOP_ROUTES = ['/addGroupVerify', '/trendradar', '/fileManager', '/dynamic', '/dynamicDetail']
+const REMOVED_DESKTOP_ROUTES = ['/addGroupVerify', '/trendradar', '/dynamic', '/dynamicDetail']
 
 test.describe('Desktop Secondary Routes', () => {
   test.beforeEach(async ({ page }) => {

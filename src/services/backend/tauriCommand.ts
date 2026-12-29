@@ -16,6 +16,21 @@ export const updateSettings = async (settings: UpdateSettingsParams) => {
 }
 
 /**
+ * 上报当前实际使用的 Matrix homeserver 地址，供 Rust 侧健康检查探测，
+ * 避免误用后端网关地址 backend.base_url。
+ */
+export const reportMatrixHomeserver = async (url: string): Promise<void> => {
+  const trimmed = url.trim().replace(/\/+$/, '')
+  if (!trimmed || !hasTauriRuntime()) return
+  try {
+    await ensureAppStateReady()
+    await invokeWithResult('report_matrix_homeserver', { url: trimmed })
+  } catch {
+    // 健康检查上报失败不影响主流程
+  }
+}
+
+/**
  * 切换用户数据库
  * 根据用户ID切换到对应的数据库文件，如果数据库不存在则创建
  * @param uid 用户ID

@@ -17,6 +17,7 @@ import { useIsMobile } from '@/composables/usePlatform'
 import { MittEnum } from '@/enums'
 import { getMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
 import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { useI18nGlobal } from '@/services/i18n'
 import { isAuthRejectionError } from '@/services/matrix/auth/authErrors'
 import { sessionOrchestrator } from '@/services/matrix/auth/SessionOrchestrator'
@@ -121,6 +122,11 @@ export const useLoginFlow = () => {
   const uiState = ref<'manual' | 'auto'>('manual')
   const homeserverUrl = ref(matrixEndpointConfig.homeserverUrl)
   const identityServerUrl = ref(matrixEndpointConfig.identityServerUrl)
+
+  void reportMatrixHomeserver(matrixEndpointConfig.homeserverUrl)
+  watch(homeserverUrl, (url) => {
+    void reportMatrixHomeserver(url)
+  })
 
   const setLoginState = async () => {
     if (isMobilePlatform.value) {

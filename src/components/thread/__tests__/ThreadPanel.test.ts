@@ -87,7 +87,7 @@ describe('ThreadPanel 发送/加载线程回复', () => {
   it('发送回复调用 sendThreadReply，成功后清空输入并刷新回复列表', async () => {
     vi.spyOn(matrixThreadService, 'sendThreadReply').mockResolvedValueOnce('$reply')
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([])
+    getRoomThreadMock.mockResolvedValueOnce({ ...threadDetail(false, false), replies: [] })
 
     const wrapper = mountPanel()
     vm(wrapper).replyContent = 'hello thread'
@@ -97,7 +97,11 @@ describe('ThreadPanel 发送/加载线程回复', () => {
       body: 'hello thread'
     })
     expect(vm(wrapper).replyContent).toBe('')
-    expect(getThreadRepliesMock).toHaveBeenCalledWith('!room:server', '$thread', { limit: undefined })
+    expect(getRoomThreadMock).toHaveBeenCalledWith('!room:server', '$thread', {
+      includeReplies: true,
+      replyLimit: 50
+    })
+    expect(getThreadRepliesMock).not.toHaveBeenCalled()
     expect(wrapper.emitted('sendReply')).toBeUndefined()
   })
 
@@ -111,29 +115,37 @@ describe('ThreadPanel 发送/加载线程回复', () => {
     expect(showFeedbackMock).toHaveBeenCalledWith('thread.send_failed', 'error')
     expect(loggerErrorMock).toHaveBeenCalled()
     expect(vm(wrapper).replyContent).toBe('hello thread')
-    expect(getThreadRepliesMock).not.toHaveBeenCalled()
+    expect(getRoomThreadMock).not.toHaveBeenCalled()
   })
 
-  it('loadThreadReplies 通过 getThreadRepliesViaApi 拉取并映射为面板回复', async () => {
+  it('loadThreadReplies 通过 v3 线程详情拉取并映射为面板回复，不调用旧 v1 replies 接口', async () => {
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([
-      {
-        event_id: '$r1',
-        thread_id: '$thread',
-        room_id: '!room:server',
-        sender: '@bob:server',
-        content: { body: 'hi there' },
-        origin_server_ts: 1710000000000,
-        in_reply_to_event_id: null,
-        is_edited: false,
-        is_redacted: false
-      }
-    ])
+    getRoomThreadMock.mockResolvedValueOnce({
+      ...threadDetail(false, false),
+      replies: [
+        {
+          event_id: '$r1',
+          thread_id: '$thread',
+          room_id: '!room:server',
+          sender: '@bob:server',
+          content: { body: 'hi there' },
+          origin_server_ts: 1710000000000,
+          in_reply_to_event_id: null,
+          is_edited: false,
+          is_redacted: false
+        }
+      ],
+      reply_count: 1
+    })
 
     const wrapper = mountPanel()
     await vm(wrapper).loadThreadReplies()
 
-    expect(getThreadRepliesMock).toHaveBeenCalledWith('!room:server', '$thread', { limit: undefined })
+    expect(getRoomThreadMock).toHaveBeenCalledWith('!room:server', '$thread', {
+      includeReplies: true,
+      replyLimit: 50
+    })
+    expect(getThreadRepliesMock).not.toHaveBeenCalled()
     expect(vm(wrapper).threadReplies).toHaveLength(1)
     expect(vm(wrapper).threadReplies[0]).toMatchObject({
       id: '$r1',
@@ -141,13 +153,26 @@ describe('ThreadPanel 发送/加载线程回复', () => {
       content: 'hi there',
       timestamp: 1710000000000
     })
+    expect(vm(wrapper).replyCount).toBe(1)
     // 空结果与失败必须可区分：成功路径不应触发错误反馈
     expect(showFeedbackMock).not.toHaveBeenCalled()
   })
 
-  it('拉取回复失败（真实 API 抛错）时给出错误反馈且不抛出', async () => {
+  it('v3 线程详情返回空 replies 时展示空态且不报错', async () => {
     stubThreadingManager()
-    getThreadRepliesMock.mockRejectedValueOnce(new Error('fetch failed'))
+    getRoomThreadMock.mockResolvedValueOnce({ ...threadDetail(false, false), replies: [], reply_count: 0 })
+
+    const wrapper = mountPanel()
+    await vm(wrapper).loadThreadReplies()
+
+    expect(vm(wrapper).threadReplies).toHaveLength(0)
+    expect(vm(wrapper).replyCount).toBe(0)
+    expect(showFeedbackMock).not.toHaveBeenCalled()
+  })
+
+  it('拉取回复失败（v3 详情请求抛错）时给出错误反馈且不抛出', async () => {
+    stubThreadingManager()
+    getRoomThreadMock.mockRejectedValueOnce(new Error('fetch failed'))
 
     const wrapper = mountPanel()
     await vm(wrapper).loadThreadReplies()
@@ -287,7 +312,11 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
 
   it('统计不可用时回落到本地回复条数', async () => {
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([reply('$r1', 1000)])
+    getRoomThreadMock.mockResolvedValueOnce({
+      ...threadDetail(false, false),
+      replies: [reply('$r1', 1000)],
+      reply_count: 1
+    })
     vi.spyOn(matrixThreadService, 'getThreadStatsViaApi').mockResolvedValueOnce(null)
 
     const wrapper = mountPanel()
@@ -300,7 +329,11 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
 
   it('加载回复后用最后一条回复的时间戳标记已读', async () => {
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([reply('$r1', 1000), reply('$r2', 2000)])
+    getRoomThreadMock.mockResolvedValueOnce({
+      ...threadDetail(false, false),
+      replies: [reply('$r1', 1000), reply('$r2', 2000)],
+      reply_count: 2
+    })
     const readSpy = vi.spyOn(matrixThreadService, 'markThreadReadViaApi').mockResolvedValueOnce(null)
 
     const wrapper = mountPanel()
@@ -311,7 +344,7 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
 
   it('无回复时不调用标记已读', async () => {
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([])
+    getRoomThreadMock.mockResolvedValueOnce({ ...threadDetail(false, false), replies: [], reply_count: 0 })
     const readSpy = vi.spyOn(matrixThreadService, 'markThreadReadViaApi').mockResolvedValueOnce(null)
 
     const wrapper = mountPanel()
@@ -345,7 +378,11 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
   it('仅本人回复允许撤回，撤回后刷新回复列表', async () => {
     vi.spyOn(matrixClientService, 'getUserId').mockReturnValue('@bob:server')
     stubThreadingManager()
-    getThreadRepliesMock.mockResolvedValueOnce([reply('$r1', 1000)])
+    getRoomThreadMock.mockResolvedValue({
+      ...threadDetail(false, false),
+      replies: [reply('$r1', 1000)],
+      reply_count: 1
+    })
     const redactSpy = vi.spyOn(matrixThreadService, 'redactThreadReplyViaApi').mockResolvedValueOnce(undefined)
 
     const wrapper = mountPanel()
@@ -358,7 +395,7 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
 
     expect(redactSpy).toHaveBeenCalledWith('!room:server', '$r1')
     expect(showFeedbackMock).toHaveBeenCalledWith('thread.redact_success', 'success')
-    expect(getThreadRepliesMock).toHaveBeenCalledTimes(2)
+    expect(getRoomThreadMock).toHaveBeenCalledTimes(2)
   })
 
   it('撤回失败时提示操作失败且不刷新列表', async () => {
@@ -369,7 +406,7 @@ describe('ThreadPanel 统计/已读/删除/撤回', () => {
     await vm(wrapper).handleRedactReply({ id: '$r1', senderId: '@bob:server', content: 'x', timestamp: 1 })
 
     expect(showFeedbackMock).toHaveBeenCalledWith('thread.action_failed', 'error')
-    expect(getThreadRepliesMock).not.toHaveBeenCalled()
+    expect(getRoomThreadMock).not.toHaveBeenCalled()
     expect(loggerErrorMock).toHaveBeenCalled()
   })
 })

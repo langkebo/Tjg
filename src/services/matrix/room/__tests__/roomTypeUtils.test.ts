@@ -144,6 +144,23 @@ describe('isDirectMessageRoomFromRoom', () => {
     const client = mockClient({ directMap: {} })
     expect(isDirectMessageRoomFromRoom(client, room)).toBe(false)
   })
+
+  it('tolerates malformed non-array values in m.direct instead of throwing TypeError', () => {
+    const room = mockRoom({ roomId: '!dm-room:matrix.org' })
+    const client = {
+      getAccountData: () => ({
+        getContent: () => ({
+          '@alice:matrix.org': [{ room_id: '!dm-room:matrix.org' }],
+          error: '{"errcode":"M_NOT_FOUND"}'
+        })
+      }),
+      getRoom: () => null
+    } as unknown as MatrixClient
+    expect(isDirectMessageRoomFromRoom(client, room)).toBe(true)
+
+    const otherRoom = mockRoom({ roomId: '!other:matrix.org' })
+    expect(isDirectMessageRoomFromRoom(client, otherRoom)).toBe(false)
+  })
 })
 
 describe('findDmCounterpart', () => {

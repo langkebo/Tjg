@@ -415,10 +415,10 @@ pub async fn fetch_send<R: Runtime>(
     let url = res.url().to_string();
     let mut headers = Vec::new();
     for (key, val) in res.headers().iter() {
-        headers.push((
-            key.as_str().into(),
-            String::from_utf8(val.as_bytes().to_vec())?,
-        ));
+        // Map raw header bytes to ISO-8859-1 code points: WebView's `new Headers()`
+        // rejects characters above U+00FF (e.g. UTF-8 Chinese `content-disposition`).
+        let value = val.as_bytes().iter().map(|byte| char::from(*byte)).collect();
+        headers.push((key.as_str().into(), value));
     }
 
     let mut resources_table = webview.resources_table();

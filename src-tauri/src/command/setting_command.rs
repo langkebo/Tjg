@@ -1,8 +1,31 @@
 use serde::{Deserialize, Serialize};
+use std::sync::RwLock;
 use tauri::State;
 use tracing::info;
 
 use crate::{AppData, configuration::Settings};
+
+/// 前端实际使用的 Matrix homeserver 地址（由登录/引导流程上报）。
+/// 健康检查必须探测该地址，不能使用后端网关地址 backend.base_url。
+static REPORTED_HOMESERVER_URL: RwLock<Option<String>> = RwLock::new(None);
+
+#[tauri::command]
+pub fn report_matrix_homeserver(url: String) {
+    let trimmed = url.trim().trim_end_matches('/').to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = REPORTED_HOMESERVER_URL.write() {
+        *guard = Some(trimmed);
+    }
+}
+
+pub fn get_reported_matrix_homeserver() -> Option<String> {
+    REPORTED_HOMESERVER_URL
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+}
 
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppData>) -> Result<Settings, String> {

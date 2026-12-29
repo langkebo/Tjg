@@ -41,7 +41,12 @@ export class MatrixThreadApi extends BaseMatrixService {
     try {
       return await manager.getRoomThread(roomId, threadId, { includeReplies, replyLimit })
     } catch (err) {
-      logger.error(`[MatrixThread] 获取线程详情失败: ${err}`)
+      // 线程不存在或已被删除时会返回 404，按降级路径处理，回退本地线程模型即可。
+      if (/404|Thread not found/i.test(String(err))) {
+        logger.debug(`[MatrixThread] 线程详情不存在，已回退本地线程状态: ${threadId}`)
+      } else {
+        logger.error(`[MatrixThread] 获取线程详情失败: ${err}`)
+      }
       return null
     }
   }
@@ -84,23 +89,12 @@ export class MatrixThreadApi extends BaseMatrixService {
 
   /** 通过 API 获取话题回复列表
    *
-   * SDK getThreadReplies 返回 ThreadReplyResponse[]（数组），Array.isArray 判定有效。
-   *
-   * 失败时向上抛出（与同族 subscribeToThreadViaApi 一致），
-   * 让调用方能把「加载失败」与「空回复列表」区分开——否则加载错误会伪装成
-   * “暂无回复”。仅当 threadingManager 不可用（客户端未暴露扩展）时，按同族
-   * 只读方法的约定返回空数组。
+   * 统一以客户端 v3 线程详情（`GET /rooms/{roomId}/threads/{threadId}`）的 `replies` 为准；
+   * 旧版 v1 replies 接口在部分后端上返回空数组，不再依赖。
    */
-  async getThreadRepliesViaApi(roomId: string, threadId: string, limit?: number): Promise<ThreadReplyResponse[]> {
-    const manager = getThreadingManager()
-    if (!manager?.getThreadReplies) return []
-    try {
-      const result = await manager.getThreadReplies(roomId, threadId, { limit })
-      return Array.isArray(result) ? result : []
-    } catch (err) {
-      logger.error(`[MatrixThread] 获取线程回复失败: ${err}`)
-      throw err
-    }
+  async getThreadRepliesViaApi(roomId: string, threadId: string, limit = 50): Promise<ThreadReplyResponse[]> {
+    const detail = await this.getRoomThreadViaApi(roomId, threadId, true, limit)
+    return detail?.replies ?? []
   }
 
   /** 订阅线程
@@ -157,26 +151,28 @@ export class MatrixThreadApi extends BaseMatrixService {
 
   /** 通过 API 获取话题统计信息
    *
-   * SDK 返回 ThreadStatisticsResponse（snake_case），映射为 Tjg 的 ThreadStatistics（camelCase）。
+   * 统一从客户端 v3 线程详情派生（`reply_count` / `participants` / `summary`），
+   * 不再依赖后端 vendor stats 接口（该接口在部分后端上返回 null）。
    */
   async getThreadStatsViaApi(roomId: string, threadId: string): Promise<ThreadStatistics | null> {
-    const manager = getThreadingManager()
-    if (!manager?.getThreadStats) return null
-    try {
-      const result = await manager.getThreadStats(roomId, threadId)
-      if (!result) return null
-      return {
-        totalReplies: result.total_replies,
-        totalParticipants: result.total_participants,
-        totalEdits: result.total_edits,
-        totalRedactions: result.total_redactions,
-        firstReplyTs: result.first_reply_ts ?? undefined,
-        lastReplyTs: result.last_reply_ts ?? undefined,
-        avgReplyTimeMs: result.avg_reply_time_ms ?? undefined
-      }
-    } catch (err) {
-      logger.error(`[MatrixThread] 获取线程统计失败: ${err}`)
-      return null
+    const detail = await this.getRoomThreadViaApi(roomId, threadId, false)
+    if (!detail) return null
+    const replies = detail.replies ?? []
+    const replyTimestamps = replies
+      .map((reply) => reply.origin_server_ts)
+      .filter((ts): ts is number => Number.isFinite(ts))
+    const participants = detail.participants ?? detail.summary?.participants
+    return {
+      totalReplies: detail.reply_count ?? detail.summary?.reply_count ?? detail.root?.reply_count ?? replies.length,
+      totalParticipants: Array.isArray(participants) ? participants.length : 0,
+      totalEdits: replies.filter((reply) => reply.is_edited).length,
+      totalRedactions: replies.filter((reply) => reply.is_redacted).length,
+      firstReplyTs: replyTimestamps.length > 0 ? Math.min(...replyTimestamps) : undefined,
+      lastReplyTs:
+        replyTimestamps.length > 0
+          ? Math.max(...replyTimestamps)
+          : (detail.summary?.latest_origin_server_ts ?? undefined),
+      avgReplyTimeMs: undefined
     }
   }
 

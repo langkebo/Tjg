@@ -166,7 +166,14 @@ export async function downloadFileBytes(
   const downloadUrl = resolveDownloadUrl(client, mediaUrl, getMediaUrl, t)
 
   const accessToken = client.getAccessToken()
-  if (accessToken && downloadUrl.startsWith(client.getHomeserverUrl())) {
+  const isHomeserverUrl = (() => {
+    try {
+      return new URL(downloadUrl).origin === new URL(client.getHomeserverUrl()).origin
+    } catch {
+      return false
+    }
+  })()
+  if (accessToken && isHomeserverUrl) {
     try {
       const buffer = await matrixHttpClient.downloadRaw(downloadUrl, {
         headers: { Authorization: `Bearer ${accessToken}` }
