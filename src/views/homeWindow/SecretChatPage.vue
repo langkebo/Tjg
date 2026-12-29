@@ -122,6 +122,23 @@ const router = useRouter()
  * 原地切到锁定态视图（不跳走），列表被 v-if 掉、`hiddenSessions` 返回空数组，
  * DOM 里不留任何会话名/头像；点「输入密码继续」可原地解锁。
  */
+const SECRET_SESSION_ROUTE_NAME = 'message'
+
+/** 进入私密会话的目标路由：与 `openSession` 的实际跳转保持一致（`/message/:roomId`）。 */
+const secretSessionTarget = (roomId: string) => ({ name: SECRET_SESSION_ROUTE_NAME, params: { roomId } })
+
+/**
+ * 离开本页是否属于「进入私密会话本身」。
+ *
+ * `/message/:roomId?` 是可选参数路由，普通列表 `/message` 与进入的私密会话 name 同为 `message`，
+ * 不能只比 name（D-58）；这里按 `openSession` 的实际目标（name `message` 且带 roomId 参数）判定。
+ */
+function isSecretSessionRoute(to: { name?: unknown; params?: Record<string, unknown> }): boolean {
+  if (to.name !== SECRET_SESSION_ROUTE_NAME) return false
+  const roomId = to.params?.roomId
+  return typeof roomId === 'string' && roomId.length > 0
+}
+
 const {
   locked,
   hiddenSessions,
@@ -136,9 +153,9 @@ const {
   // 不清除私密标记：房间仍是私密房，只是进入查看。
   // 路由名必须是 `message`——`/chat/:roomId` 在本仓不存在（`/chat` 是机器人插件路由且无参数），
   // 之前跳到那里会落到 notFound。
-  openSession: (session) => router.push({ name: 'message', params: { roomId: session.roomId } }),
-  // 进入私密会话不算「关闭」，路由离开上锁由 composable 统一处理
-  sessionRouteName: 'message',
+  openSession: (session) => router.push(secretSessionTarget(session.roomId)),
+  // 进入私密会话不算「离开」，路由离开上锁由 composable 统一处理（按带 roomId 的同名路由区分，D-58）
+  isSessionRoute: isSecretSessionRoute,
   closePage: () => router.back(),
   confirmUnmark: () =>
     new Promise<boolean>((resolve) => {

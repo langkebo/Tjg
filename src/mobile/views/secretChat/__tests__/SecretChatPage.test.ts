@@ -27,7 +27,9 @@ const replaceMock = vi.fn().mockResolvedValue(undefined)
 const loadRegistryMock = vi.fn().mockResolvedValue(undefined)
 const unmarkMock = vi.fn().mockResolvedValue(undefined)
 const showConfirmDialogMock = vi.fn().mockResolvedValue(undefined)
-const leaveGuard = vi.hoisted(() => ({ current: undefined as undefined | ((to: { name?: string }) => void) }))
+const leaveGuard = vi.hoisted(() => ({
+  current: undefined as undefined | ((to: { name?: string; params?: Record<string, unknown> }) => void)
+}))
 
 vi.mock('vant', () => ({
   showConfirmDialog: (...args: unknown[]) => showConfirmDialogMock(...args),
@@ -145,10 +147,18 @@ describe('移动端私密会话页', () => {
     mountPage()
     expect(leaveGuard.current).toBeTypeOf('function')
 
-    leaveGuard.current?.({ name: 'mobileChatMain' })
+    leaveGuard.current?.({ name: 'mobileChatMain', params: { roomId: '!private:test' } })
     expect(lockMock).not.toHaveBeenCalled()
 
     leaveGuard.current?.({ name: 'mobileMessage' })
+    expect(lockMock).toHaveBeenCalled()
+  })
+
+  it('离开到无 roomId 的 mobileChatMain（D-58 同型守卫）同样上锁', () => {
+    mountPage()
+    expect(leaveGuard.current).toBeTypeOf('function')
+
+    leaveGuard.current?.({ name: 'mobileChatMain' })
     expect(lockMock).toHaveBeenCalled()
   })
 

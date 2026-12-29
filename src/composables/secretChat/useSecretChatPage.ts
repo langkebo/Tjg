@@ -14,14 +14,19 @@ interface SecretChatPageOptions {
   returnTarget: RouteLocationRaw
   /** 进入私密会话（两端路由名不同；返回 router.push 的 Promise 亦可）。 */
   openSession: (session: SessionItem) => unknown
+  /**
+   * 判定目标路由是否为「从本页进入的某个私密会话」。返回 true 时离开不上锁。
+   *
+   * 桌面 `/message/:roomId?` 可选参数路由的 name 恒为 `message`：普通列表 `/message` 与进入的私密会话
+   * 同名，故必须按 `openSession` 实际跳转的目标（或 roomId 参数）区分（D-58）。
+   */
+  isSessionRoute: (to: { name?: unknown; params?: Record<string, unknown> }) => boolean
   /** 移出私密的二次确认；返回 false 表示用户取消。 */
   confirmUnmark: () => Promise<boolean>
   /** 是否已配置私密密码（移动端在未配置时引导去设置页，桌面端不传）。 */
   isPasswordConfigured?: () => boolean
   /** 未配置私密密码时的兜底动作；仅配合 `isPasswordConfigured` 使用。 */
   onMissingPassword?: () => void
-  /** 从本页进入私密会话的目标路由名（两端命名不同；该跳转不算「离开」）。 */
-  sessionRouteName?: string
   /** 桌面「关闭」按钮的离开动作；移动端没有关闭按钮（由系统返回触发路由离开），不传。 */
   closePage?: () => void
 }
@@ -55,12 +60,10 @@ export function useSecretChatPage(options: SecretChatPageOptions) {
    * 离开私密页即上锁（默认策略），唯一例外是从本页进入私密会话本身——
    * 否则聊天页门禁会把刚解锁的会话立刻拦下。
    */
-  if (options.sessionRouteName) {
-    onBeforeRouteLeave((to) => {
-      if (to.name === options.sessionRouteName) return
-      lockSecretChatSession('leave secret chat page')
-    })
-  }
+  onBeforeRouteLeave((to) => {
+    if (options.isSessionRoute(to)) return
+    lockSecretChatSession('leave secret chat page')
+  })
 
   /** 关闭按钮：先上锁再离开（离开动作由平台注入），避免关页后仍停留解锁态。 */
   const handleClose = (): void => {

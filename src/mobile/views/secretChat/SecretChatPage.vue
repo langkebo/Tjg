@@ -145,8 +145,10 @@ const {
   returnTarget: '/mobile/secretChat',
   // 不清除私密标记：只是进入查看。
   openSession: (session) => router.push({ name: 'mobileChatMain', params: { roomId: session.roomId } }),
+  // 移动端 `mobileChatMain` 仅由本页进入会话时使用（`/mobile/chatRoom` 壳页是 `mobileChatRoomDefault` 无 params）
+  isSessionRoute: (to) =>
+    to.name === 'mobileChatMain' && typeof to.params?.roomId === 'string' && to.params.roomId.length > 0,
   // 进入私密会话不算「离开」，路由离开上锁由 composable 统一处理
-  sessionRouteName: 'mobileChatMain',
   // 退出私密模式：先上锁再离开，无历史记录时回到消息列表（Q-10）
   closePage: () => {
     if (window.history.state?.back) {

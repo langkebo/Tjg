@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   getLastMessageByRoomId: vi.fn(),
   // 运行期会被替换成真正的 ref（见 beforeEach），这里只占位
   sessionList: null as unknown,
-  leaveGuard: undefined as undefined | ((to: { name?: string }) => void)
+  leaveGuard: undefined as undefined | ((to: { name?: string; params?: Record<string, unknown> }) => void)
 }))
 
 // storeToRefs 直接返回可控 ref，避免拉真 pinia store
@@ -35,7 +35,7 @@ vi.mock('@/components/windows/ActionBar.vue', () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mocks.push, back: mocks.back, replace: mocks.replace }),
-  onBeforeRouteLeave: (cb: (to: { name?: string }) => void) => {
+  onBeforeRouteLeave: (cb: (to: { name?: string; params?: Record<string, unknown> }) => void) => {
     mocks.leaveGuard = cb
   }
 }))
@@ -164,11 +164,46 @@ describe('SecretChatPage', () => {
     await nextTick()
 
     expect(mocks.leaveGuard).toBeTypeOf('function')
-    // 进入私密会话：仍保持解锁，否则聊天页门禁会把刚解锁的会话拦下
-    mocks.leaveGuard?.({ name: 'message' })
+    // 进入私密会话（/message/:roomId）：仍保持解锁，否则聊天页门禁会把刚解锁的会话拦下
+    mocks.leaveGuard?.({ name: 'message', params: { roomId: PRIVATE_ROOM } })
     expect(isSecretChatUnlocked()).toBe(true)
 
     mocks.leaveGuard?.({ name: 'settings' })
     expect(isSecretChatUnlocked()).toBe(false)
+  })
+
+  it('离开到普通会话列表 /message（同名路由但无 roomId）必须上锁（D-58）', async () => {
+    unlockSecretChatSession()
+    mountPage()
+    await nextTick()
+
+    expect(mocks.leaveGuard).toBeTypeOf('function')
+    // 回归：`/message/:roomId?` 可选参数路由，普通列表 `/message` 的 name 同为 `message`
+    mocks.leaveGuard?.({ name: 'message' })
+    expect(isSecretChatUnlocked()).toBe(false)
+
+    // 空 roomId 同样不是「进入私密会话」
+    unlockSecretChatSession()
+    mocks.leaveGuard?.({ name: 'message', params: { roomId: '' } })
+    expect(isSecretChatUnlocked()).toBe(false)
+  })
+
+  it('进入私密会话的实际跳转与离开判据一致（openSession → isSessionRoute 放行）', async () => {
+    unlockSecretChatSession()
+    const wrapper = mountPage()
+    await nextTick()
+
+    await wrapper.find('.session-item').trigger('click')
+    const pushed = (mocks.push.mock.calls.at(-1) as unknown[] | undefined)?.[0] as
+      | { name?: string; params?: Record<string, unknown> }
+      | undefined
+    expect(pushed).toMatchObject({ name: 'message', params: { roomId: PRIVATE_ROOM } })
+    if (!pushed?.name) throw new Error('openSession 未推入命名路由')
+
+    // 用 openSession 实际推入的路由喂给离开守卫：必须按「进入私密会话」放行
+    mocks.leaveGuard?.(
+      pushed.params === undefined ? { name: pushed.name } : { name: pushed.name, params: pushed.params }
+    )
+    expect(isSecretChatUnlocked()).toBe(true)
   })
 })
