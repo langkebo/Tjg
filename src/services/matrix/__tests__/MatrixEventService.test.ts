@@ -626,5 +626,38 @@ describe('MatrixEventService', () => {
 
       expect(room.fetchRoomThreads).toHaveBeenCalledTimes(1)
     })
+
+    it('SlidingSync 延迟解密遗留的加密事件在转换前补解密，不产出空白气泡', async () => {
+      let decrypted = false
+      const encryptedEvent = {
+        getId: () => 'event-video',
+        getSender: () => '@alice:e',
+        getType: () => 'm.room.message',
+        getContent: () =>
+          decrypted
+            ? { msgtype: 'm.video', body: 'clip.mp4', info: { mimetype: 'video/mp4' } }
+            : { algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'xxx' },
+        getTs: () => 1700000000000,
+        isRedacted: () => false,
+        isEncrypted: () => true
+      } as unknown as MatrixEvent
+      const room = makeRoom([encryptedEvent])
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
+      const decryptEventIfNeeded = vi.fn(async () => {
+        decrypted = true
+      })
+      vi.mocked(matrixClientService.getClient).mockReturnValue({
+        getUserId: () => '@alice:e',
+        supportsThreads: () => false,
+        paginateEventTimeline: vi.fn(async () => false),
+        decryptEventIfNeeded
+      } as unknown as MatrixClient)
+
+      const result = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
+
+      expect(decryptEventIfNeeded).toHaveBeenCalledWith(encryptedEvent)
+      expect(result.messages[0].message.type).toBe(MsgEnum.VIDEO)
+      expect(result.messages[0].message.body).toMatchObject({ filename: 'clip.mp4' })
+    })
   })
 })

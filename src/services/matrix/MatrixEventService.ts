@@ -525,6 +525,21 @@ class MatrixEventService extends BaseMatrixService {
       isLast = events.length < pageSize
     }
 
+    // Sliding Sync 为性能对 timeline 事件延迟解密（仅解密最后一条与回执后事件），
+    // 其余加密事件在冷重启加载时仍是密文；转换前补一次解密，避免渲染成空白气泡。
+    const decryptTasks = pageEvents
+      .filter((event) => typeof event.isEncrypted === 'function' && event.isEncrypted())
+      .map(async (event) => {
+        try {
+          await client.decryptEventIfNeeded?.(event)
+        } catch (err) {
+          logger.warn(`历史消息补解密失败: ${roomId}/${event.getId()}`, err)
+        }
+      })
+    if (decryptTasks.length > 0) {
+      await Promise.all(decryptTasks)
+    }
+
     const messages: MessageType[] = []
     const selfId = client.getUserId?.() ?? ''
     for (const event of pageEvents) {
