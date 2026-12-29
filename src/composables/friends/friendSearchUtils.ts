@@ -75,7 +75,17 @@ export function sortFriendSearchResults(
   type: FriendSearchType,
   predicates: SearchPredicates
 ): FriendSearchResult[] {
-  return [...items].sort((a, b) => {
+  // C-03：目录搜索（精确 + 模糊 / 多分支结果）可能返回同一用户或同一群多条，渲染前按稳定标识去重
+  const seen = new Set<string>()
+  const uniqueItems = items.filter((item) => {
+    const rawKey = type === 'group' ? item.roomId || item.account : item.uid || item.account
+    const key = String(rawKey || '').trim()
+    if (!key) return true
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return [...uniqueItems].sort((a, b) => {
     if (type === 'group') {
       const aInGroup = predicates.isInGroup(a.roomId || '')
       const bInGroup = predicates.isInGroup(b.roomId || '')

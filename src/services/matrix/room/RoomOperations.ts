@@ -1,4 +1,5 @@
-import type { StickyEventsRequestBody } from '@/services/matrix/sdk'
+import type { IContent, StickyEventsRequestBody } from '@/services/matrix/sdk'
+import { Direction, EventType, MatrixEvent } from '@/services/matrix/sdk'
 import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import { createLogger } from '@/utils/Logger'
 import { matrixClientService } from '../MatrixClientService'
@@ -213,6 +214,36 @@ export class RoomOperations extends RoomOperationsModerationMethods {
     // SDK 真实签名为 setPowerLevel(roomId, userId, powerLevel)（client.d.ts:1423）。
     // 历史缺陷：曾误用不存在的 setUserPowerLevel，且实参顺序与声明相反。
     await client.setPowerLevel(roomId, userId, powerLevel)
+    this.applyLocalPowerLevel(client, roomId, userId, powerLevel)
+  }
+
+  /** 本地合成新的 m.room.power_levels 状态事件，避免成员列表等到下一次 sync 才反映禁言/角色变更 */
+  private applyLocalPowerLevel(
+    client: ReturnType<typeof this.getClient>,
+    roomId: string,
+    userId: string,
+    powerLevel: number
+  ): void {
+    try {
+      const room = client.getRoom(roomId)
+      if (!room) return
+      const currentEvent = room.currentState.getStateEvents(EventType.RoomPowerLevels, '')
+      const currentContent: IContent = currentEvent?.getContent() ?? {}
+      const users: Record<string, number> = { ...((currentContent.users as Record<string, number> | undefined) ?? {}) }
+      users[userId] = powerLevel
+      const event = new MatrixEvent({
+        type: EventType.RoomPowerLevels,
+        room_id: roomId,
+        state_key: '',
+        sender: client.getUserId() ?? userId,
+        event_id: `$local-power-level-${userId}-${Date.now()}`,
+        origin_server_ts: Date.now(),
+        content: { ...currentContent, users }
+      })
+      room.getLiveTimeline().getState(Direction.Forward)?.setStateEvents([event])
+    } catch (err) {
+      logger.warn(`本地更新成员权限等级失败: ${userId} <- ${roomId}: ${err}`)
+    }
   }
 
   /** 将成员设为管理员（权限 50，群主保持 100） */

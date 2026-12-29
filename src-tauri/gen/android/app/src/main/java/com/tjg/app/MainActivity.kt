@@ -13,6 +13,21 @@ class MainActivity : TauriActivity() {
     appWebView = webView
   }
 
+  override fun onPause() {
+    super.onPause()
+    // G-06/G-07：Wry 默认在 Activity onPause 时暂停 WebView（JS 定时器与同步停摆），
+    // 后台前台服务保持进程存活也收不到消息。这里恢复 JS 定时器与 WebView 运行态，
+    // 配合 messageKeepAlive 前台服务在后台继续 Sliding Sync 并触发系统通知。
+    appWebView?.resumeTimers()
+    appWebView?.onResume()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    appWebView?.onResume()
+    appWebView?.resumeTimers()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)

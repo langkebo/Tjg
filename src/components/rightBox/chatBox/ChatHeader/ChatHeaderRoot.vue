@@ -105,7 +105,7 @@ import { openExternalUrl } from '@/composables/common/useLinkSegments'
 import { useMitt } from '@/composables/common/useMitt'
 import { useOperationFeedback } from '@/composables/common/useOperationFeedback'
 import { useWindow } from '@/composables/common/useWindow'
-import { CallTypeEnum, MittEnum, RoomActEnum, RoomTypeEnum, TauriCommand } from '@/enums'
+import { CallTypeEnum, MittEnum, OnlineEnum, RoomActEnum, RoomTypeEnum, TauriCommand } from '@/enums'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixPushService } from '@/services/matrix/notifications/MatrixPushService'
@@ -116,6 +116,7 @@ import {
 } from '@/services/matrix/room/RoomFacade'
 import { matrixWidgetService } from '@/services/matrix/widget/MatrixWidgetService'
 import { useChatStore } from '@/stores/domains/chat/chat'
+import { useContactStore } from '@/stores/domains/chat/contacts'
 import { useGroupStore } from '@/stores/domains/chat/group'
 import { useRoomStore } from '@/stores/domains/chat/room'
 import { useUserStore } from '@/stores/domains/user/user'
@@ -140,6 +141,7 @@ const props = withDefaults(
 const dialog = useDialog()
 const globalStore = useGlobalStore()
 const groupStore = useGroupStore()
+const contactStore = useContactStore()
 const roomStore = useRoomStore()
 const chatStore = useChatStore()
 const userStore = useUserStore()
@@ -204,7 +206,16 @@ const shouldShowDeleteFriend = computed(() => {
   return true
 })
 
-const isOnline = ref(false)
+// 单聊头部在线状态实时跟随联系人/成员 presence，而不是固定显示离线
+const isOnline = computed(() => {
+  if (isGroup.value) return false
+  const userId = activeItem.value?.detailId || activeItem.value?.account
+  if (!userId) return false
+  const contact = contactStore.contactsList.find((item) => item.userId === userId)
+  if (contact) return contact.activeStatus === OnlineEnum.ONLINE
+  const member = groupStore.userList.find((item) => item.uid === userId)
+  return member?.activeStatus === OnlineEnum.ONLINE
+})
 const statusIcon = ref('')
 const statusTitle = ref('')
 const hasCustomState = ref(false)
@@ -465,16 +476,24 @@ watch(
 )
 
 watch(
-  () => currentSessionRoomId.value,
-  async (roomId) => {
+  () => [
+    currentSessionRoomId.value,
+    currentSessionRoomId.value ? (groupStore.groupInfoMap[currentSessionRoomId.value]?.memberCount ?? 0) : 0,
+    groupStore.userList.length
+  ],
+  async ([roomId]) => {
     const requestId = ++joinedMemberCountRequestId
-    joinedMemberCount.value = null
     if (!roomId) {
+      joinedMemberCount.value = null
       return
+    }
+    // 切换房间时先清空旧值，成员变更时保留旧值避免闪烁
+    if (requestId === 1 || joinedMemberCount.value === null) {
+      joinedMemberCount.value = null
     }
 
     try {
-      const count = await matrixRoomQueryFacade.getJoinedMemberCount(roomId)
+      const count = await matrixRoomQueryFacade.getJoinedMemberCount(String(roomId))
       if (requestId === joinedMemberCountRequestId) {
         joinedMemberCount.value = count
       }

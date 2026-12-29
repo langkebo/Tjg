@@ -1,7 +1,11 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useWindowSessionReady } from '@/composables/common/useWindowSessionReady'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { formatBytes } from '@/utils/Formatting'
+import { createLogger } from '@/utils/Logger'
+
+const logger = createLogger('ServerQuota')
 
 export type ServerQuotaState = 'loading' | 'available' | 'unavailable'
 export type ServerQuotaAlert = Extract<
@@ -52,6 +56,15 @@ export function useServerQuota() {
 
   async function load(): Promise<void> {
     state.value = 'loading'
+    // I-02/J-08：冷启动直接进入存储页时 client 尚在恢复，立刻请求配额会拿到 null
+    // 并停在「暂不可用」，手动重试才恢复。先等窗口级会话恢复（与文件页配额同一入口），
+    // 未就绪时保留重试入口而不是假重试。
+    const sessionState = await useWindowSessionReady().ensureSessionReady()
+    if (sessionState !== 'ready') {
+      logger.warn(`Server quota skipped: session not ready (${sessionState})`)
+      state.value = 'unavailable'
+      return
+    }
     const [usageResult, statsResult] = await Promise.all([
       matrixMediaService.checkQuota(),
       matrixMediaService.getQuotaStats()

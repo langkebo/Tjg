@@ -384,7 +384,8 @@ class MatrixNotificationService extends BaseMatrixService {
       return { notifications: result.notifications, next_token: result.next_token }
     } catch (err) {
       logger.error(`[MatrixNotification] 获取通知列表失败: ${err}`)
-      return { notifications: [] }
+      // 不能吞掉错误伪装成空列表：调用方需要区分「读取失败可重试」与「暂无通知」
+      throw err
     }
   }
 

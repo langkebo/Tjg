@@ -14,7 +14,7 @@
         <PersonalInfo :is-my-page="isMyPage" :is-show="isShow"></PersonalInfo>
 
         <div class="top-0 flex-1 flex w-full border-[--tjg-color-primary-500] border-1">
-          <div ref="measureRef" class="h-full w-full absolute top-0 z-0"></div>
+          <div ref="measureRef" class="h-full w-full absolute top-0 z-0 pointer-events-none"></div>
 
           <div
             :ref="(el) => (scrollContainer = el as HTMLElement)"

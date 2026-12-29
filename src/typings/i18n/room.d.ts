@@ -113,6 +113,14 @@ export type Messages = {
     "kick_confirm": "确定要将该成员踢出房间吗？",
     "kick_success": "已踢出成员",
     "kick_failed": "踢出成员失败",
+    "mute_member": "禁言",
+    "mute_confirm": "确定要禁言该成员吗？禁言后该成员将无法在房间内发送消息。",
+    "mute_success": "已禁言该成员",
+    "mute_failed": "禁言失败",
+    "unmute_member": "解除禁言",
+    "unmute_confirm": "确定要解除该成员的禁言吗？",
+    "unmute_success": "已解除禁言",
+    "unmute_failed": "解除禁言失败",
     "ban_member": "封禁成员",
     "ban_confirm": "确定要封禁该成员吗？封禁后该用户将无法重新加入房间。",
     "ban_success": "已封禁成员",
@@ -597,6 +605,14 @@ export type KeyPaths =
   | "room.detail.kick_confirm"
   | "room.detail.kick_success"
   | "room.detail.kick_failed"
+  | "room.detail.mute_member"
+  | "room.detail.mute_confirm"
+  | "room.detail.mute_success"
+  | "room.detail.mute_failed"
+  | "room.detail.unmute_member"
+  | "room.detail.unmute_confirm"
+  | "room.detail.unmute_success"
+  | "room.detail.unmute_failed"
   | "room.detail.ban_member"
   | "room.detail.ban_confirm"
   | "room.detail.ban_success"

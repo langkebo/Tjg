@@ -228,7 +228,7 @@ describe('CrossSigningDialog', () => {
     await vm.handleSetup()
     await flushPromises()
 
-    expect(setupCrossSigningMock).toHaveBeenCalledWith({ password: 'pass' })
+    expect(setupCrossSigningMock).toHaveBeenCalledWith({ password: 'pass', setupNewCrossSigning: true })
     expect(resetCrossSigningMock).not.toHaveBeenCalled()
     expect(showFeedbackMock).toHaveBeenCalledWith('encryption.cross_signing.keys_lost_success', 'success')
   })

@@ -1,11 +1,13 @@
-import { type MessageStatusEnum, MsgEnum, RoomTypeEnum } from '@/enums'
+import { type MessageStatusEnum, MsgEnum, NotificationTypeEnum, RoomTypeEnum } from '@/enums'
 import { isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
 import { matrixRoomQueryService } from '@/services/matrix/room/QueryService'
 import { matrixRoomRealtimeService } from '@/services/matrix/room/RealtimeService'
+import { isAppBackgrounded } from '@/utils/appForegroundState'
 import { createLogger } from '@/utils/Logger'
+import { resolveActiveChatRouteState } from './messageActiveChatRoute'
 import { clearRedundantMessages } from './messageCacheMutations'
 import type { MessageMutationsDeps } from './messageMutationsDeps'
-import { dispatchNewMessageNotification } from './messageNotificationDispatch'
+import { dispatchMessageNotificationForRoute } from './messageNotificationDispatch'
 import { isNonUnreadMessageType, resolveNextUnreadCount } from './messageUnreadPolicy'
 import type { SessionItem } from './session'
 import { resolveSessionPreviewText } from './sessionPreviewText'
@@ -47,28 +49,6 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
     migrateReplyTargetReferences
   } = deps
 
-  const dispatchNotificationForMessage = (
-    msg: MessageType,
-    options: { isActiveChatView?: boolean; activeRoomId?: string } = {}
-  ) => {
-    const targetRoomId = options.activeRoomId ?? globalStore.currentSessionRoomId ?? ''
-    let isActiveChatView = options.isActiveChatView
-    if (isActiveChatView === undefined) {
-      const currentPath = route?.path
-      isActiveChatView =
-        (currentPath === '/message' || currentPath?.startsWith('/mobile/chatRoom')) &&
-        targetRoomId === msg.message.roomId
-    }
-    const cacheUser = groupStore.getUserInfo(msg.fromUser?.uid ?? '')
-    dispatchNewMessageNotification({
-      msg,
-      currentUserId: userStore.userInfo?.uid,
-      cacheUserName: cacheUser?.name,
-      isActiveChatView,
-      targetRoomId
-    })
-  }
-
   const pushMsg = async (msg: MessageType, options: { isActiveChatView?: boolean; activeRoomId?: string } = {}) => {
     // 防御性归一化：确保 fromUser 始终有有效结构
     if (!msg.fromUser || typeof msg.fromUser !== 'object') {
@@ -109,13 +89,11 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
       keys.splice(low, 0, messageKey)
     }
 
-    const targetRoomId = options.activeRoomId ?? globalStore.currentSessionRoomId ?? ''
+    const activeChatRoute = resolveActiveChatRouteState(route?.path, globalStore.currentSessionRoomId)
+    const targetRoomId = options.activeRoomId ?? activeChatRoute.targetRoomId
     let isActiveChatView = options.isActiveChatView
     if (isActiveChatView === undefined) {
-      const currentPath = route?.path
-      isActiveChatView =
-        (currentPath === '/message' || currentPath?.startsWith('/mobile/chatRoom')) &&
-        targetRoomId === msg.message.roomId
+      isActiveChatView = activeChatRoute.hasChatRoute && targetRoomId === msg.message.roomId
     }
 
     const uid = msg.fromUser?.uid ?? ''
@@ -178,15 +156,25 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
           }
         }
       } catch (err) {
-        logger.error(
-          'Failed to fetch room for new session, message received but session not created:',
-          msg.message.roomId,
-          err
-        )
+        logger.error('新会话补建失败:', msg.message.roomId, err)
       }
     }
 
-    dispatchNotificationForMessage(msg, { isActiveChatView, activeRoomId: targetRoomId })
+    // 前台停留在该会话时立即补发已读回执，避免服务端 unread_count 在下次同步把角标写回。
+    const isSelfMessage = msg.fromUser?.uid === userStore.userInfo?.uid
+    if (isActiveChatView && msg.message.roomId === targetRoomId && !isSelfMessage && !isAppBackgrounded()) {
+      void sessionStore.markSessionRead(msg.message.roomId)
+    }
+    dispatchMessageNotificationForRoute({
+      msg,
+      routePath: route?.path,
+      fallbackRoomId: globalStore.currentSessionRoomId,
+      activeRoomId: targetRoomId,
+      isActiveChatView,
+      currentUserId: userStore.userInfo?.uid,
+      cacheUserName: cacheUser?.name,
+      isRoomMuted: session?.muteNotification === NotificationTypeEnum.NOT_DISTURB
+    })
 
     if (!isActiveChatView || msg.message.roomId !== targetRoomId) {
       clearRedundantMessages(deps, msg.message.roomId, ROOM_MESSAGE_CACHE_LIMIT)
@@ -205,9 +193,15 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
     if (!resolvedRoomId) return
     const msg = messageMap[resolvedRoomId]?.[msgId]
     if (!msg) return
-    dispatchNotificationForMessage(msg)
+    dispatchMessageNotificationForRoute({
+      msg,
+      routePath: route?.path,
+      fallbackRoomId: globalStore.currentSessionRoomId,
+      currentUserId: userStore.userInfo?.uid,
+      cacheUserName: groupStore.getUserInfo(msg.fromUser?.uid ?? '')?.name,
+      isRoomMuted: sessionStore.getSession(resolvedRoomId)?.muteNotification === NotificationTypeEnum.NOT_DISTURB
+    })
   }
-
   const updateMsg = ({
     msgId,
     status,
@@ -245,7 +239,6 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
       findRoomIdByMsgId(msgId)
 
     if (!resolvedRoomId) return
-
     const roomMessages = messageMap[resolvedRoomId]
     if (!roomMessages) return
 
@@ -291,7 +284,6 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
     }
 
     if (uploadProgress !== undefined) {
-      logger.debug(`更新消息进度: ${uploadProgress}% (消息ID: ${msgId})`)
       roomMessages[nextMsgId] = { ...msg, uploadProgress }
     } else {
       // messageMap 是 shallowReactive：只改 status 不重建房间映射，视图收不到更新（失败重试入口就不出现）。

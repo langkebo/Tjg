@@ -168,6 +168,8 @@ const handleClear = async () => {
     return
   }
   settingStore.clearSecretChatPassword()
+  const { restoreAllPrivateRoomsToNormal } = await import('@/services/matrix/privateChat/privateRoomRegistry')
+  await restoreAllPrivateRoomsToNormal()
   showToast({ type: 'success', message: t('mobile_security.secret_chat.cleared') })
 }
 </script>

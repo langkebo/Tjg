@@ -186,7 +186,11 @@ async function handleSubmit(): Promise<void> {
 
   loading.value = true
   try {
-    await cryptoSDKAdapter.setupCrossSigning({ password: trimmed })
+    // reset 模式必须让 SDK 重建并上传新的交叉签名密钥，否则旧私钥丢失时只是空跑
+    await cryptoSDKAdapter.setupCrossSigning({
+      password: trimmed,
+      ...(isReset.value ? { setupNewCrossSigning: true } : {})
+    })
     // 成功即清空，避免密码在组件生命周期内残留
     password.value = ''
 

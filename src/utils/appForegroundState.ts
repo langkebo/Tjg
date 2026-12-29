@@ -1,5 +1,6 @@
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
+import { isDesktop } from '@/utils/PlatformConstants'
 
 const logger = createLogger('AppForegroundState')
 
@@ -11,6 +12,7 @@ const logger = createLogger('AppForegroundState')
  * `system-resumed`（见 `src-tauri/src/lib.rs` 移动端 run 循环）才是权威来源。
  */
 let nativeBackgrounded = false
+let desktopWindowBlurred = false
 let initialized = false
 
 /** 当前应用是否处于后台（原生挂起或页面不可见）。 */
@@ -18,12 +20,27 @@ export function isAppBackgrounded(): boolean {
   if (nativeBackgrounded) {
     return true
   }
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  if (typeof document === 'undefined') {
+    return false
+  }
+  if (document.visibilityState === 'hidden') {
+    return true
+  }
+  // 桌面端最小化/隐藏到托盘后页面可见性可能仍为 visible，但窗口已失去焦点；
+  // 此时按后台处理，普通消息才会走系统通知而不是被前台规则吞掉（G-05）。
+  if (isDesktop() && desktopWindowBlurred) {
+    return true
+  }
+  if (isDesktop() && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+    return true
+  }
+  return false
 }
 
 /** 仅测试用：重置模块状态，避免用例间相互污染。 */
 export function resetAppForegroundStateForTest(): void {
   nativeBackgrounded = false
+  desktopWindowBlurred = false
   initialized = false
 }
 
@@ -54,6 +71,27 @@ export function initAppForegroundTracking(): void {
 
   // 冷启动后通知栏可能还留着上一次进程的通知，进入应用即清空
   clearSystemNotifications()
+
+  if (isDesktop() && typeof window !== 'undefined') {
+    const syncDesktopFocus = (focused: boolean) => {
+      desktopWindowBlurred = !focused
+    }
+    desktopWindowBlurred = document.visibilityState === 'hidden' || !document.hasFocus()
+    window.addEventListener('blur', () => syncDesktopFocus(false))
+    window.addEventListener('focus', () => syncDesktopFocus(true))
+    import('@tauri-apps/api/window')
+      .then(({ getCurrentWindow }) => {
+        const win = getCurrentWindow()
+        void win
+          .isFocused()
+          .then((focused) => syncDesktopFocus(focused))
+          .catch((err) => logger.warn('读取桌面窗口焦点状态失败:', err))
+        void win
+          .onFocusChanged(({ payload: focused }) => syncDesktopFocus(focused))
+          .catch((err) => logger.warn('监听桌面窗口焦点变化失败:', err))
+      })
+      .catch((err) => logger.warn('加载 Tauri 窗口模块失败:', err))
+  }
 
   import('@tauri-apps/api/event')
     .then(({ listen }) => {

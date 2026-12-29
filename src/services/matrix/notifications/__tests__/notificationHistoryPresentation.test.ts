@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   filterUnreadNotifications,
+  getNotificationContent,
   getNotificationId,
   isNotificationRead,
   notificationKey
@@ -42,5 +43,14 @@ describe('notificationHistoryPresentation', () => {
     expect(notificationKey({ notification_id: 7, event_id: '$e' }, 0)).toBe('7')
     expect(notificationKey({ event_id: '$e' }, 1)).toBe('$e')
     expect(notificationKey({}, 2)).toBe('2')
+  })
+
+  it('getNotificationContent 空正文或加密内容回退兜底文案，不展示「无内容」', () => {
+    expect(getNotificationContent({ content: { body: '   ' } }, '新消息')).toBe('新消息')
+    expect(getNotificationContent({ content: null }, '新消息')).toBe('新消息')
+    expect(getNotificationContent({ content: { msgtype: 'm.room.encrypted', ciphertext: 'x' } }, '新消息')).toBe(
+      '新消息'
+    )
+    expect(getNotificationContent({ content: { body: '你好' } }, '新消息')).toBe('你好')
   })
 })

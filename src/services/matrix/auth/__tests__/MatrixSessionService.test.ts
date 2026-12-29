@@ -29,6 +29,12 @@ vi.mock('../../room/MatrixDirectMessageService', () => ({
   matrixDirectMessageService: mockDirectMessageService
 }))
 
+const { privateRoomsMock } = vi.hoisted(() => ({ privateRoomsMock: new Set<string>() }))
+
+vi.mock('../../privateChat/privateRoomRegistry', () => ({
+  isPrivateRoom: (roomId: string) => privateRoomsMock.has(roomId)
+}))
+
 vi.mock('@tauri-apps/plugin-log', () => ({
   info: vi.fn(),
   error: vi.fn(),
@@ -118,6 +124,7 @@ function createRoom(options: {
 describe('MatrixSessionService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    privateRoomsMock.clear()
   })
 
   afterEach(() => {
@@ -234,6 +241,27 @@ describe('MatrixSessionService', () => {
     expect(result[0].unreadCount).toBe(7)
   })
 
+  it('私密房不与普通 DM 合并去重，避免普通 DM 被私密过滤连坐隐藏', async () => {
+    privateRoomsMock.add('!dm-private:example.com')
+    const dmNormal = createRoom({
+      roomId: '!dm-normal:example.com',
+      events: [createEvent(1000, 'normal')]
+    })
+    const dmPrivate = createRoom({
+      roomId: '!dm-private:example.com',
+      events: [createEvent(2000, 'private')]
+    })
+
+    mockDirectMessageService.getDMRooms.mockResolvedValueOnce([
+      { roomId: '!dm-normal:example.com', invitees: ['@test1:example.com'], inviter: '@test1:example.com' }
+    ])
+    mockClient.getRooms.mockReturnValueOnce([dmNormal, dmPrivate] as unknown as Room[])
+
+    const result = await matrixSessionService.getSessionList()
+
+    expect(result.map((s) => s.roomId).sort()).toEqual(['!dm-normal:example.com', '!dm-private:example.com'])
+  })
+
   it('同人 DM 去重：一条有身份一条缺失身份时不误合并（缺失条按 roomId 独立保留）', async () => {
     const withIdentity = createRoom({
       roomId: '!dm-known:example.com',
@@ -287,6 +315,24 @@ describe('MatrixSessionService', () => {
 
     expect(result).toHaveLength(1)
     expect(result[0].roomId).toBe('!alive-dm:example.com')
+  })
+
+  it('新建群聊仅创建者 join、其余成员为 invite 时不被误判为死房间', async () => {
+    const newGroup = {
+      ...createRoom({
+        roomId: '!new-group:example.com',
+        joinedMemberCount: 1,
+        events: []
+      }),
+      getInvitedMemberCount: vi.fn(() => 2)
+    }
+
+    mockDirectMessageService.getDMRooms.mockResolvedValueOnce([])
+    mockClient.getRooms.mockReturnValueOnce([newGroup] as unknown as Room[])
+
+    const result = await matrixSessionService.getSessionList()
+
+    expect(result.map((session) => session.roomId)).toEqual(['!new-group:example.com'])
   })
 
   it('系统容器房间过滤：m.friends 好友容器房间不进会话列表（用户在其内发消息对方永远收不到）', async () => {

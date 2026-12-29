@@ -3,6 +3,7 @@ import type { DmRoomInfo, MatrixClient, Room } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import { resolveDmIdentityKey } from '@/utils/userIdentity'
 import { BaseMatrixService } from '../BaseMatrixService'
+import { isPrivateRoom } from '../privateChat/privateRoomRegistry'
 import { matrixDirectMessageService } from '../room/MatrixDirectMessageService'
 import { isDirectMessageRoomFromRoom } from '../room/roomTypeUtils'
 import type { SessionDetail, SessionDetailQuery, SessionInfo } from './sessionRoomMapper'
@@ -56,6 +57,10 @@ class MatrixSessionService extends BaseMatrixService {
         if (nameEvents && nameEvents.length > 0) return false
         const joinedCount = typeof room.getJoinedMemberCount === 'function' ? room.getJoinedMemberCount() : 0
         if (joinedCount > 1) return false
+        // 新建群聊时创建者先 join、其余成员为 invite，joinedCount 仍为 1；
+        // 若按死房间过滤会让新群从会话列表消失（D-04/D-09）。
+        const invitedCount = typeof room.getInvitedMemberCount === 'function' ? room.getInvitedMemberCount() : 0
+        if (invitedCount > 0) return false
         return getUnreadCount(room) === 0
       }
 
@@ -91,7 +96,9 @@ class MatrixSessionService extends BaseMatrixService {
           detailId: session.detailId ?? null,
           account: session.account ?? null
         })
-        const counterpartId = identityKey || session.roomId
+        // 私密房与普通 DM 分组去重：私密房在展示层按 isPrivateRoom 隐藏，若与普通 DM 合并
+        // 并被选为活跃代表，同一联系人的普通 DM 会从会话列表整体消失（D-56 隔离不能连坐）。
+        const counterpartId = (isPrivateRoom(session.roomId) ? `private:${identityKey}` : identityKey) || session.roomId
         const existing = seen.get(counterpartId)
         if (!existing) {
           seen.set(counterpartId, session)

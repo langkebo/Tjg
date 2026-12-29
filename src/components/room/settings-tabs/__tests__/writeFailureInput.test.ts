@@ -55,7 +55,17 @@ vi.mock('@/stores/domains/chat/group', () => ({
     getMembersByRoomId: (...args: unknown[]) => groupStore.getMembersByRoomId(...args),
     getMembersLoadError: (...args: unknown[]) => groupStore.getMembersLoadError(...args),
     loadGroupInfo: (...args: unknown[]) => groupStore.loadGroupInfo(...args),
-    getGroupDetailByRoomId: (...args: unknown[]) => groupStore.getGroupDetailByRoomId(...args)
+    getGroupDetailByRoomId: (...args: unknown[]) => groupStore.getGroupDetailByRoomId(...args),
+    kickUser: (...args: unknown[]) =>
+      facade.kickUser(...args).then(
+        () => true,
+        () => false
+      ),
+    banUser: (...args: unknown[]) =>
+      facade.banUser(...args).then(
+        () => true,
+        () => false
+      )
   })
 }))
 

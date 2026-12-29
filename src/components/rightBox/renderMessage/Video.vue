@@ -1,7 +1,7 @@
 <template>
   <div ref="videoContainerRef" :style="containerStyle" @dblclick="handleOpenVideoViewer">
     <n-image
-      v-if="body?.thumbUrl"
+      v-if="body?.thumbUrl || displayThumbSrc"
       class="video-thumbnail"
       object-fit="cover"
       show-toolbar-tooltip
@@ -283,7 +283,6 @@ const persistVideoLocalPath = async (absolutePath: string) => {
   if (!absolutePath) return
   await persistVideoBodyPatch({ localPath: absolutePath })
 }
-
 const persistVideoThumbnailPath = async (absolutePath: string) => {
   if (!absolutePath) return
   await persistVideoBodyPatch({ thumbnailPath: absolutePath })
@@ -363,7 +362,8 @@ const requestVideoThumbnailDownload = () => {
 }
 
 const ensureLocalVideoThumbnail = async () => {
-  if (hasEncryptedThumbnailFile.value && props.body?.thumbUrl) {
+  const encryptedThumb = props.body?.thumbnailEncryptedFile
+  if (hasEncryptedThumbnailFile.value && encryptedThumb) {
     try {
       if (props.body.thumbnailPath) {
         const existsFlag = await safeExistsPath(props.body.thumbnailPath)
@@ -374,9 +374,9 @@ const ensureLocalVideoThumbnail = async () => {
       }
 
       const absolutePath = await fileDownloadStore.downloadEncryptedFile(
-        props.body.thumbUrl,
+        encryptedThumb.url,
         resolvedThumbnailFileName.value,
-        props.body.thumbnailEncryptedFile as MatrixEncryptedAttachmentLike
+        encryptedThumb
       )
       if (absolutePath) {
         localVideoThumbSrc.value = convertFileSrc(absolutePath)

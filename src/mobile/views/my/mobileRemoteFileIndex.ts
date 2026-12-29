@@ -10,6 +10,8 @@ const REMOTE_KIND_TO_TYPE: Record<RoomFileEntry['kind'], string> = {
 }
 
 const ROOM_SCAN_LIMIT = 50
+/** 单房间最多向更早历史翻页数：最近一页全是文本时继续找附件 */
+const ROOM_SCAN_MAX_PAGES = 3
 const MAX_ROOMS = 40
 const CONCURRENCY = 4
 
@@ -60,8 +62,17 @@ export async function loadMobileRemoteFiles(
     const results = await Promise.all(
       batch.map(async (roomId) => {
         try {
-          const outcome = await matrixRoomTimelineService.getRoomFiles(roomId, { limit })
-          return outcome.status === 'ok' ? { roomId, files: outcome.page.files } : { roomId, files: [] }
+          const files: RoomFileEntry[] = []
+          let from: string | undefined
+          for (let pageIndex = 0; pageIndex < ROOM_SCAN_MAX_PAGES; pageIndex++) {
+            const outcome = await matrixRoomTimelineService.getRoomFiles(roomId, from ? { from, limit } : { limit })
+            if (outcome.status !== 'ok') break
+            files.push(...outcome.page.files)
+            // 本页已有附件或已到房间开头就不再继续翻页
+            if (outcome.page.files.length > 0 || !outcome.page.nextToken) break
+            from = outcome.page.nextToken
+          }
+          return { roomId, files }
         } catch {
           return { roomId, files: [] }
         }

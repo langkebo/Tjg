@@ -1,13 +1,19 @@
 import { sendNotification } from '@tauri-apps/plugin-notification'
+import { playMessageSound } from '@/composables/common/useMessageSound'
 import { MsgEnum } from '@/enums'
 import { useI18nGlobal } from '@/services/i18n'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixNotificationService } from '@/services/matrix/notifications/MatrixNotificationService'
+import {
+  loadNotificationDisplayPreferences,
+  materializeNotificationContent
+} from '@/services/matrix/notifications/notificationDisplayPreferences'
 import { isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
 import { useInAppMessageNoticeStore } from '@/stores/domains/chat/inAppMessageNotice'
 import { isAppBackgrounded } from '@/utils/appForegroundState'
 import { createLogger } from '@/utils/Logger'
 import { registerNotificationRoom } from '@/utils/notificationTapRegistry'
+import { resolveActiveChatRouteState } from './messageActiveChatRoute'
 import type { MessageType } from './types'
 
 const logger = createLogger('ChatMessageMutations')
@@ -21,6 +27,8 @@ export interface NewMessageNotificationParams {
   cacheUserName: string | undefined
   isActiveChatView: boolean | undefined
   targetRoomId: string
+  /** 当前会话是否免打扰/静音（静音房间不播放提示音） */
+  isRoomMuted?: boolean | undefined
 }
 
 /**
@@ -30,16 +38,43 @@ export interface NewMessageNotificationParams {
 const notifiedMessageKeys = new Set<string>()
 const NOTIFIED_MESSAGE_KEY_LIMIT = 500
 
+export interface RouteMessageNotificationParams {
+  msg: MessageType
+  routePath: string | undefined
+  fallbackRoomId: string | undefined
+  activeRoomId?: string | undefined
+  isActiveChatView?: boolean | undefined
+  currentUserId: string | undefined
+  cacheUserName: string | undefined
+  isRoomMuted?: boolean | undefined
+}
+
+/**
+ * 先按当前聊天路由解析活跃查看状态，再分发新消息通知。
+ */
+export function dispatchMessageNotificationForRoute(params: RouteMessageNotificationParams): void {
+  const { msg, routePath, fallbackRoomId, activeRoomId, isActiveChatView, currentUserId, cacheUserName, isRoomMuted } =
+    params
+  const activeChatRoute = resolveActiveChatRouteState(routePath, fallbackRoomId)
+  const targetRoomId = activeRoomId ?? activeChatRoute.targetRoomId
+  const resolvedActiveChatView =
+    isActiveChatView ?? (activeChatRoute.hasChatRoute && targetRoomId === msg.message.roomId)
+  dispatchNewMessageNotification({
+    msg,
+    currentUserId,
+    cacheUserName,
+    isActiveChatView: resolvedActiveChatView,
+    targetRoomId,
+    isRoomMuted
+  })
+}
+
 /**
  * 向系统通知插件分发新消息通知（自己发送的消息永不通知）。
  */
 export function dispatchNewMessageNotification(params: NewMessageNotificationParams): void {
-  const { msg, currentUserId, cacheUserName, isActiveChatView, targetRoomId } = params
+  const { msg, currentUserId, cacheUserName, isActiveChatView, targetRoomId, isRoomMuted } = params
   const isOwnMessage = msg.fromUser?.uid === currentUserId
-  // F6：私密房内容不得在未解锁场景经应用内提示条或系统通知泄漏明文/发送者/房间名。
-  if (!isOwnMessage && isPrivateRoom(msg.message.roomId)) {
-    return
-  }
   const notificationBody = msg.message.body.content || msg.message.body.body || ''
   // 加密事件未解密前会先落一条无正文的 TEXT 占位消息（K-69）。后台时普通消息也放行，
   // 若直接用占位消息发通知会产生空摘要并占用去重键，导致解密回填后的正式通知被吞。
@@ -50,6 +85,7 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
     return
   }
   const isMention = msg.message.body.atUidList?.includes(currentUserId ?? '') ?? false
+  const notificationConfig = matrixNotificationService.getConfig()
   // 应用退到后台时页面可见性/焦点在 Android WebView 不可靠，必须以后台状态为准：
   // 否则停留在会话页会被误判为「正在前台查看」而抑制系统通知。
   const appBackgrounded = isAppBackgrounded()
@@ -58,14 +94,44 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
   // G4 / D-08：应用在前台且窗口聚焦，但新消息来自非当前会话时弹出应用内提示条；
   // 点击提示条跳转到来源会话。当前正在查看的会话由消息流本身呈现，不重复提示。
   const isViewingTargetRoom = Boolean(isActiveChatView) && msg.message.roomId === targetRoomId
+
+  // 消息提示音：统一在真实的新消息分发入口触发（此前挂在不存在的 RECEIVE_MESSAGE 事件上，
+  // 导致桌面与移动端均无声）。静音房间、免打扰窗口、自己发送、加密占位（待解密回填后再响）
+  // 以及正在前台查看该会话时不播放；后台普通消息放行（background=true 仅受勿扰窗口约束）。
+  const shouldPlaySound =
+    !isOwnMessage &&
+    !isRoomMuted &&
+    !(isForegroundFocused && isViewingTargetRoom) &&
+    matrixNotificationService.shouldNotifyMessage(
+      {
+        isMention,
+        isThread: Boolean(msg.message.body.threadId),
+        body: notificationBody
+      },
+      { background: true }
+    )
+  if (shouldPlaySound) {
+    void playMessageSound()
+  }
+
+  // F6：私密房内容不得在未解锁场景经应用内提示条或系统通知泄漏明文/发送者/房间名。
+  if (!isOwnMessage && isPrivateRoom(msg.message.roomId)) {
+    return
+  }
   if (!isOwnMessage && isForegroundFocused && !isViewingTargetRoom) {
     const room = matrixClientService.getClient()?.getRoom(msg.message.roomId)
+    // G-04：应用内提示条与系统通知遵循同一套「显示内容摘要」偏好，关闭后只显示折叠提示
+    const preferences = loadNotificationDisplayPreferences()
+    const previewDecision = materializeNotificationContent(
+      { title: '', body: notificationBody },
+      { ...preferences, contentSummary: preferences.contentSummary && notificationConfig.showMessageContent }
+    )
     useInAppMessageNoticeStore().push({
       roomId: msg.message.roomId,
       messageId: msg.message.id,
       roomName: room?.name ?? '',
       senderName: cacheUserName || msg.fromUser?.username || msg.fromUser?.uid || '',
-      preview: notificationBody,
+      preview: previewDecision.contentVisible ? previewDecision.body : useI18nGlobal().t('message.notify.folded'),
       mention: isMention
     })
   }
@@ -95,8 +161,6 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
   if (!shouldSendNotification) {
     return
   }
-
-  const notificationConfig = matrixNotificationService.getConfig()
 
   if (!notificationConfig.enableDesktop) {
     return
@@ -138,8 +202,7 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
         notifiedMessageKeys.delete(notifyKey)
         return
       }
-      // extra 携带定位信息：插件桌面端暂不回调点击事件（见 F-04 技术债），
-      // 先保证载荷完整，接入点击回调时无需再改发送侧。
+      // extra 携带定位信息，桌面/移动端通知点击监听据此跳转到来源会话。
       // id 供 Android 原生 Intent 回传（K-46：点击载荷丢失 extra，只能按通知 ID 反查房间）。
       sendNotification({
         id: registerNotificationRoom(msg.message.roomId),

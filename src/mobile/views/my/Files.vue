@@ -42,10 +42,11 @@
 
           <van-tabs v-model:active="activeTab" sticky>
             <van-tab :title="t('mobile_files.all')">
+              <MobileAsyncState v-if="isInitialLoading" state="loading" min-height="240px" />
               <MobileAsyncState
-                v-if="isFileListEmpty"
+                v-else-if="isFileListEmpty"
                 state="empty"
-                :empty-text="t('mobile_files.empty')"
+                :empty-text="emptyFilesText"
                 min-height="240px" />
               <div v-else class="flex flex-col gap-12px pt-12px">
                 <div
@@ -72,7 +73,13 @@
             </van-tab>
 
             <van-tab :title="t('mobile_files.documents')">
-              <div class="flex flex-col gap-12px pt-12px">
+              <MobileAsyncState v-if="isInitialLoading" state="loading" min-height="240px" />
+              <MobileAsyncState
+                v-else-if="documentFiles.length === 0"
+                state="empty"
+                :empty-text="t('mobile_files.empty_documents')"
+                min-height="240px" />
+              <div v-else class="flex flex-col gap-12px pt-12px">
                 <div
                   v-for="file in documentFiles"
                   :key="file.id"
@@ -93,7 +100,13 @@
             </van-tab>
 
             <van-tab :title="t('mobile_files.media')">
-              <div class="grid grid-cols-3 gap-8px pt-12px">
+              <MobileAsyncState v-if="isInitialLoading" state="loading" min-height="240px" />
+              <MobileAsyncState
+                v-else-if="mediaFiles.length === 0"
+                state="empty"
+                :empty-text="t('mobile_files.empty_media')"
+                min-height="240px" />
+              <div v-else class="grid grid-cols-3 gap-8px pt-12px">
                 <div v-for="file in mediaFiles" :key="file.id" class="aspect-square rounded-8px overflow-hidden">
                   <img
                     v-if="file.type === 'image'"
@@ -129,8 +142,8 @@ import { useI18n } from 'vue-i18n'
 import { useMediaQuotaStats } from '@/composables/useMediaQuotaStats'
 import { MsgEnum } from '@/enums'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
-import { collectMobileFiles, type IndexedMobileFile, mergeMobileFiles } from '@/mobile/views/my/mobileFileIndex'
-import { loadMobileRemoteFiles } from '@/mobile/views/my/mobileRemoteFileIndex'
+import { useMobileRemoteFiles } from '@/mobile/views/my/composables/useMobileRemoteFiles'
+import { collectMobileFiles, mergeMobileFiles } from '@/mobile/views/my/mobileFileIndex'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { matrixMessageService } from '@/services/matrix/messaging/MatrixMessageService'
 import { useChatStore } from '@/stores/domains/chat/chat'
@@ -167,8 +180,7 @@ const globalStore = useGlobalStore()
 const fileDownloadStore = useFileDownloadStore()
 /** 本地已删除的文件（消息本身不受影响，仅从本页移除） */
 const removedIds = ref<Set<string>>(new Set())
-/** 服务端扫描出的文件（冷启动内存里没有各房间消息时仍能展示历史文件） */
-const remoteFiles = ref<IndexedMobileFile[]>([])
+const { remoteFiles, remoteLoading, loadRemoteFiles } = useMobileRemoteFiles(() => chatStore.sessionList)
 
 const uploadInputRef = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -179,11 +191,6 @@ onMounted(() => {
   void loadQuota()
   void loadRemoteFiles()
 })
-
-async function loadRemoteFiles(): Promise<void> {
-  const roomIds = (chatStore.sessionList ?? []).map((session) => session.roomId)
-  remoteFiles.value = await loadMobileRemoteFiles(roomIds)
-}
 
 const documentIconShellStyle = {
   backgroundColor: 'var(--tjg-color-info-100)'
@@ -224,8 +231,18 @@ const filteredFiles = computed(() => {
 const documentFiles = computed(() => files.value.filter((f) => f.type === 'document'))
 const mediaFiles = computed(() => files.value.filter((f) => f.type === 'image' || f.type === 'video'))
 
+/** 远端扫描未完成且本地还没有任何文件：显示加载态而非假空态 */
+const isInitialLoading = computed(() => remoteLoading.value && files.value.length === 0)
 /** 当前筛选结果为空：交给 MobileAsyncState 统一渲染 */
 const isFileListEmpty = computed(() => filteredFiles.value.length === 0)
+/** 服务器配额有媒体记录但本设备无文件可展示时，说明差异原因，避免摘要与列表自相矛盾 */
+const emptyFilesText = computed(() => {
+  const remoteMediaCount = quota.value?.mediaCount ?? 0
+  if (files.value.length === 0 && remoteMediaCount > 0) {
+    return t('mobile_files.empty_with_remote_media', { count: remoteMediaCount })
+  }
+  return t('mobile_files.empty')
+})
 
 const fileActions = [
   { name: t('mobile_files.actions.open') },

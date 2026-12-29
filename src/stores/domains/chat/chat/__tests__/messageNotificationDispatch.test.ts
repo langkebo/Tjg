@@ -11,7 +11,8 @@ const {
   isAppBackgroundedMock,
   sendNotificationMock,
   getRoomMock,
-  isPrivateRoomMock
+  isPrivateRoomMock,
+  playMessageSoundMock
 } = vi.hoisted(() => ({
   shouldNotifyMessageMock: vi.fn(() => true),
   getConfigMock: vi.fn(() => ({ enableDesktop: true, showSender: true })),
@@ -20,11 +21,16 @@ const {
   isAppBackgroundedMock: vi.fn(() => false),
   sendNotificationMock: vi.fn(),
   getRoomMock: vi.fn((roomId: string) => ({ name: roomId === '!room-2:test' ? '群聊二' : '当前群' })),
-  isPrivateRoomMock: vi.fn(() => false)
+  isPrivateRoomMock: vi.fn(() => false),
+  playMessageSoundMock: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@tauri-apps/plugin-notification', () => ({
   sendNotification: sendNotificationMock
+}))
+vi.mock('@/composables/common/useMessageSound', () => ({
+  playMessageSound: playMessageSoundMock,
+  useMessageSound: () => ({ playMessageSound: playMessageSoundMock })
 }))
 vi.mock('@/services/i18n', () => ({
   useI18nGlobal: () => ({ t: (key: string) => key })
@@ -79,6 +85,7 @@ describe('dispatchNewMessageNotification 应用内提示条 (G4 / D-08)', () => 
     canSendSystemNotificationMock.mockResolvedValue(true)
     isAppBackgroundedMock.mockReturnValue(false)
     isPrivateRoomMock.mockReturnValue(false)
+    playMessageSoundMock.mockClear()
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
   })
@@ -152,5 +159,88 @@ describe('dispatchNewMessageNotification 应用内提示条 (G4 / D-08)', () => 
       targetRoomId: '!room-1:test'
     })
     expect(store.notices).toHaveLength(0)
+  })
+})
+
+describe('dispatchNewMessageNotification 消息提示音', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    shouldNotifyMessageMock.mockReturnValue(true)
+    getConfigMock.mockReturnValue({ enableDesktop: true, showSender: true })
+    canSendSystemNotificationMock.mockResolvedValue(true)
+    isAppBackgroundedMock.mockReturnValue(false)
+    isPrivateRoomMock.mockReturnValue(false)
+    playMessageSoundMock.mockClear()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  })
+
+  it('收到他人消息且未在查看该会话时播放提示音', () => {
+    dispatchNewMessageNotification({
+      msg: buildMessage(),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: true,
+      targetRoomId: '!room-1:test'
+    })
+    expect(playMessageSoundMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('正在前台查看来源会话时不播放提示音', () => {
+    dispatchNewMessageNotification({
+      msg: buildMessage(),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: true,
+      targetRoomId: '!room-2:test'
+    })
+    expect(playMessageSoundMock).not.toHaveBeenCalled()
+  })
+
+  it('自己发送的消息不播放提示音', () => {
+    dispatchNewMessageNotification({
+      msg: buildMessage({ fromUser: { uid: '@me:test', username: 'Me', avatar: '' } }),
+      currentUserId: '@me:test',
+      cacheUserName: 'Me',
+      isActiveChatView: false,
+      targetRoomId: '!room-1:test'
+    })
+    expect(playMessageSoundMock).not.toHaveBeenCalled()
+  })
+
+  it('静音房间不播放提示音', () => {
+    dispatchNewMessageNotification({
+      msg: buildMessage(),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: false,
+      targetRoomId: '!room-1:test',
+      isRoomMuted: true
+    })
+    expect(playMessageSoundMock).not.toHaveBeenCalled()
+  })
+
+  it('勿扰窗口生效时不播放提示音', () => {
+    shouldNotifyMessageMock.mockReturnValue(false)
+    dispatchNewMessageNotification({
+      msg: buildMessage(),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: false,
+      targetRoomId: '!room-1:test'
+    })
+    expect(playMessageSoundMock).not.toHaveBeenCalled()
+  })
+
+  it('加密占位消息不播放提示音，待解密回填后再响', () => {
+    dispatchNewMessageNotification({
+      msg: buildMessage({ message: { ...buildMessage().message, body: {} } }),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: false,
+      targetRoomId: '!room-1:test'
+    })
+    expect(playMessageSoundMock).not.toHaveBeenCalled()
   })
 })

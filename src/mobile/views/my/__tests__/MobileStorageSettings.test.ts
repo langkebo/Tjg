@@ -57,6 +57,12 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }) }))
 vi.mock('@/router', () => ({ default: { push: vi.fn(), back: vi.fn(), replace: vi.fn() } }))
 
+// 配额加载前会等待窗口级会话恢复；单测里直接视为已就绪
+const ensureSessionReadyMock = vi.hoisted(() => vi.fn().mockResolvedValue('ready'))
+vi.mock('@/composables/common/useWindowSessionReady', () => ({
+  useWindowSessionReady: () => ({ ensureSessionReady: ensureSessionReadyMock })
+}))
+
 // 保留 mock：若组件再度 import 并调用这两个方法，下面的断言会立刻判红
 vi.mock('@/services/matrix/MatrixWorkerHost', () => ({
   matrixWorkerHost: {

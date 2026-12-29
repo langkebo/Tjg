@@ -331,6 +331,13 @@ function openVerifyDialog(userId: string, deviceId: string) {
     showToast(t('setting.encryption.verify_device_failed'))
     return
   }
+  // 本机交叉签名根私钥丢失时无法完成 SAS 收尾签名，直接发起只会得到「发起验证失败」。
+  // 先引导用户到「安全设置」用密码重置交叉签名。
+  if (crossSigningKeysLost.value) {
+    showToast(t('mobile_cross_signing.reset_warning'))
+    emit('setup-cross-signing')
+    return
+  }
   verifyTargetUserId.value = userId
   verifyTargetDeviceId.value = deviceId
   showDeviceSheet.value = false

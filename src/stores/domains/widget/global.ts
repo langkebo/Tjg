@@ -271,8 +271,18 @@ export const useGlobalStore = defineStore(StoresEnum.GLOBAL, () => {
     }
   )
 
+  // D-03：设置页等非聊天页只需展示当前会话元信息，不应触发消息加载
+  // （否则冷启动/直开设置页会拉消息，失败时弹出「加载消息失败」toast）。
+  let skipRoomChangeForRoomId: string | null = null
+
   watch(currentSessionRoomId, async (val, oldVal) => {
     if (!val || val === oldVal) {
+      return
+    }
+
+    if (skipRoomChangeForRoomId === val) {
+      skipRoomChangeForRoomId = null
+      logger.debug(`[global] 静默切换当前会话（非聊天页）roomId=${val}`)
       return
     }
 
@@ -308,6 +318,16 @@ export const useGlobalStore = defineStore(StoresEnum.GLOBAL, () => {
   })
 
   const updateCurrentSessionRoomId = (id: string) => {
+    currentSessionRoomId.value = id
+  }
+
+  /**
+   * 静默更新当前会话（仅同步元信息，不触发 changeRoom 消息加载与已读/事件副作用）。
+   * 供会话设置页等非聊天页面使用。
+   */
+  const updateCurrentSessionRoomIdSilently = (id: string) => {
+    if (!id || id === currentSessionRoomId.value) return
+    skipRoomChangeForRoomId = id
     currentSessionRoomId.value = id
   }
 
@@ -348,6 +368,7 @@ export const useGlobalStore = defineStore(StoresEnum.GLOBAL, () => {
     closeAddGroupModal,
     updateGlobalUnreadCount,
     updateCurrentSessionRoomId,
+    updateCurrentSessionRoomIdSilently,
     currentSessionRoomId,
     setDraftMessage,
     getDraftMessage,

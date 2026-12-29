@@ -197,8 +197,20 @@ const handleOpenHiddenSessions = () => {
   void router.push('/secretChat')
 }
 
+const isMessageRoute = (path?: string): boolean => path === '/message' || Boolean(path?.startsWith('/message/'))
+
+/** 窗口重新获得焦点或从托盘恢复时，当前打开会话不应残留未读角标 */
+const clearCurrentRoomUnreadIfVisible = () => {
+  if (!isMessageRoute(route.path) || document.visibilityState === 'hidden') return
+  const roomId = globalStore.currentSessionRoomId
+  if (!roomId) return
+  if ((chatStore.getSession(roomId)?.unreadCount ?? 0) > 0) {
+    chatStore.markSessionRead(roomId)
+  }
+}
+
 const ensureSessionListLoaded = async (): Promise<void> => {
-  if (route.path !== '/message') return
+  if (!isMessageRoute(route.path)) return
   if (chatStore.sessionOptions.isLoading || syncLoading.value) return
   if (sessionList.value.length > 0) return
   if (roomStore.roomList.length === 0) return
@@ -268,8 +280,8 @@ watch(
       clearUnreadTimer = null
     }
 
-    // 只在路由切换到/message时处理
-    if (newPath === '/message') {
+    // 只在路由切换到 /message 或 /message/:roomId 时处理
+    if (isMessageRoute(newPath)) {
       await ensureSessionListLoaded()
       // 检查是否有选中的会话
       const currentRoomId = globalStore.currentSessionRoomId
@@ -360,6 +372,9 @@ useMitt.on(MittEnum.LOCATE_SESSION, async (e: { roomId: string }) => {
 
 onMounted(async () => {
   // SysNTF 通知处理
+  window.addEventListener('focus', clearCurrentRoomUnreadIfVisible)
+  document.addEventListener('visibilitychange', clearCurrentRoomUnreadIfVisible)
+  clearCurrentRoomUnreadIfVisible()
 
   // 会话切换已通过 openMsgSession 中的防抖优化
   if (appWindow && appWindow.label === 'home') {
@@ -373,6 +388,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('focus', clearCurrentRoomUnreadIfVisible)
+  document.removeEventListener('visibilitychange', clearCurrentRoomUnreadIfVisible)
   // 清理未读清空的定时器，避免内存泄漏
   if (clearUnreadTimer) {
     clearTimeout(clearUnreadTimer)

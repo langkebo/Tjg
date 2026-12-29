@@ -6,7 +6,12 @@
     "unpin": "Unpin",
     "read": "Read",
     "unread": "Unread",
-    "delete": "Delete"
+    "delete": "Delete",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "tags": "Tags",
+    "archive": "Archive",
+    "unarchive": "Unarchive"
   },
   "input": {
     "search": "Search"
@@ -26,6 +31,15 @@
   "marked_as_unread": "Marked as Unread",
   "mark_as_read_failed": "Failed to mark as read",
   "mark_as_unread_failed": "Failed to mark as unread",
+  "muted_success": "Muted",
+  "unmuted_success": "Unmuted",
+  "mute_failed": "Failed to update mute setting",
+  "archived_success": "Archived",
+  "unarchived_success": "Unarchived",
+  "archive_failed": "Failed to archive",
+  "archived_sessions": "Archived chats",
+  "archived_empty": "No archived chats",
+  "restore": "Restore",
   "private_room_processing": "Processing, please wait",
   "new_chat_title": "New Chat",
   "new_chat_creating": "Creating...",

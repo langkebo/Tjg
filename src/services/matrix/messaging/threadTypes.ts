@@ -69,6 +69,8 @@ export interface ThreadDisplayMessage {
   mxcUrl?: string | undefined
   /** 媒体消息文件大小（字节） */
   fileSize?: number | undefined
+  /** 密文事件在本机缺少密钥无法解密，端上展示解密失败占位 */
+  decryptionFailed?: boolean | undefined
 }
 
 export interface ThreadViewData {

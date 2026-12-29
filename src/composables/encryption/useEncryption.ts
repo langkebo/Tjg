@@ -66,7 +66,11 @@ export function useEncryption(): UseEncryptionResult {
     return cryptoSDKAdapter.getCrossSigningStatus()
   }
 
-  async function setupCrossSigning(authParams?: { password?: string; authData?: MatrixAuthData }) {
+  async function setupCrossSigning(authParams?: {
+    password?: string
+    authData?: MatrixAuthData
+    setupNewCrossSigning?: boolean
+  }) {
     await cryptoSDKAdapter.setupCrossSigning(authParams)
   }
 

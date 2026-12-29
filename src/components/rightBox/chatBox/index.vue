@@ -15,8 +15,8 @@
           :resize-trigger-size="0"
           class="h-full"
           :min="0.55"
-          :max="0.74"
-          :default-size="0.74">
+          :max="0.64"
+          :default-size="0.64">
           <template #1>
             <ChatMain :burn-eligible="burnEligible" />
           </template>

@@ -10,6 +10,9 @@ export type Messages = {
   "documents": "文档",
   "media": "媒体",
   "empty": "暂无文件",
+  "empty_documents": "暂无文档",
+  "empty_media": "暂无媒体文件",
+  "empty_with_remote_media": "暂无可展示的文件（服务器已记录 {count} 个媒体，可能位于未同步或无法解密的会话）",
   "image_alt": "文件图片",
   "quota_used": "已用 {used} / {total} · {count} 个媒体",
   "quota_unavailable": "媒体配额暂不可用",
@@ -44,6 +47,9 @@ export type KeyPaths =
   | "mobile_files.documents"
   | "mobile_files.media"
   | "mobile_files.empty"
+  | "mobile_files.empty_documents"
+  | "mobile_files.empty_media"
+  | "mobile_files.empty_with_remote_media"
   | "mobile_files.image_alt"
   | "mobile_files.quota_used"
   | "mobile_files.quota_unavailable"

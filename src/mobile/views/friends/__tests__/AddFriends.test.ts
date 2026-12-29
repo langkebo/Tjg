@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     searchValue?: { value: string }
     searchResults?: { value: unknown[] }
     hasSearched?: { value: boolean }
+    searchError?: { value: boolean }
     searchType?: { value: string }
   }
 }))
@@ -33,13 +34,15 @@ vi.mock('@/composables/useFriends', async () => {
   const searchValue = ref('')
   const searchResults = ref<unknown[]>([])
   const hasSearched = ref(false)
-  mocks.state = { searchType, searchValue, searchResults, hasSearched }
+  const searchError = ref(false)
+  mocks.state = { searchType, searchValue, searchResults, hasSearched, searchError }
   return {
     useFriends: () => ({
       searchType,
       searchValue,
       searchResults,
       hasSearched,
+      searchError,
       loading: ref(false),
       initialLoading: ref(false),
       handleSearch: useDebounceFn(mocks.executeSearch, 300),
@@ -112,7 +115,7 @@ const vantStubs = {
   'van-empty': defineComponent({
     name: 'VanEmpty',
     props: ['description', 'image'],
-    template: '<div class="van-empty">{{ description }}</div>'
+    template: '<div class="van-empty">{{ description }}<slot /></div>'
   }),
   'van-field': defineComponent({
     name: 'VanField',
@@ -132,6 +135,7 @@ describe('AddFriends 搜索防抖与空态（F-8）', () => {
     mocks.state.searchValue!.value = ''
     mocks.state.searchResults!.value = []
     mocks.state.hasSearched!.value = false
+    mocks.state.searchError!.value = false
   })
 
   afterEach(() => {
@@ -185,6 +189,25 @@ describe('AddFriends 搜索防抖与空态（F-8）', () => {
     expect(wrapper.text()).not.toContain('mobile_contact.search_keyword_hint')
   })
 
+  it('搜索请求失败时展示失败态与重试，不误报未找到', async () => {
+    const wrapper = mountPage()
+    await nextTick()
+
+    mocks.state.searchValue!.value = 'testuser1'
+    mocks.state.hasSearched!.value = true
+    mocks.state.searchError!.value = true
+    await nextTick()
+
+    expect(wrapper.text()).toContain('mobile_contact.search_failed')
+    expect(wrapper.text()).toContain('common.retry')
+    expect(wrapper.text()).not.toContain('mobile_contact.search_no_user')
+
+    await wrapper.find('button').trigger('click')
+    vi.advanceTimersByTime(300)
+    await nextTick()
+    expect(mocks.executeSearch).toHaveBeenCalledTimes(1)
+  })
+
   it('关键词为空时展示默认搜索提示而非空结果态', async () => {
     const wrapper = mountPage()
     await nextTick()
@@ -200,6 +223,7 @@ describe('AddFriends 发消息入口（F-19）', () => {
     mocks.state.searchValue!.value = ''
     mocks.state.searchResults!.value = []
     mocks.state.hasSearched!.value = false
+    mocks.state.searchError!.value = false
     mocks.getActionKind.mockReturnValue('message')
   })
 

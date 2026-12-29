@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import { useWindow } from '@/composables/common/useWindow'
 import { stopPresenceHeartbeat } from '@/composables/user/usePresenceHeartbeat'
 import { EventEnum, TauriCommand } from '@/enums'
+import { clearMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
 import { clearMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { clearSessionUiaPassword } from '@/services/matrix/crypto/crossSigningLoginCredential'
 import { matrixVerificationService } from '@/services/matrix/crypto/MatrixVerificationService'
@@ -16,12 +17,14 @@ import { clearPrivateRoomRegistry } from '@/services/matrix/privateChat/privateR
 import { deleteMatrixSyncStore } from '@/services/matrix/storeFactory'
 import { clearInvitePolicyCache } from '@/services/matrix/user/invitePolicy'
 import { matrixPresenceService } from '@/services/matrix/user/MatrixPresenceService'
+import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import { lockSecretChatSession, stopSecretChatAutoLock } from '@/stores/domains/settings/secretChatSession'
 import { resetBurnedEventCache } from '@/utils/burnedMessages'
 import { resetBurnLedgerCache } from '@/utils/burnLedger'
 import { resetClearedRoomHistoryCache } from '@/utils/clearedRoomHistory'
 import { createLogger } from '@/utils/Logger'
 import { resetLocallyDeletedCache } from '@/utils/localDeletedMessages'
+import { clearNotificationRoomRegistry } from '@/utils/notificationTapRegistry'
 import { removeUserEncryptedMediaCache } from '@/utils/PathUtil'
 import { isDesktop, isMac } from '@/utils/PlatformConstants'
 import {
@@ -29,6 +32,7 @@ import {
   BURNED_MESSAGES_STORAGE_KEY,
   CLEARED_ROOM_HISTORY_STORAGE_KEY,
   LOCAL_DELETED_MESSAGES_STORAGE_KEY,
+  OFFLINE_QUEUE_STORAGE_KEY,
   PENDING_BURN_READS_STORAGE_KEY
 } from '@/utils/storageKeys'
 import { invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
@@ -86,6 +90,12 @@ export class SessionLogoutService {
       // F-22：本地用户元数据（私密房间投影 / 仅本地删除 / 清空水位 / 焚毁账本）按账号或设备
       // 残留会在换账号后串味；登出必须同时清模块级内存缓存与 localStorage 键。
       clearPrivateRoomRegistry()
+      // F-22 真机补充：移动端上次会话记忆与通知 tap 映射同样按账号隔离，登出必须回收；
+      // 离线队列若残留旧账号待重放操作，换号后会被新令牌重放。
+      clearMobileLastChatRoom()
+      clearNotificationRoomRegistry()
+      offlineQueueService.clearAll()
+      localStorage.removeItem(OFFLINE_QUEUE_STORAGE_KEY)
       resetLocallyDeletedCache()
       resetClearedRoomHistoryCache()
       resetBurnedEventCache()

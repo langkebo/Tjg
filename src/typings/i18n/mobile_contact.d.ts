@@ -7,6 +7,7 @@ export type Messages = {
   "title": "联系人",
   "add_friends_group": "添加好友/群",
   "search_no_result": "未找到相关结果",
+  "empty_contacts": "暂无联系人",
   "search_no_user": "未找到该用户",
   "search_keyword_hint": "输入关键词搜索",
   "input": {
@@ -98,6 +99,7 @@ export type KeyPaths =
   | "mobile_contact.title"
   | "mobile_contact.add_friends_group"
   | "mobile_contact.search_no_result"
+  | "mobile_contact.empty_contacts"
   | "mobile_contact.search_no_user"
   | "mobile_contact.search_keyword_hint"
   | "mobile_contact.input.search"

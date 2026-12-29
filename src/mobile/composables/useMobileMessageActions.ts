@@ -3,10 +3,15 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMessage } from '@/composables/chat/useMessage'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { useWindowSessionReady } from '@/composables/common/useWindowSessionReady'
 import { usePrivateRoomActions } from '@/composables/secretChat/usePrivateRoomActions'
+import { NotificationTypeEnum } from '@/enums'
 import { matrixSessionService } from '@/services/matrix/auth/MatrixSessionService'
+import { sessionOrchestrator } from '@/services/matrix/auth/SessionOrchestrator'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixReceiptService } from '@/services/matrix/messaging/MatrixReceiptService'
+import { matrixRoomNotificationService } from '@/services/matrix/notifications/MatrixRoomNotificationService'
+import { useChatArchiveStore } from '@/stores/domains/chat/archive'
 import type { SessionItem } from '@/stores/domains/chat/chat'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useContactStore } from '@/stores/domains/chat/contacts'
@@ -32,6 +37,7 @@ export function useMobileMessageActions(opts: {
   const chatStore = useChatStore()
   const contactStore = useContactStore()
   const globalStore = useGlobalStore()
+  const archiveStore = useChatArchiveStore()
 
   const loading = ref(false)
   const refreshCount = ref(0)
@@ -125,6 +131,40 @@ export function useMobileMessageActions(opts: {
     }
   }
 
+  /** 免打扰 / 取消免打扰（会话通知规则走 MatrixRoomNotificationService） */
+  const handleToggleMute = async (item: SessionItem | null) => {
+    if (!item) return
+    const nextMuted = item.muteNotification !== NotificationTypeEnum.NOT_DISTURB
+    const newType = nextMuted ? NotificationTypeEnum.NOT_DISTURB : NotificationTypeEnum.RECEPTION
+    try {
+      await matrixRoomNotificationService.setRoomNotification(item.roomId, newType)
+      chatStore.updateSession(item.roomId, { muteNotification: newType })
+      chatStore.updateTotalUnreadCount()
+      showFeedback(nextMuted ? t('mobile_home.muted_success') : t('mobile_home.unmuted_success'), 'success')
+    } catch (error) {
+      logger.error('免打扰切换失败:', error)
+      showFeedback(t('mobile_home.mute_failed'), 'error')
+    } finally {
+      opts.maskHandler.close()
+    }
+  }
+
+  /** 归档 / 取消归档（m.tag 账户数据，跨设备持久化） */
+  const handleToggleArchive = async (item: SessionItem | null) => {
+    if (!item) return
+    const nextArchived = !archiveStore.isArchived(item.roomId)
+    const ok = await archiveStore.setArchived(item.roomId, nextArchived)
+    showFeedback(
+      ok
+        ? nextArchived
+          ? t('mobile_home.archived_success')
+          : t('mobile_home.unarchived_success')
+        : t('mobile_home.archive_failed'),
+      ok ? 'success' : 'error'
+    )
+    opts.maskHandler.close()
+  }
+
   const onRefresh = () => {
     loading.value = true
     refreshCount.value++
@@ -150,14 +190,25 @@ export function useMobileMessageActions(opts: {
    * 把房间灌进 store（bootstrap 与页面 onMounted 抢跑），列表会一直空到用户手动下拉 —— 而
    * 用户看到的是「暂无会话」，不会想到去下拉。这里在 sync 到达后补一次，3s 节流防抖。
    */
-  let lastSessionRefreshAt = 0
+  let lastSessionRefreshAt = Date.now()
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
   const refreshSessionsOnSync = () => {
-    const now = Date.now()
-    if (now - lastSessionRefreshAt < 3000) return
-    lastSessionRefreshAt = now
-    void chatStore.getSessionList(true).catch((err) => {
-      logger.warn('同步后刷新会话列表失败:', err)
-    })
+    // 3s 节流改为尾部补刷：PREPARED 后紧跟的 SYNCING 早于房间落库，
+    // 直接 return 会让首屏「暂无会话」一直空到手动下拉（G-07/J-12 冷启动）。
+    if (refreshTimer) return
+    const run = () => {
+      refreshTimer = null
+      lastSessionRefreshAt = Date.now()
+      void chatStore.getSessionList(true).catch((err) => {
+        logger.warn('同步后刷新会话列表失败:', err)
+      })
+    }
+    const wait = Math.max(0, 3000 - (Date.now() - lastSessionRefreshAt))
+    if (wait === 0) {
+      run()
+      return
+    }
+    refreshTimer = setTimeout(run, wait)
   }
 
   const handleSyncEvent = (payload: { state?: string }) => {
@@ -178,8 +229,23 @@ export function useMobileMessageActions(opts: {
   }
 
   onMounted(async () => {
+    // 先订阅同步事件再等待：等待期间若 PREPARED 到达也能触发补刷
+    matrixClientService.on('sync', handleSyncEvent as (...args: unknown[]) => void)
+    matrixClientService.on('timeline', handleTimelineEvent as (...args: unknown[]) => void)
+    // 冷启动首屏：client 未恢复 / 初始 sync 未就绪时抢跑拉列表只会拿到空结果，
+    // 页面会先显示「暂无会话」约 3 秒。先等会话恢复 + 初始 sync 就绪再拉。
+    try {
+      const readyState = await useWindowSessionReady().ensureSessionReady()
+      if (readyState === 'ready') {
+        await sessionOrchestrator.waitSyncPrepared(10_000)
+      }
+    } catch (err) {
+      logger.warn('等待会话同步就绪失败:', err)
+    }
     try {
       await chatStore.getSessionList(true)
+      // 首次拉取可能仍早于房间落库，列表为空时安排一次尾部补刷
+      if (chatStore.sessionList.length === 0) refreshSessionsOnSync()
     } catch (err) {
       logger.error('初始加载会话列表失败:', err)
     }
@@ -188,11 +254,13 @@ export function useMobileMessageActions(opts: {
     } catch (err) {
       logger.error('初始加载联系人失败:', err)
     }
-    matrixClientService.on('sync', handleSyncEvent as (...args: unknown[]) => void)
-    matrixClientService.on('timeline', handleTimelineEvent as (...args: unknown[]) => void)
   })
 
   onUnmounted(() => {
+    if (refreshTimer) {
+      clearTimeout(refreshTimer)
+      refreshTimer = null
+    }
     matrixClientService.off('sync', handleSyncEvent as (...args: unknown[]) => void)
     matrixClientService.off('timeline', handleTimelineEvent as (...args: unknown[]) => void)
   })
@@ -204,6 +272,8 @@ export function useMobileMessageActions(opts: {
     handleToggleTop,
     handleToggleReadStatus,
     handleTogglePrivate,
+    handleToggleMute,
+    handleToggleArchive,
     isRoomPrivate,
     onRefresh
   }

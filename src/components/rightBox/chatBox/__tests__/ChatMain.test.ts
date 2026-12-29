@@ -326,6 +326,7 @@ vi.mock('@/utils/MessageSelect', () => ({
 }))
 
 vi.mock('@/utils/PlatformConstants', () => ({
+  isDesktop: () => true,
   isMac: () => false,
   isMobile: () => false,
   isWindows: () => false

@@ -22,6 +22,7 @@ vi.mock('@/utils/Logger', () => ({
 import {
   ensureRoomNormalForDirectChat,
   isPrivateRoom,
+  restoreAllPrivateRoomsToNormal,
   restoreRoomToNormal,
   syncPrivateRoomProjection
 } from '../privateRoomRegistry'
@@ -79,6 +80,18 @@ describe('restoreRoomToNormal', () => {
 
     await expect(restoreRoomToNormal(ROOM)).rejects.toThrow('network')
     expect(isPrivateRoom(ROOM)).toBe(true)
+  })
+
+  it('清除密码时批量恢复全部私密房间为普通会话', async () => {
+    const secondRoom = '!dm2:example.com'
+    syncPrivateRoomProjection(secondRoom, true)
+
+    await restoreAllPrivateRoomsToNormal()
+
+    expect(mocks.setRoomPrivacy).toHaveBeenCalledWith(ROOM, false)
+    expect(mocks.setRoomPrivacy).toHaveBeenCalledWith(secondRoom, false)
+    expect(isPrivateRoom(ROOM)).toBe(false)
+    expect(isPrivateRoom(secondRoom)).toBe(false)
   })
 })
 

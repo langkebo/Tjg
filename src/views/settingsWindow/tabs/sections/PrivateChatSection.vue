@@ -202,8 +202,10 @@ function handleClearSecretChat() {
     content: t('setting.private_chat.clear_confirm_content'),
     positiveText: t('setting.common.confirm'),
     negativeText: t('setting.common.cancel'),
-    onPositiveClick: () => {
+    onPositiveClick: async () => {
       settingStore.clearSecretChatPassword()
+      const { restoreAllPrivateRoomsToNormal } = await import('@/services/matrix/privateChat/privateRoomRegistry')
+      await restoreAllPrivateRoomsToNormal()
       showFeedback(t('setting.private_chat.clear_success'), 'success')
     }
   })

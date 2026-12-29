@@ -87,6 +87,12 @@ vi.mock('@/utils/ComputedTime.ts', () => ({
   formatChatTime: (value: number) => `ts-${value}`
 }))
 
+const { privateRoomsMock } = vi.hoisted(() => ({ privateRoomsMock: new Set<string>() }))
+
+vi.mock('@/services/matrix/privateChat/privateRoomRegistry', () => ({
+  isPrivateRoom: (roomId: string) => privateRoomsMock.has(roomId)
+}))
+
 const { useSessionListState, useSessionLastMsg } = await import('../useSessionListState')
 
 const flushAll = async () => {
@@ -123,6 +129,7 @@ describe('useSessionListState', () => {
     globalStoreMock.currentSessionRoomId = 'room-group'
     botStoreMock.displayText = 'bot-display'
     settingStoreMock.burnRooms = []
+    privateRoomsMock.clear()
 
     sessionStoreMock.sessionList = [
       {
@@ -417,6 +424,42 @@ describe('useSessionListState', () => {
     expect(items).toHaveLength(1) // 只保留一条 test1
     expect(items[0].roomId).toBe('dm-new') // 保留更活跃的一条
     expect(items[0].unreadCount).toBe(7) // 未读 5 + 2 累加
+
+    wrapper.unmount()
+  })
+
+  it('私密房不与普通 DM 合并去重，避免普通 DM 被私密过滤连坐隐藏', async () => {
+    privateRoomsMock.add('dm-private')
+    sessionStoreMock.sessionList = [
+      {
+        roomId: 'dm-normal',
+        type: RoomTypeEnum.SINGLE,
+        detailId: '@test1:matrix.test',
+        name: 'test1(普通)',
+        unreadCount: 0,
+        activeTime: 100,
+        top: false,
+        shield: false
+      },
+      {
+        roomId: 'dm-private',
+        type: RoomTypeEnum.SINGLE,
+        detailId: '@test1:matrix.test',
+        name: 'test1(私密)',
+        unreadCount: 0,
+        activeTime: 500,
+        top: false,
+        shield: false
+      }
+    ]
+
+    chatStoreMock.chatMessageListByRoomId.mockImplementation(() => [])
+
+    const { wrapper, api } = await createHarness()
+
+    const roomIds = api.sessionList.value.map((item) => item.roomId)
+    expect(roomIds).toContain('dm-normal')
+    expect(roomIds).toContain('dm-private')
 
     wrapper.unmount()
   })

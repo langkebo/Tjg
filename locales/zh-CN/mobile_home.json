@@ -6,7 +6,12 @@
     "unpin": "取消置顶",
     "read": "已读",
     "unread": "未读",
-    "delete": "删除"
+    "delete": "删除",
+    "mute": "免打扰",
+    "unmute": "取消免打扰",
+    "tags": "标签",
+    "archive": "归档",
+    "unarchive": "取消归档"
   },
   "input": {
     "search": "搜索"
@@ -26,6 +31,15 @@
   "marked_as_unread": "已标记为未读",
   "mark_as_read_failed": "标记已读失败",
   "mark_as_unread_failed": "标记未读失败",
+  "muted_success": "已开启免打扰",
+  "unmuted_success": "已取消免打扰",
+  "mute_failed": "免打扰设置失败",
+  "archived_success": "已归档",
+  "unarchived_success": "已取消归档",
+  "archive_failed": "归档操作失败",
+  "archived_sessions": "已归档会话",
+  "archived_empty": "暂无归档会话",
+  "restore": "恢复",
   "private_room_processing": "正在处理，请稍候",
   "new_chat_title": "新建聊天",
   "new_chat_creating": "创建中...",

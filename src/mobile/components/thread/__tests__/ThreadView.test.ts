@@ -2,20 +2,31 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ThreadView from '../ThreadView.vue'
 
-const { markThreadAsReadMock, getThreadViewDataMock, loadThreadRepliesPageMock, sendThreadReplyMock, loggerErrorMock } =
-  vi.hoisted(() => ({
-    markThreadAsReadMock: vi.fn(),
-    getThreadViewDataMock: vi.fn(),
-    loadThreadRepliesPageMock: vi.fn(),
-    sendThreadReplyMock: vi.fn(),
-    loggerErrorMock: vi.fn()
-  }))
+const {
+  markThreadAsReadMock,
+  getThreadViewDataMock,
+  loadThreadRepliesPageMock,
+  loadThreadRootFallbackMock,
+  waitForReadyMock,
+  sendThreadReplyMock,
+  loggerErrorMock
+} = vi.hoisted(() => ({
+  markThreadAsReadMock: vi.fn(),
+  getThreadViewDataMock: vi.fn(),
+  loadThreadRepliesPageMock: vi.fn(),
+  loadThreadRootFallbackMock: vi.fn(),
+  waitForReadyMock: vi.fn(),
+  sendThreadReplyMock: vi.fn(),
+  loggerErrorMock: vi.fn()
+}))
 
 vi.mock('@/services/matrix/messaging/MatrixThreadService', () => ({
   matrixThreadService: {
     getThreadViewData: (...args: unknown[]) => getThreadViewDataMock(...args),
     markThreadAsRead: (...args: unknown[]) => markThreadAsReadMock(...args),
     loadThreadRepliesPage: (...args: unknown[]) => loadThreadRepliesPageMock(...args),
+    loadThreadRootFallback: loadThreadRootFallbackMock,
+    waitForReady: (...args: unknown[]) => waitForReadyMock(...args),
     resolveMediaUrl: vi.fn(() => null),
     sendThreadReply: (...args: unknown[]) => sendThreadReplyMock(...args)
   }
@@ -79,6 +90,8 @@ describe('Mobile ThreadView thread read receipt', () => {
       }
     })
     markThreadAsReadMock.mockResolvedValue(undefined)
+    waitForReadyMock.mockResolvedValue(undefined)
+    loadThreadRootFallbackMock.mockResolvedValue(null)
     loadThreadRepliesPageMock.mockResolvedValue({ replies: [], total: 0 })
     sendThreadReplyMock.mockResolvedValue(undefined)
   })
@@ -115,7 +128,7 @@ describe('Mobile ThreadView thread read receipt', () => {
         msgType: 'm.text'
       }
     })
-    loadThreadRepliesPageMock.mockResolvedValue({
+    loadThreadRepliesPageMock.mockResolvedValueOnce({ replies: [], total: 0 }).mockResolvedValueOnce({
       replies: [
         {
           eventId: '$reply1',
@@ -137,6 +150,39 @@ describe('Mobile ThreadView thread read receipt', () => {
     await flushPromises()
 
     expect(sendThreadReplyMock).toHaveBeenCalledWith('!room:hs', '$root', { body: 'hi' })
+    expect(wrapper.find('.reply-count').text()).toContain('1')
+    wrapper.unmount()
+  })
+
+  it('刷新或深链进入线程页时首屏主动加载回复（F-18 补充）', async () => {
+    getThreadViewDataMock.mockReturnValue({
+      thread: { replyCount: 0 },
+      rootMessage: {
+        eventId: '$root',
+        senderName: 'Alice',
+        content: 'root body',
+        timestamp: Date.now(),
+        msgType: 'm.text'
+      }
+    })
+    loadThreadRepliesPageMock.mockResolvedValue({
+      replies: [
+        {
+          eventId: '$reply1',
+          senderName: 'Me',
+          content: 'persisted reply',
+          timestamp: Date.now(),
+          msgType: 'm.text'
+        }
+      ],
+      total: 1
+    })
+
+    const wrapper = mountThreadView()
+    await flushPromises()
+
+    expect(loadThreadRepliesPageMock).toHaveBeenCalledWith('!room:hs', '$root', 50)
+    expect(wrapper.text()).toContain('persisted reply')
     expect(wrapper.find('.reply-count').text()).toContain('1')
     wrapper.unmount()
   })

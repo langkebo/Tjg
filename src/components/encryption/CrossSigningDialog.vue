@@ -244,7 +244,11 @@ const handleSetup = async () => {
   }
   settingUp.value = true
   try {
-    await encryption.setupCrossSigning({ password: setupPassword.value })
+    // 密钥丢失时必须以 reset 语义重建并上传新的交叉签名密钥
+    await encryption.setupCrossSigning({
+      password: setupPassword.value,
+      ...(keysLost.value ? { setupNewCrossSigning: true } : {})
+    })
     setupPassword.value = ''
     showFeedback(
       keysLost.value ? t('encryption.cross_signing.keys_lost_success') : t('encryption.cross_signing.setup_success'),

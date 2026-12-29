@@ -265,4 +265,25 @@ describe('MatrixForwardService', () => {
       encryptedSpy.mockRestore()
     })
   })
+
+  it('normalizes decrypted m.room.encrypted events to m.room.message before forwarding', async () => {
+    const decryptedEvent = {
+      getType: () => 'm.room.encrypted',
+      isEncrypted: () => true,
+      getId: () => '$enc-source',
+      getContent: () => ({ body: '转发正文', msgtype: 'm.text' })
+    } as unknown as MatrixEvent
+    const encryptedSpy = vi.spyOn(cryptoSDKAdapter, 'isRoomEncrypted').mockResolvedValue(true)
+    mockSendEvent.mockResolvedValueOnce('$forwarded-enc')
+
+    const result = await matrixForwardService.forwardEvent(decryptedEvent, '!target-enc:example.com')
+
+    expect(result).toBe('$forwarded-enc')
+    expect(mockSendEvent).toHaveBeenCalledWith('!target-enc:example.com', 'm.room.message', {
+      body: '转发正文',
+      msgtype: 'm.text',
+      'm.relates_to': { rel_type: 'm.reference', event_id: '$enc-source' }
+    })
+    encryptedSpy.mockRestore()
+  })
 })

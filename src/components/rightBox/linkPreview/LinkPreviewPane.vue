@@ -1,5 +1,5 @@
 <template>
-  <n-drawer :show="show" :width="440" placement="right" @update:show="emit('update:show', $event)">
+  <n-drawer :show="show" :width="DRAWER_WIDTH" placement="right" @update:show="emit('update:show', $event)">
     <n-drawer-content :title="t('chat.link_preview.title')" closable>
       <div
         v-if="!settingStore.linkPreviewEnabled"
@@ -77,6 +77,9 @@ import { useGlobalStore } from '@/stores/domains/widget/global'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('LinkPreviewPane')
+
+/** 抽屉宽度：桌面固定 440px，窄视口（移动端）跟随视口避免右侧被裁切 */
+const DRAWER_WIDTH = 'min(440px, 100vw)'
 
 const props = defineProps<{ show: boolean }>()
 

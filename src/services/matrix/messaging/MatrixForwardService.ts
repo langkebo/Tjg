@@ -1,3 +1,4 @@
+import { MatrixEventType } from '@/common/matrixConstants'
 import type { IContent, MatrixEvent } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import { cryptoSDKAdapter } from '../crypto/CryptoSDKAdapter'
@@ -76,8 +77,15 @@ class MatrixForwardService {
   /** 将事件以引用关系转发到目标房间并返回新事件 ID */
   async forwardEvent(event: MatrixEvent, roomId: string): Promise<string> {
     try {
-      const eventType = event.getType()
+      const rawType = event.getType()
       const content = event.getContent()
+      // 已解密的加密消息若沿用 m.room.encrypted 类型，SDK 会跳过二次加密并把明文
+      // 塞进 m.room.encrypted 事件发到目标房间，接收端无法解密；必须归一回 m.room.message。
+      const isDecryptedPlaintext =
+        rawType === MatrixEventType.ROOM_ENCRYPTED &&
+        typeof content.body === 'string' &&
+        typeof content.ciphertext !== 'string'
+      const eventType = isDecryptedPlaintext ? MatrixEventType.ROOM_MESSAGE : rawType
       const carriesEncryptedMedia = hasEncryptedFile(content) || hasEncryptedThumbnail(content)
       const carriesEncryptedText = typeof event.isEncrypted === 'function' && event.isEncrypted()
 

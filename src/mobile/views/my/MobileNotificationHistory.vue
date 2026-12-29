@@ -36,10 +36,10 @@
                 <SettingCellIcon symbol="remind" color="var(--tjg-color-warning-500)" shell="warning" />
               </template>
               <template #title>
-                <span class="text-14px">{{ getNotificationContent(notif, t('setting.push.history.no_content')) }}</span>
+                <span class="text-14px">{{ resolveNotificationContent(notif) }}</span>
               </template>
               <template #label>
-                <span v-if="notif.room_id" class="text-11px">{{ notif.room_id }}</span>
+                <span v-if="notif.room_id" class="text-11px">{{ resolveNotificationRoomName(notif) }}</span>
                 <span v-if="formatNotificationTime(notif.ts)" class="ml-8px text-11px">
                   {{ formatNotificationTime(notif.ts) }}
                 </span>
@@ -91,6 +91,7 @@ import AutoFixHeightPage from '@/mobile/components/chat-room/AutoFixHeightPage.v
 import HeaderBar from '@/mobile/components/chat-room/HeaderBar.vue'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
 import SettingCellIcon from '@/mobile/components/my/SettingCellIcon.vue'
+import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixNotificationService } from '@/services/matrix/notifications/MatrixNotificationService'
 import {
   filterUnreadNotifications,
@@ -242,6 +243,37 @@ async function ackOne(notif: Record<string, unknown>): Promise<boolean> {
   if (!result.success) return false
   notif.read = true
   return true
+}
+
+/**
+ * 通知历史摘要：服务端 notification_json 不回传 content 时，从客户端房间时间线按 event_id
+ * 回查事件正文（明文事件可直接取 body）；查不到或已加密未解密时用通用提示，而非「无内容」。
+ */
+function resolveNotificationContent(notif: Record<string, unknown>): string {
+  const direct = getNotificationContent(notif, '')
+  if (direct.trim()) return direct
+  try {
+    const roomId = typeof notif.room_id === 'string' ? notif.room_id : ''
+    const eventId = typeof notif.event_id === 'string' ? notif.event_id : ''
+    const event = roomId && eventId ? matrixClientService.getClient()?.getRoom(roomId)?.findEventById(eventId) : null
+    const body = event?.getContent?.()?.body
+    if (typeof body === 'string' && body.trim()) return body
+  } catch {
+    // 客户端未初始化或事件不可读时退回通用摘要
+  }
+  return t('message.notify.new_message')
+}
+
+/** 会话名：用客户端房间名替代原始 room_id（避免列表里直接暴露内部 ID） */
+function resolveNotificationRoomName(notif: Record<string, unknown>): string {
+  try {
+    const roomId = typeof notif.room_id === 'string' ? notif.room_id : ''
+    const room = roomId ? matrixClientService.getClient()?.getRoom(roomId) : null
+    if (room?.name) return room.name
+  } catch {
+    // 客户端未初始化时退回通用文案
+  }
+  return t('delayed_events.pending.unknown_room')
 }
 
 /** 点击通知进入对应会话；缺少 room_id 时忽略，避免跳到空路由。 */

@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useReplaceMsg } from '@/composables/chat/useReplaceMsg'
 import { MsgEnum, RoomTypeEnum } from '@/enums'
 import { ensurePrivateRoomRegistryReady, isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
+import { useChatArchiveStore } from '@/stores/domains/chat/archive'
 import type { SessionItem } from '@/stores/domains/chat/chat'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useSessionStore } from '@/stores/domains/chat/chat/session'
@@ -24,6 +25,7 @@ export function useMobileSessionList() {
   const sessionStore = useSessionStore()
   const groupStore = useGroupStore()
   const globalStore = useGlobalStore()
+  const archiveStore = useChatArchiveStore()
   const { checkRoomAtMe, getMessageSenderName, formatMessageContent } = useReplaceMsg()
 
   const searchText = ref('')
@@ -113,14 +115,24 @@ export function useMobileSessionList() {
   })
 
   const filteredSessionList = computed(() => {
-    // 私密房间与普通会话分离：不进入普通列表（方案 P0-0-a）
-    const visible = sessionList.value.filter((item) => !isPrivateRoom(item.roomId))
+    // 私密房间与归档会话均不进入普通列表：前者隐藏，后者进「已归档会话」可恢复
+    const visible = sessionList.value.filter(
+      (item) => !isPrivateRoom(item.roomId) && !archiveStore.isArchived(item.roomId)
+    )
     if (!searchText.value.trim()) {
       return visible
     }
     const query = searchText.value.trim().toLowerCase()
     return visible.filter((item) => item.name?.toLowerCase().includes(query))
   })
+
+  /** 已归档会话列表（用于恢复入口）：同样排除私密房，避免泄漏隐藏会话 */
+  const archivedSessionList = computed(() =>
+    sessionList.value.filter((item) => !isPrivateRoom(item.roomId) && archiveStore.isArchived(item.roomId))
+  )
+
+  const archivedSessionCount = computed(() => archivedSessionList.value.length)
+  const isArchivedRoom = (roomId: string): boolean => archiveStore.isArchived(roomId)
 
   /**
    * 私密会话数量。
@@ -146,6 +158,15 @@ export function useMobileSessionList() {
     { immediate: true }
   )
 
+  // 会话列表就绪后读取各房间 m.tag 归档标记（纯本地 account data 读取）
+  watch(
+    () => chatStore.sessionList.map((item) => item.roomId),
+    (roomIds) => {
+      if (roomIds.length > 0) void archiveStore.ensureLoaded(roomIds)
+    },
+    { immediate: true }
+  )
+
   // 会话被移除时清理对应的消息缓存
   watch(
     () => chatStore.sessionList.map((item) => item.roomId),
@@ -166,11 +187,18 @@ export function useMobileSessionList() {
     filteredSessionList,
     /** 私密会话数量；为 0 时不显示「已隐藏的会话」入口 */
     hiddenSessionCount,
+    /** 已归档会话列表 / 数量 / 单会话判定 */
+    archivedSessionList,
+    archivedSessionCount,
+    isArchivedRoom,
     allUserMap,
     /** 最近一次拉取失败的原因；用于把「网络失败」与「真的没有会话」区分开 */
     loadError: computed(() => sessionStore.loadError),
-    /** 服务端是否仍在拉取（首屏骨架/失败重试的判据） */
-    isLoading: computed(() => sessionStore.sessionOptions.isLoading)
+    /**
+     * 是否处于首屏加载：除正在拉取外，冷启动首次拉取尚未开始（同步准备期 ~3s）
+     * 也属于加载中，否则会先闪一屏「暂无会话」再变成真实列表。
+     */
+    isLoading: computed(() => sessionStore.sessionOptions.isLoading || !sessionStore.hasLoadedOnce)
   }
 }
 

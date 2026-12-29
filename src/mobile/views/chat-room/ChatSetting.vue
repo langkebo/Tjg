@@ -181,7 +181,8 @@ const routeRoomId = (() => {
 })()
 
 if (routeRoomId && globalStore.currentSessionRoomId !== routeRoomId) {
-  globalStore.updateCurrentSessionRoomId(routeRoomId)
+  // D-03：设置页不需要加载消息，静默同步当前会话元信息，避免触发 changeRoom 失败 toast
+  globalStore.updateCurrentSessionRoomIdSilently(routeRoomId)
 }
 
 const { currentSessionRoomId } = storeToRefs(globalStore)
@@ -458,7 +459,7 @@ const handleSearchChatContent = () => {
 
 onMounted(async () => {
   if (routeRoomId && !chatStore.getSession(routeRoomId)) {
-    await openRoomFromRoute(routeRoomId)
+    await openRoomFromRoute(routeRoomId, { silent: true })
     if (router.currentRoute.value?.name !== 'mobileChatSetting') return
   }
   await handleLoadGroupAnnoun()

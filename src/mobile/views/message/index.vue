@@ -24,6 +24,8 @@
 
       <template #right>
         <div class="flex items-center gap-8px">
+          <!-- 已归档会话入口：归档会话从普通列表移出后必须有恢复出口 -->
+          <MobileArchivedEntryButton v-if="archivedSessionCount > 0" @open="showArchivedSheet = true" />
           <!-- 私密会话入口：私密房会被普通列表整体过滤，没有这个入口用户进不去 -->
           <van-button
             v-if="showHiddenSessionsEntry"
@@ -85,31 +87,18 @@
         :ref="(el) => (longPressMenuRef = el as HTMLElement | null)"
         :style="{ top: longPressState.longPressMenuTop + 'px' }"
         class="fixed gap-10px z-999 left-1/2 transform -translate-x-1/2">
-        <div class="long-press-menu flex justify-between p-18px text-16px gap-22px whitespace-nowrap">
-          <div v-clickable class="long-press-menu__item" @click="handleDelete(currentLongPressItem)">
-            {{ t('mobile_home.menu.delete') }}
-          </div>
-          <div v-clickable class="long-press-menu__item" @click="handleToggleTop(currentLongPressItem)">
-            {{ currentLongPressItem?.top ? t('mobile_home.menu.unpin') : t('mobile_home.menu.pintop') }}
-          </div>
-          <div
-            class="long-press-menu__item"
-            @click="handleToggleReadStatus((currentLongPressItem?.unreadCount ?? 0) > 0)">
-            {{
-              (currentLongPressItem?.unreadCount ?? 0) > 0 ? t('mobile_home.menu.read') : t('mobile_home.menu.unread')
-            }}
-          </div>
-          <div
-            v-if="currentLongPressItem?.type === RoomTypeEnum.SINGLE"
-            v-clickable
-            class="long-press-menu__item"
-            @click="handleTogglePrivate(currentLongPressItem)">
-            {{
-              currentLongPressItem && isRoomPrivate(currentLongPressItem.roomId)
-                ? t('home.secret_chat.unmark_private')
-                : t('home.secret_chat.mark_private')
-            }}
-          </div>
+        <div class="long-press-menu overflow-hidden">
+          <MobileSessionMenu
+            :item="currentLongPressItem"
+            :is-private="currentLongPressItem ? isRoomPrivate(currentLongPressItem.roomId) : false"
+            :archived="currentLongPressItem ? isArchivedRoom(currentLongPressItem.roomId) : false"
+            @delete="handleDelete(currentLongPressItem)"
+            @toggle-top="handleToggleTop(currentLongPressItem)"
+            @toggle-read="handleMenuToggleRead"
+            @toggle-mute="handleToggleMute(currentLongPressItem)"
+            @toggle-tags="openRoomTags"
+            @toggle-archive="handleToggleArchive(currentLongPressItem)"
+            @toggle-private="handleTogglePrivate(currentLongPressItem)" />
         </div>
         <div class="flex w-full justify-center h-15px">
           <svg width="34" height="13" viewBox="0 0 35 13" aria-hidden="true">
@@ -118,6 +107,12 @@
         </div>
       </div>
     </teleport>
+
+    <MobileRoomTagsSheet v-model:show="showTagsSheet" :room-id="tagsRoomId" />
+    <MobileArchivedSessionsSheet
+      v-model:show="showArchivedSheet"
+      :sessions="archivedSessionList"
+      @restore="handleRestoreArchived" />
 
     <MobileCreateDialogs
       v-model:show-new-chat-dialog="showNewChatDialog"
@@ -134,10 +129,13 @@
 import { useI18n } from 'vue-i18n'
 import NavBar from '#/layout/navBar/index.vue'
 import { openSecretChatNotConfiguredGuide, openSecretChatUnlock } from '@/composables/secretChat/useSecretChatGate'
-import { RoomTypeEnum } from '@/enums'
+import MobileArchivedEntryButton from '@/mobile/components/message/MobileArchivedEntryButton.vue'
+import MobileArchivedSessionsSheet from '@/mobile/components/message/MobileArchivedSessionsSheet.vue'
 import MobileCreateDialogs from '@/mobile/components/message/MobileCreateDialogs.vue'
+import MobileRoomTagsSheet from '@/mobile/components/message/MobileRoomTagsSheet.vue'
 import MobileSessionHeader from '@/mobile/components/message/MobileSessionHeader.vue'
 import MobileSessionList from '@/mobile/components/message/MobileSessionList.vue'
+import MobileSessionMenu from '@/mobile/components/message/MobileSessionMenu.vue'
 import { useMobileCreateDialogs } from '@/mobile/composables/useMobileCreateDialogs'
 import { useMobileLongPress } from '@/mobile/composables/useMobileLongPress'
 import { useMobileMessageActions } from '@/mobile/composables/useMobileMessageActions'
@@ -171,7 +169,21 @@ const {
 } = useMobileLongPress({ disablePullRefresh, enablePullRefresh, getScrollTop })
 
 // 会话列表数据派生
-const { searchText, filteredSessionList, hiddenSessionCount, loadError, isLoading } = useMobileSessionList()
+const {
+  searchText,
+  filteredSessionList,
+  hiddenSessionCount,
+  archivedSessionList,
+  archivedSessionCount,
+  isArchivedRoom,
+  loadError,
+  isLoading
+} = useMobileSessionList()
+
+// 标签管理 / 已归档会话恢复面板
+const showTagsSheet = ref(false)
+const tagsRoomId = ref<string | null>(null)
+const showArchivedSheet = ref(false)
 
 /**
  * 私密会话入口是否可见。
@@ -189,12 +201,29 @@ const {
   handleToggleTop,
   handleToggleReadStatus,
   handleTogglePrivate,
+  handleToggleMute,
+  handleToggleArchive,
   isRoomPrivate,
   onRefresh
 } = useMobileMessageActions({
   maskHandler,
   currentLongPressItem
 })
+
+const handleMenuToggleRead = (markAsRead: boolean) => handleToggleReadStatus(markAsRead, currentLongPressItem.value)
+
+const openRoomTags = () => {
+  const item = currentLongPressItem.value
+  if (!item) return
+  tagsRoomId.value = item.roomId
+  showTagsSheet.value = true
+  maskHandler.close()
+}
+
+const handleRestoreArchived = async (item: SessionItem) => {
+  await handleToggleArchive(item)
+  if (archivedSessionList.value.length === 0) showArchivedSheet.value = false
+}
 
 // 新建聊天/创建群组对话框 + 添加菜单
 const {
@@ -342,15 +371,6 @@ const handleOpenHiddenSessions = () => {
   color: var(--tjg-text-primary);
 }
 
-.long-press-menu__item {
-  cursor: pointer;
-  transition: opacity var(--tjg-motion-duration-fast) var(--tjg-motion-ease-standard);
-}
-
-.long-press-menu__item:active {
-  opacity: 0.6;
-}
-
 .long-press-menu__arrow {
   fill: var(--tjg-glass-sheet-bg);
 }
@@ -376,11 +396,5 @@ html.low-perf .long-press-menu {
 
 html.low-perf .long-press-menu__arrow {
   fill: var(--tjg-surface-panel);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .long-press-menu__item {
-    transition: none;
-  }
 }
 </style>

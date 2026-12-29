@@ -11,8 +11,11 @@ const {
   windowLabelRef,
   groupUserRef,
   isPermissionGrantedMock,
-  privateRoomIdRef
+  privateRoomIdRef,
+  routeState
 } = vi.hoisted(() => ({
+  // 桌面会话路由 /message/:roomId? 会在打开房间后带 roomId 参数
+  routeState: { path: '/message' },
   // 可切换的私密房间投影，默认无（不影响既有用例）
   privateRoomIdRef: { value: '' },
   globalStoreMock: {
@@ -56,9 +59,7 @@ const {
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({
-    path: '/message'
-  })
+  useRoute: () => routeState
 }))
 
 vi.mock('@tauri-apps/api/webviewWindow', () => ({
@@ -1492,6 +1493,19 @@ describe('ChatMessageStore', () => {
       await store.pushMsg(createMessage('10', 'room-1'), { isActiveChatView: true, activeRoomId: 'room-1' })
 
       expect(sessionStoreMock.setUnreadCount).not.toHaveBeenCalled()
+    })
+
+    it('路由带 roomId 时仍识别为当前活跃会话：不增加未读（J-12）', async () => {
+      const store = useChatStore()
+      routeState.path = '/message/room-1'
+      sessionStoreMock.getSession.mockReturnValueOnce(activeSession as never)
+      globalStoreMock.currentSessionRoomId = 'room-1'
+      try {
+        await store.pushMsg(createMessage('101', 'room-1'))
+        expect(sessionStoreMock.setUnreadCount).not.toHaveBeenCalled()
+      } finally {
+        routeState.path = '/message'
+      }
     })
 
     it('后台会话收到消息：未读与摘要合并为一次会话写入', async () => {

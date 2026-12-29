@@ -63,7 +63,13 @@
           {{ t('location_share.share_once') }}
         </van-button>
 
-        <van-button v-if="!roomSharing" block type="success" :loading="starting" @click="handleStartBeacon">
+        <van-button
+          v-if="!roomSharing"
+          block
+          type="success"
+          :disabled="!currentLocation"
+          :loading="starting"
+          @click="handleStartBeacon">
           {{ t('location_share.start_share') }}
         </van-button>
         <van-button v-else block type="danger" :loading="stopping" @click="handleStopBeacon()">
@@ -234,6 +240,8 @@ watch(storeLocation, (loc) => {
 const handleStartBeacon = async () => {
   const roomId = props.roomId
   if (!roomId) return
+  // 定位不可用（含系统权限被拒绝）时不得开启共享，否则会写入无位置的 beacon_info
+  if (!currentLocation.value && !(await refreshPosition())) return
   starting.value = true
   try {
     await locationStore.startLiveShare(roomId, undefined, selectedDuration.value)

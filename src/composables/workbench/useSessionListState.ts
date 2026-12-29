@@ -6,6 +6,7 @@ import { useAriaLive } from '@/composables/common/useAriaLive'
 import { useNetworkStatus } from '@/composables/common/useNetworkStatus'
 import { MsgEnum, RoomTypeEnum, UserType } from '@/enums'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
+import { isPrivateRoom } from '@/services/matrix/privateChat/privateRoomRegistry'
 import { findDmCounterpart } from '@/services/matrix/room/roomTypeUtils'
 import { type SessionItem, useChatStore, useSessionStore } from '@/stores/domains/chat/chat'
 import { useGroupStore } from '@/stores/domains/chat/group'
@@ -125,9 +126,12 @@ export const useSessionListState = () => {
       // detailId/account 均为对方 MXID，但历史数据可能是 localpart，
       // 用 localpart 归一化避免格式不一致漏判；成员兜底解析保证缺身份字段也能合并。
       const counterpartKey = resolveCounterpartKey(item)
-      const existing = dmSeen.get(counterpartKey)
+      // 私密房与普通 DM 分组去重：私密房在展示层会被隐藏，若参与普通 DM 合并并被选为
+      // 活跃代表，同一联系人的普通 DM 会随之被过滤掉（D-56 隔离不能连坐普通会话）。
+      const dedupeKey = isPrivateRoom(item.roomId) ? `private:${counterpartKey}` : counterpartKey
+      const existing = dmSeen.get(dedupeKey)
       if (!existing) {
-        dmSeen.set(counterpartKey, item)
+        dmSeen.set(dedupeKey, item)
         sessionItems.push(item)
         continue
       }
@@ -143,7 +147,7 @@ export const useSessionListState = () => {
         ...(account === undefined ? {} : { account }),
         unreadCount: (base.unreadCount || 0) + (other.unreadCount || 0)
       }
-      dmSeen.set(counterpartKey, merged)
+      dmSeen.set(dedupeKey, merged)
       const idx = sessionItems.indexOf(existing)
       if (idx >= 0) sessionItems[idx] = merged
     }

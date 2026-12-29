@@ -6,6 +6,7 @@ import router from '@/router'
 import { sessionOrchestrator } from '@/services/matrix/auth/SessionOrchestrator'
 import { useChatSession } from '@/shared/composables/useChatSession'
 import { useChatStore } from '@/stores/domains/chat/chat'
+import { useGlobalStore } from '@/stores/domains/widget/global'
 import { createLogger } from '@/utils/Logger'
 
 /** 冷启动深链等待初始 sync 就绪的超时 */
@@ -25,6 +26,7 @@ export function useMobileChatRouteSession() {
   // 不要在这里引 `useMessage()`：它会把矩阵客户端初始化链路拖进 setup，
   // 组件测试与首屏都因此变慢（实测单测从 1s 涨到 52s）。
   const { switchSession } = useChatSession()
+  const globalStore = useGlobalStore()
 
   /**
    * 解析路由参数到房间号。
@@ -53,7 +55,7 @@ export function useMobileChatRouteSession() {
    * 也未完成，此时直接查 `chatStore.getSession` 必然为空并误跳消息列表。必须先等待窗口
    * 会话就绪与 sync PREPARED 后再刷新列表，避免把「尚未同步」误判成「房间不存在」。
    */
-  const openRoomFromRoute = async (raw?: string) => {
+  const openRoomFromRoute = async (raw?: string, options?: { silent?: boolean }) => {
     const attempt = ++routeOpenAttempt
     if (!raw?.trim()) return
 
@@ -91,6 +93,12 @@ export function useMobileChatRouteSession() {
       return
     }
     rememberMobileLastChatRoom(session.roomId)
+    if (options?.silent) {
+      // 设置页等非聊天页：只同步当前会话元信息，不触发消息加载与已读副作用
+      globalStore.updateCurrentSessionRoomIdSilently(session.roomId)
+      chatStore.getSession(session.roomId)
+      return
+    }
     // 与列表点击同一套语义：写当前会话 + 标已读 + 同步群成员
     await switchSession(session)
   }

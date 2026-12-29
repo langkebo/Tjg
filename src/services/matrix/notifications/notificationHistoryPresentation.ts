@@ -28,8 +28,15 @@ export interface NotificationHistoryEntry {
 /** 通知正文：取 `notif.content.body`，缺失时用调用方给的兜底文案 */
 export const getNotificationContent = (notif: NotificationHistoryEntry, fallback: string): string => {
   const content = notif.content
-  if (content && typeof content === 'object' && 'body' in content) {
-    return String(content.body)
+  if (content && typeof content === 'object') {
+    // 加密事件的 content 只有 ciphertext（无 body），不能渲染成空白或「无内容」
+    if (content.msgtype === 'm.room.encrypted' || ('ciphertext' in content && !('body' in content))) {
+      return fallback
+    }
+    if ('body' in content) {
+      const body = String(content.body ?? '').trim()
+      if (body) return body
+    }
   }
   return fallback
 }

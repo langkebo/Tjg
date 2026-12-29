@@ -2,6 +2,7 @@
   "title": "Contacts",
   "add_friends_group": "Add Friends/Groups",
   "search_no_result": "No results found",
+  "empty_contacts": "No contacts",
   "search_no_user": "No such user found",
   "search_keyword_hint": "Enter keywords to search",
   "input": {

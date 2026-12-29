@@ -61,7 +61,7 @@ import { useLocationStore } from '@/stores/domains/chat/location'
 
 const VanButtonStub = {
   name: 'VanButton',
-  template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
+  template: '<button type="button" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
   props: ['loading', 'disabled', 'type', 'size', 'block', 'plain', 'round'],
   emits: ['click']
 }
@@ -252,6 +252,23 @@ describe('LocationShare - store 共享闭环', () => {
     await findButtonByText(wrapper, 'location_share.share_once')?.trigger('click')
     await flushPromises()
     expect(matrixLocationService.sendLocation).toHaveBeenCalledWith('!room:test', LOCATION)
+    wrapper.unmount()
+  })
+
+  it('定位被拒绝时禁用开始共享且不创建信标', async () => {
+    mockGetLocationWithTransform.mockRejectedValue(new Error('位置权限被拒绝'))
+
+    const wrapper = await mountShare()
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    const startButton = findButtonByText(wrapper, 'location_share.start_share')
+    expect(startButton?.attributes('disabled')).toBeDefined()
+    await startButton?.trigger('click')
+    await flushPromises()
+
+    expect(matrixBeaconService.createBeacon).not.toHaveBeenCalled()
+    expect(mockStartWatchingPosition).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

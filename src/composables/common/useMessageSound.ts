@@ -35,28 +35,27 @@ export function resolveNotificationVolume(volume?: number): number {
 }
 
 /**
- * 消息提示音播放器（桌面 `layout/index.vue` 与移动端 `MobileLayout.vue` 的同一条路径）。
+ * 播放消息提示音（桌面/移动端统一入口，由新消息通知分发路径调用）。
  *
  * 音量与开关都来自 setting store（`notification.volume` / `notification.messageSound`），
- * 因此设置页的开关与音量滑块直接作用于播放行为；两条布局不再各自维护硬编码音量。
+ * 因此设置页的开关与音量滑块直接作用于播放行为。
  */
-export function useMessageSound() {
+export async function playMessageSound(): Promise<void> {
+  // 检查是否开启了消息提示音
   const settingStore = useSettingStore()
-
-  const playMessageSound = async () => {
-    // 检查是否开启了消息提示音
-    if (!settingStore.notification?.messageSound) {
-      return
-    }
-
-    try {
-      const audio = getMessageAudio()
-      audio.volume = resolveNotificationVolume(settingStore.notification?.volume)
-      await audioManager.play(audio, MESSAGE_SOUND_ID)
-    } catch (error) {
-      logger.warn('播放消息音效失败:', error)
-    }
+  if (!settingStore.notification?.messageSound) {
+    return
   }
 
+  try {
+    const audio = getMessageAudio()
+    audio.volume = resolveNotificationVolume(settingStore.notification?.volume)
+    await audioManager.play(audio, MESSAGE_SOUND_ID)
+  } catch (error) {
+    logger.warn('播放消息音效失败:', error)
+  }
+}
+
+export function useMessageSound() {
   return { playMessageSound }
 }

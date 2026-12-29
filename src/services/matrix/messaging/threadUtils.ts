@@ -53,15 +53,22 @@ export function buildDisplayMessage(room: Room, event: MatrixEvent): ThreadDispl
   const sender = event.getSender() || ''
   const member = room.getMember(sender)
   const content = event.getContent() as MessageContent
+  const decryptionFailed = isEncryptedPayload(content)
 
   return {
     eventId: event.getId() || '',
     sender,
     senderName: member?.name || sender,
     avatarUrl: member?.getMxcAvatarUrl() || undefined,
-    content: content.body || '',
+    content: decryptionFailed ? '' : content.body || '',
     timestamp: event.getTs(),
     inReplyTo: content?.[MatrixContentField.RELATES_TO]?.['m.in_reply_to']?.event_id,
-    ...extractMediaMeta(content)
+    ...extractMediaMeta(content),
+    ...(decryptionFailed ? { decryptionFailed: true } : {})
   }
+}
+
+/** 解密失败或尚未解密的事件仍保留 megolm 密文字段。 */
+export function isEncryptedPayload(content: MessageContent): boolean {
+  return typeof content.algorithm === 'string' && typeof content.ciphertext === 'string'
 }

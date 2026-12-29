@@ -272,4 +272,49 @@ describe('renderMessage/Video', () => {
     expect(downloadEncryptedFileMock).toHaveBeenCalledWith('mxc://server/enc123', 'enc.mp4', encryptedFile)
     expect(openVideoViewerMock).toHaveBeenCalledWith('mxc://server/enc123', expect.any(Array))
   })
+
+  it('加密视频的加密缩略图按 thumbnailEncryptedFile.url 解密下载并渲染', async () => {
+    const encryptedFile = {
+      url: 'mxc://server/enc123',
+      v: 'v2',
+      key: { kty: 'oct', key_ops: ['encrypt', 'decrypt'], alg: 'A256CTR', k: 'key', ext: true },
+      iv: 'iv',
+      hashes: { sha256: 'hash' }
+    }
+    const thumbnailEncryptedFile = {
+      url: 'mxc://server/thumbenc456',
+      v: 'v2',
+      key: { kty: 'oct', key_ops: ['encrypt', 'decrypt'], alg: 'A256CTR', k: 'tkey', ext: true },
+      iv: 'tiv',
+      hashes: { sha256: 'thash' }
+    }
+    downloadEncryptedFileMock.mockResolvedValue('/tmp/thumb.jpg')
+    safeExistsPathMock.mockResolvedValue(false)
+
+    const wrapper = mount(VideoMessage, {
+      props: {
+        body: {
+          encryptedFile,
+          thumbnailEncryptedFile,
+          thumbWidth: 320,
+          thumbHeight: 180,
+          filename: 'enc.mp4',
+          size: 100
+        },
+        message: { id: 'm-enc-thumb', roomId: '!room:server' }
+      } as never
+    })
+    await flushPromises()
+
+    expect(downloadEncryptedFileMock).toHaveBeenCalledWith(
+      'mxc://server/thumbenc456',
+      expect.any(String),
+      thumbnailEncryptedFile
+    )
+    expect(wrapper.find('[data-test="NImage"]').exists()).toBe(true)
+    expect(
+      wrapper.findAll('[data-test="NImage"] img').some((img) => img.attributes('src')?.includes('/tmp/thumb.jpg'))
+    ).toBe(true)
+    wrapper.unmount()
+  })
 })

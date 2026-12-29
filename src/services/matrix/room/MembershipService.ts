@@ -1,4 +1,5 @@
-import type { Room, RoomMember } from '@/services/matrix/sdk'
+import type { IContent, MatrixClient, Room, RoomMember } from '@/services/matrix/sdk'
+import { Direction, EventType, MatrixEvent } from '@/services/matrix/sdk'
 import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import { createLogger } from '@/utils/Logger'
 import { readErrcode } from '@/utils/matrixErrcode'
@@ -222,6 +223,7 @@ export class MatrixRoomMembershipService {
     const client = this.getClient(false)
     try {
       await client.kick(roomId, userId, reason)
+      this.applyLocalMembershipState(client, roomId, userId, 'leave')
       await forceDiscardRoomSession(client, roomId)
       logger.info(`[MatrixRoom] 踢出用户成功: ${userId} <- ${roomId}`)
     } catch (err) {
@@ -241,11 +243,45 @@ export class MatrixRoomMembershipService {
     const client = this.getClient(false)
     try {
       await client.ban(roomId, userId, reason)
+      this.applyLocalMembershipState(client, roomId, userId, 'ban')
       await forceDiscardRoomSession(client, roomId)
       logger.info(`[MatrixRoom] 封禁用户成功: ${userId} <- ${roomId}`)
     } catch (err) {
       logger.error(`[MatrixRoom] 封禁用户失败: ${err}`)
       throw err
+    }
+  }
+
+  /**
+   * 踢出/封禁成功后，SDK 的本地房间状态要等下一次 sync 才更新；
+   * 立即合成一条本地 m.room.member 状态事件，保证成员面板与抽屉马上不再显示该成员（D-04/D-10）。
+   */
+  private applyLocalMembershipState(
+    client: MatrixClient,
+    roomId: string,
+    userId: string,
+    membership: 'leave' | 'ban'
+  ): void {
+    try {
+      const room = client.getRoom(roomId)
+      if (!room) return
+      const member = room.getMember(userId)
+      const existingContent: IContent = member?.events?.member?.getContent?.() ?? {}
+      const event = new MatrixEvent({
+        type: EventType.RoomMember,
+        room_id: roomId,
+        state_key: userId,
+        sender: client.getUserId() ?? userId,
+        event_id: `$local-membership-${membership}-${userId}-${Date.now()}`,
+        origin_server_ts: Date.now(),
+        content: {
+          ...existingContent,
+          membership
+        }
+      })
+      room.getLiveTimeline().getState(Direction.Forward)?.setStateEvents([event])
+    } catch (err) {
+      logger.warn(`[MatrixRoom] 本地更新成员状态失败: ${userId} <- ${roomId}: ${err}`)
     }
   }
 

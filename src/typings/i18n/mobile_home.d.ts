@@ -11,7 +11,12 @@ export type Messages = {
     "unpin": "取消置顶",
     "read": "已读",
     "unread": "未读",
-    "delete": "删除"
+    "delete": "删除",
+    "mute": "免打扰",
+    "unmute": "取消免打扰",
+    "tags": "标签",
+    "archive": "归档",
+    "unarchive": "取消归档"
   },
   "input": {
     "search": "搜索"
@@ -31,6 +36,15 @@ export type Messages = {
   "marked_as_unread": "已标记为未读",
   "mark_as_read_failed": "标记已读失败",
   "mark_as_unread_failed": "标记未读失败",
+  "muted_success": "已开启免打扰",
+  "unmuted_success": "已取消免打扰",
+  "mute_failed": "免打扰设置失败",
+  "archived_success": "已归档",
+  "unarchived_success": "已取消归档",
+  "archive_failed": "归档操作失败",
+  "archived_sessions": "已归档会话",
+  "archived_empty": "暂无归档会话",
+  "restore": "恢复",
   "private_room_processing": "正在处理，请稍候",
   "new_chat_title": "新建聊天",
   "new_chat_creating": "创建中...",
@@ -66,6 +80,11 @@ export type KeyPaths =
   | "mobile_home.menu.read"
   | "mobile_home.menu.unread"
   | "mobile_home.menu.delete"
+  | "mobile_home.menu.mute"
+  | "mobile_home.menu.unmute"
+  | "mobile_home.menu.tags"
+  | "mobile_home.menu.archive"
+  | "mobile_home.menu.unarchive"
   | "mobile_home.input.search"
   | "mobile_home.noname"
   | "mobile_home.china"
@@ -80,6 +99,15 @@ export type KeyPaths =
   | "mobile_home.marked_as_unread"
   | "mobile_home.mark_as_read_failed"
   | "mobile_home.mark_as_unread_failed"
+  | "mobile_home.muted_success"
+  | "mobile_home.unmuted_success"
+  | "mobile_home.mute_failed"
+  | "mobile_home.archived_success"
+  | "mobile_home.unarchived_success"
+  | "mobile_home.archive_failed"
+  | "mobile_home.archived_sessions"
+  | "mobile_home.archived_empty"
+  | "mobile_home.restore"
   | "mobile_home.private_room_processing"
   | "mobile_home.new_chat_title"
   | "mobile_home.new_chat_creating"

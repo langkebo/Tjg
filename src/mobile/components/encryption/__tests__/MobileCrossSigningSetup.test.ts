@@ -213,7 +213,10 @@ describe('MobileCrossSigningSetup', () => {
     await wrapper.find('[data-test="password"]').setValue('correct-password')
     await clickButton(wrapper)
 
-    expect(setupCrossSigningMock).toHaveBeenCalledWith({ password: 'correct-password' })
+    expect(setupCrossSigningMock).toHaveBeenCalledWith({
+      password: 'correct-password',
+      setupNewCrossSigning: true
+    })
     expect(wrapper.text()).toContain('mobile_cross_signing.reset_success_desc')
   })
 

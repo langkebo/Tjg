@@ -57,6 +57,8 @@ export const useSessionStore = defineStore(StoresEnum.SESSION, () => {
   const syncLoading = ref(false)
   const unreadDetail = shallowRef<Record<string, UnreadDetail>>({})
   const loadError = ref<string | null>(null)
+  /** 是否至少完成过一次会话列表拉取：冷启动在首次拉取完成前不能显示「暂无会话」 */
+  const hasLoadedOnce = ref(false)
   let inFlight: Promise<void> | null = null
 
   const writeUnreadDetail = (roomId: string, detail: UnreadDetail | null) => {
@@ -329,6 +331,7 @@ export const useSessionStore = defineStore(StoresEnum.SESSION, () => {
     inFlight = fetchSessionList().finally(() => {
       inFlight = null
       sessionOptions.isLoading = false
+      hasLoadedOnce.value = true
     })
     return inFlight
   }
@@ -418,6 +421,7 @@ export const useSessionStore = defineStore(StoresEnum.SESSION, () => {
     syncLoading,
     unreadDetail,
     loadError,
+    hasLoadedOnce,
     getSessionList,
     updateSession,
     updateSessionLastActiveTime,

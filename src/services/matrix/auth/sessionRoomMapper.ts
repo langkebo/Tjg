@@ -112,7 +112,13 @@ export function getUnreadCount(room: Room): number {
 function getLastActiveTime(room: Room): number {
   const events = typeof room.getLiveTimeline === 'function' ? room.getLiveTimeline().getEvents() : []
   const lastEvent = events[events.length - 1]
-  return getEventTimestamp(lastEvent)
+  const lastTs = getEventTimestamp(lastEvent)
+  if (lastTs > 0) return lastTs
+  // 新建群聊的滑窗可能只下发状态事件、时间线为空：回退到建房事件时间，
+  // 避免 activeTime=0 把刚建的群排到列表末尾。
+  const createState = room.currentState?.getStateEvents?.('m.room.create', '')
+  const createEvent = Array.isArray(createState) ? createState[0] : createState
+  return getEventTimestamp(createEvent ?? undefined)
 }
 
 /** 消息预览：取最后一条事件正文，非文本内容或结构异常时返回空串。 */

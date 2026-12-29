@@ -4,7 +4,8 @@
  * 用真实 SDK + MSW 验证三件事，为「保留 `downloadRaw`」的结论留证：
  * 1. 签名 URL 走 `download_signed` 且不附 `Authorization`；
  * 2. 外部直链在 `allowDirectLinks` 下可直连且不附 `Authorization`；
- * 3. 404 时直接抛错，不做 MSC3916 鉴权端点 / query token 的回退。
+ * 3. 默认走 MSC3916 鉴权媒体端点，404 直接抛错，不回退旧端点或 query token；
+ * 4. 显式 `useAuthentication: false` 才走旧未认证端点且不附带 token。
  */
 import { HttpResponse, http } from 'msw'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -46,10 +47,12 @@ setupMswServer(
     }
     return binaryResponse()
   }),
-  // 若 SDK 自行回退到 MSC3916 鉴权端点，这里会被命中并被断言捕获。
   http.get(`${HOMESERVER}/_matrix/client/v1/media/download/:server/:mediaId`, ({ request }) => {
-    record(request)
-    return HttpResponse.json({ errcode: 'M_UNKNOWN', error: 'fallback should not be hit' }, { status: 500 })
+    const entry = record(request)
+    if (entry.url.endsWith('/missing')) {
+      return HttpResponse.json({ errcode: 'M_NOT_FOUND', error: 'Not found' }, { status: 404 })
+    }
+    return binaryResponse()
   }),
   http.get('https://cdn.example.com/files/:name', ({ request }) => {
     record(request)
@@ -99,7 +102,7 @@ describe('SDK MediaManager.downloadContent coverage', () => {
     expect(Array.from(result.data)).toEqual([1, 2, 3, 4])
   })
 
-  it('throws on 404 without falling back to authenticated media endpoint or query token', async () => {
+  it('throws on 404 from the default authenticated media endpoint without query token or legacy fallback', async () => {
     const error = await client
       .getMediaManager()
       .downloadContent('mxc://hs.example.com/missing')
@@ -110,8 +113,25 @@ describe('SDK MediaManager.downloadContent coverage', () => {
 
     expect((error as { httpStatus?: number } | null)?.httpStatus).toBe(404)
     expect(requests).toHaveLength(1)
-    expect(requests[0].url).toBe(`${HOMESERVER}/_matrix/media/v3/download/hs.example.com/missing`)
-    expect(requests.some((entry) => entry.url.includes('/_matrix/client/v1/media/download/'))).toBe(false)
+    expect(requests[0].url).toBe(`${HOMESERVER}/_matrix/client/v1/media/download/hs.example.com/missing`)
+    expect(requests[0].authorization).toBe(`Bearer ${ACCESS_TOKEN}`)
+    expect(requests.some((entry) => entry.url.includes('/_matrix/media/v3/download/'))).toBe(false)
     expect(requests.some((entry) => entry.url.includes('access_token='))).toBe(false)
+  })
+
+  it('uses the legacy unauthenticated endpoint only when useAuthentication is false', async () => {
+    const error = await client
+      .getMediaManager()
+      .downloadContent('mxc://hs.example.com/missing', { useAuthentication: false })
+      .then(
+        () => null,
+        (rejected: unknown) => rejected
+      )
+
+    expect((error as { httpStatus?: number } | null)?.httpStatus).toBe(404)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].url).toBe(`${HOMESERVER}/_matrix/media/v3/download/hs.example.com/missing`)
+    expect(requests[0].authorization).toBeNull()
+    expect(requests.some((entry) => entry.url.includes('/_matrix/client/v1/media/download/'))).toBe(false)
   })
 })

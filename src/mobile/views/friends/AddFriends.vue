@@ -94,6 +94,15 @@
               </div>
             </template>
 
+            <!-- 搜索失败状态（与无结果空态区分，提供重试） -->
+            <template v-else-if="searchError">
+              <van-empty image="error" :description="t('mobile_contact.search_failed')">
+                <van-button round type="primary" size="small" @click="handleSearchNow">
+                  {{ t('common.retry') }}
+                </van-button>
+              </van-empty>
+            </template>
+
             <!-- 搜索无结果状态 -->
             <template v-else-if="hasSearched && searchValue.trim()">
               <van-empty :description="emptyDescription" />
@@ -137,6 +146,7 @@ const {
   searchValue,
   searchResults,
   hasSearched,
+  searchError,
   loading,
   initialLoading,
   handleSearch,

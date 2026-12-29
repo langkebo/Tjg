@@ -34,10 +34,11 @@ vi.mock('vue-i18n', () => ({
 vi.mock('naive-ui', () => {
   const NDrawer = defineComponent({
     name: 'NDrawer',
-    props: { show: { type: Boolean, default: false } },
+    props: { show: { type: Boolean, default: false }, width: { type: [Number, String], default: 0 } },
     emits: ['update:show'],
     setup(props, { slots }) {
-      return () => (props.show ? h('div', { class: 'mock-drawer' }, slots.default?.()) : null)
+      return () =>
+        props.show ? h('div', { class: 'mock-drawer', 'data-width': String(props.width) }, slots.default?.()) : null
     }
   })
   const NDrawerContent = defineComponent({
@@ -281,6 +282,14 @@ describe('LinkPreviewPane', () => {
 
     expect(wrapper.find('input').exists()).toBe(false)
     expect(wrapper.text()).toContain('chat.link_preview.disabled')
+    wrapper.unmount()
+  })
+
+  it('抽屉宽度不超过视口，移动端不被右侧裁切', async () => {
+    const wrapper = mountPane()
+    await flushPromises()
+
+    expect(wrapper.find('.mock-drawer').attributes('data-width')).toBe('min(440px, 100vw)')
     wrapper.unmount()
   })
 })

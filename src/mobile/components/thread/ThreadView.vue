@@ -32,7 +32,9 @@
           <van-icon name="description" size="20" />
           <span class="file-name">{{ rootMessage.content }}</span>
         </div>
-        <span v-else class="message-text">{{ rootMessage.content }}</span>
+        <span v-else class="message-text">
+          {{ rootMessage.decryptionFailed ? t('message_container.decrypt_failed.title') : rootMessage.content }}
+        </span>
       </div>
     </div>
 
@@ -43,6 +45,7 @@
       <van-list
         v-model:loading="loading"
         :finished="finished"
+        :immediate-check="false"
         :finished-text="t('common.no_more')"
         @load="loadMessages">
         <MobileAsyncState v-if="isEmpty" state="empty" :empty-text="t('thread.no_replies')" min-height="200px" />
@@ -65,7 +68,9 @@
                   <van-icon name="description" size="20" />
                   <span class="file-name">{{ msg.content }}</span>
                 </div>
-                <span v-else class="message-text">{{ msg.content }}</span>
+                <span v-else class="message-text">
+                  {{ msg.decryptionFailed ? t('message_container.decrypt_failed.title') : msg.content }}
+                </span>
               </div>
             </div>
           </div>
@@ -150,6 +155,9 @@ const loadThread = async () => {
     const viewData = matrixThreadService.getThreadViewData(props.roomId, props.threadRootId)
     thread.value = viewData.thread
     rootMessage.value = viewData.rootMessage
+    if (!viewData.rootMessage) {
+      rootMessage.value = await matrixThreadService.loadThreadRootFallback(props.roomId, props.threadRootId)
+    }
   } catch (error) {
     logger.error('[MobileThreadView] Failed to load thread:', error)
     showToast(t('common.thread.load_failed'))
@@ -157,7 +165,7 @@ const loadThread = async () => {
 }
 
 const loadMessages = async () => {
-  if (finished.value) return
+  if (finished.value || loading.value) return
 
   loading.value = true
   try {
@@ -238,8 +246,12 @@ const reportThreadRead = async () => {
   }
 }
 
-onMounted(() => {
-  loadThread()
+onMounted(async () => {
+  // 冷启动/深链进入时客户端、manager 扩展与房间可能尚未就绪，先等待再拉取
+  await matrixThreadService.waitForReady(props.roomId)
+  await loadThread()
+  // 显式拉取首屏，避免 WebView 下 van-list 不触发 load 时停在「暂无回复」。
+  await loadMessages()
   reportThreadRead()
 })
 

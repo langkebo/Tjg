@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEnum, TauriCommand } from '@/enums'
+import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import {
   isSecretChatUnlocked,
   resetSecretChatSessionForTest,
   unlockSecretChatSession
 } from '@/stores/domains/settings/secretChatSession'
+import { registerNotificationRoom, resolveNotificationRoomId } from '@/utils/notificationTapRegistry'
 import { SessionLogoutService } from '../SessionLogoutService'
 import { isSessionLogoutInFlight } from '../sessionLogoutState'
 import type { SessionRuntimeHost } from '../sessionRuntimeInternal'
@@ -370,6 +372,23 @@ describe('SessionLogoutService.resetLocalSessionState', () => {
     expect(localStorage.getItem('tjg:burned-messages')).toBeNull()
     expect(localStorage.getItem('tjg:burn-pending-reads')).toBeNull()
     expect(localStorage.getItem('tjg:burn-ledger:@alice:test')).toBeNull()
+  })
+
+  it('clears mobile last chat, notification registry and offline queue on logout (F-22)', async () => {
+    const notificationId = registerNotificationRoom('!old:test')
+    offlineQueueService.enqueue('message', '!old:test', { text: 'old account secret' })
+    localStorage.setItem('tjg-mobile-last-chat-room', '!old:test')
+
+    const { host } = createMockHost()
+    const service = new SessionLogoutService(host, new SessionRuntimeState())
+
+    await service.resetLocalSessionState()
+
+    expect(localStorage.getItem('tjg-mobile-last-chat-room')).toBeNull()
+    expect(localStorage.getItem('tjg:notification-room-registry')).toBeNull()
+    expect(resolveNotificationRoomId(notificationId)).toBeNull()
+    expect(offlineQueueService.getQueue()).toHaveLength(0)
+    expect(localStorage.getItem('tjg-offline-queue')).toBeNull()
   })
 
   it('removes the user key even when clearUser persistence re-writes it (F-22)', async () => {

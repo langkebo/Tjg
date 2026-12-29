@@ -59,6 +59,7 @@ export function useFriends(options?: { defaultRequestMessage?: MaybeRefOrGetter<
   const searchValue = ref('')
   const searchResults = ref<FriendSearchResult[]>([])
   const hasSearched = ref(false)
+  const searchError = ref(false)
   const loading = ref(false)
   const initialLoading = ref(true)
   const favoriteIds = ref<Set<string>>(new Set())
@@ -114,6 +115,7 @@ export function useFriends(options?: { defaultRequestMessage?: MaybeRefOrGetter<
   const clearSearchResults = (clearKeyword = true) => {
     searchResults.value = []
     hasSearched.value = false
+    searchError.value = false
     if (clearKeyword) {
       searchValue.value = ''
     }
@@ -142,6 +144,7 @@ export function useFriends(options?: { defaultRequestMessage?: MaybeRefOrGetter<
 
     loading.value = true
     hasSearched.value = true
+    searchError.value = false
 
     try {
       if (searchType.value === 'group') {
@@ -183,6 +186,10 @@ export function useFriends(options?: { defaultRequestMessage?: MaybeRefOrGetter<
       }
 
       searchResults.value = getRecommendedUsers(keyword)
+    } catch {
+      // 后端不可达/请求失败必须与「未找到」空态区分，避免误导用户以为用户不存在
+      searchResults.value = []
+      searchError.value = true
     } finally {
       loading.value = false
     }
@@ -261,6 +268,7 @@ export function useFriends(options?: { defaultRequestMessage?: MaybeRefOrGetter<
     searchValue,
     searchResults,
     hasSearched,
+    searchError,
     loading,
     initialLoading,
     clearSearchResults,

@@ -26,7 +26,11 @@ export interface UseEncryptionResult {
 
   getCrossSigningInfo: () => Promise<CrossSigningInfo>
   getCrossSigningStatus: () => Promise<import('@/services/matrix/crypto/cryptoAdapterTypes').CrossSigningStatusResult>
-  setupCrossSigning: (authParams?: { password?: string; authData?: MatrixAuthData }) => Promise<void>
+  setupCrossSigning: (authParams?: {
+    password?: string
+    authData?: MatrixAuthData
+    setupNewCrossSigning?: boolean
+  }) => Promise<void>
   resetCrossSigning: (authParams?: { password?: string; authData?: MatrixAuthData }) => Promise<void>
   checkCrossSigningReady: () => Promise<boolean>
 

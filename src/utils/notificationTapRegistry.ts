@@ -80,3 +80,13 @@ export function resolveNotificationRoomId(notificationId: number): string | null
   memoryRegistry.set(notificationId, entry.roomId)
   return entry.roomId
 }
+
+/** 清空通知 ID 与会话映射（登出/换账号时调用，避免旧账号会话仍可被通知反查）。 */
+export function clearNotificationRoomRegistry(): void {
+  memoryRegistry.clear()
+  try {
+    globalThis.localStorage?.removeItem(REGISTRY_STORAGE_KEY)
+  } catch (err) {
+    logger.warn('清空通知房间映射失败:', err)
+  }
+}

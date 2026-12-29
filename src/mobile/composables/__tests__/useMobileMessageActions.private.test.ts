@@ -14,7 +14,27 @@ vi.mock('@/composables/chat/useMessage', () => ({
   useMessage: () => ({ handleMsgDelete: vi.fn() })
 }))
 vi.mock('@/stores/domains/chat/chat', () => ({
-  useChatStore: () => ({ getSessionList: vi.fn(async () => ({})), sessionList: [] })
+  useChatStore: () => ({
+    getSessionList: vi.fn(async () => ({})),
+    sessionList: [],
+    updateSession: vi.fn(),
+    updateTotalUnreadCount: vi.fn()
+  })
+}))
+const archiveIsArchived = vi.hoisted(() => vi.fn(() => false))
+const archiveSetArchived = vi.hoisted(() => vi.fn(async () => true))
+vi.mock('@/stores/domains/chat/archive', () => ({
+  useChatArchiveStore: () => ({ isArchived: archiveIsArchived, setArchived: archiveSetArchived })
+}))
+vi.mock('@/composables/common/useWindowSessionReady', () => ({
+  useWindowSessionReady: () => ({ ensureSessionReady: vi.fn(async () => 'ready') })
+}))
+vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
+  sessionOrchestrator: { waitSyncPrepared: vi.fn(async () => {}) }
+}))
+const setRoomNotification = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/services/matrix/notifications/MatrixRoomNotificationService', () => ({
+  matrixRoomNotificationService: { setRoomNotification }
 }))
 vi.mock('@/stores/domains/chat/contacts', () => ({ useContactStore: () => ({ getContactList: vi.fn() }) }))
 vi.mock('@/stores/domains/widget/global', () => ({ useGlobalStore: () => ({ updateGlobalUnreadCount: vi.fn() }) }))
@@ -88,5 +108,31 @@ describe('useMobileMessageActions · 私密聊天', () => {
 
     expect(togglePrivateRoom).not.toHaveBeenCalled()
     expect(close).not.toHaveBeenCalled()
+  })
+
+  it('handleToggleMute 切换免打扰通知规则并关闭长按菜单', async () => {
+    const close = vi.fn()
+    const { handleToggleMute } = useMobileMessageActions({
+      maskHandler: { close },
+      currentLongPressItem: { value: null }
+    })
+
+    await handleToggleMute(item)
+
+    expect(setRoomNotification).toHaveBeenCalledWith('!room:test', 1)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('handleToggleArchive 委托归档 store 持久化 m.tag 并关闭长按菜单', async () => {
+    const close = vi.fn()
+    const { handleToggleArchive } = useMobileMessageActions({
+      maskHandler: { close },
+      currentLongPressItem: { value: null }
+    })
+
+    await handleToggleArchive(item)
+
+    expect(archiveSetArchived).toHaveBeenCalledWith('!room:test', true)
+    expect(close).toHaveBeenCalledTimes(1)
   })
 })

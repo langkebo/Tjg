@@ -7,14 +7,17 @@ import {
   MatrixMsgType,
   MatrixRelType
 } from '@/common/matrixConstants'
-import type { EventType, MatrixEvent, Room } from '@/services/matrix/sdk'
+import type { EventType, MatrixEvent } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { matrixClientService } from '../MatrixClientService'
 import { resolveAuthenticatedDisplayUrl } from '../media/authMediaCache'
 import { MatrixThreadApi } from './MatrixThreadApi'
 import { MatrixThreadState } from './MatrixThreadState'
+import { waitForThreadingReady } from './threadReady'
+import { buildDisplayMessageFromReply, decryptThreadReply } from './threadReplyDisplay'
 import { mergeThreadReplyEvents } from './threadReplyMerge'
+import { loadThreadRootFallback } from './threadRootFallback'
 import { buildThreadsFromTimeline } from './threadTimelineScan'
 import type {
   IContent,
@@ -22,10 +25,9 @@ import type {
   Thread,
   ThreadDisplayMessage,
   ThreadMessage,
-  ThreadReplyResponse,
   ThreadViewData
 } from './threadTypes'
-import { buildDisplayMessage, extractMediaMeta } from './threadUtils'
+import { buildDisplayMessage } from './threadUtils'
 
 export type { Thread, ThreadDisplayMessage } from './threadTypes'
 
@@ -241,9 +243,13 @@ class MatrixThreadService extends BaseMatrixService {
       const detail = await this.api.getRoomThreadViaApi(roomId, threadRootId, true, limit)
       if (detail) {
         total = detail.reply_count ?? total
-        remoteReplies = detail.replies
-          .filter((reply) => !reply.is_redacted)
-          .map((reply) => this.buildDisplayMessageFromReply(room ?? undefined, reply))
+        const visible = detail.replies.filter((reply) => !reply.is_redacted)
+        remoteReplies = await Promise.all(
+          visible.map(async (reply) => {
+            const decrypted = await decryptThreadReply(client, roomId, reply)
+            return buildDisplayMessageFromReply(room ?? undefined, decrypted)
+          })
+        )
       }
     } catch (err) {
       logger.warn(`[MatrixThread] 分页拉取线程回复失败，回退本地缓存: ${err}`)
@@ -263,22 +269,6 @@ class MatrixThreadService extends BaseMatrixService {
   resolveMediaUrl(mxcUrl?: string, size = 320): string | null {
     if (!mxcUrl) return null
     return resolveAuthenticatedDisplayUrl(matrixClientService.getClient(), mxcUrl, size, size)
-  }
-
-  private buildDisplayMessageFromReply(room: Room | undefined, reply: ThreadReplyResponse): ThreadDisplayMessage {
-    const content = reply.content as MessageContent
-    const member = room?.getMember(reply.sender)
-
-    return {
-      eventId: reply.event_id,
-      sender: reply.sender,
-      senderName: member?.name || reply.sender,
-      avatarUrl: member?.getMxcAvatarUrl() || undefined,
-      content: typeof content.body === 'string' ? content.body : '',
-      timestamp: reply.origin_server_ts,
-      inReplyTo: reply.in_reply_to_event_id ?? undefined,
-      ...extractMediaMeta(content)
-    }
   }
 
   /** 获取房间内的所有线程，优先 SDK Thread 列表 */
@@ -388,6 +378,14 @@ class MatrixThreadService extends BaseMatrixService {
   /** 通过 API 标记话题为已读 */
   async markThreadReadViaApi(roomId: string, threadId: string, eventId: string, originServerTs: number) {
     return this.api.markThreadReadViaApi(roomId, threadId, eventId, originServerTs)
+  }
+  /** 刷新或深链进入线程页时回退拉取线程根消息 */
+  async loadThreadRootFallback(roomId: string, rootEventId: string) {
+    return loadThreadRootFallback(roomId, rootEventId)
+  }
+  /** 冷启动/深链进入线程页时等待客户端、线程 manager 扩展与目标房间就绪 */
+  async waitForReady(roomId?: string, timeoutMs = 10000): Promise<void> {
+    await waitForThreadingReady(roomId, timeoutMs)
   }
 }
 

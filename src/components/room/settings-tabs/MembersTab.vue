@@ -117,6 +117,15 @@
                 </n-button>
               </span>
 
+              <n-popconfirm v-if="canMute(member)" @positive-click="handleToggleMute(member)">
+                <template #trigger>
+                  <n-button size="small" quaternary :data-testid="`members-mute-${member.userId}`">
+                    {{ isMuted(member) ? t('room.detail.unmute_member') : t('room.detail.mute_member') }}
+                  </n-button>
+                </template>
+                {{ isMuted(member) ? t('room.detail.unmute_confirm') : t('room.detail.mute_confirm') }}
+              </n-popconfirm>
+
               <n-popconfirm v-if="canModerate(member)" @positive-click="handleKick(member)">
                 <template #trigger>
                   <n-button size="small" quaternary :data-testid="`members-kick-${member.userId}`">
@@ -227,6 +236,26 @@ const canTransferOwner = (member: MatrixRoomMember) => {
   return !isOwnerMember(member)
 }
 
+/** 禁言实现为把成员权限降到 -1（低于 events_default=0，无法再发送消息） */
+const isMuted = (member: MatrixRoomMember) => member.powerLevel < 0
+
+const canMute = (member: MatrixRoomMember) => {
+  if (!canModerate(member) || isAdminMember(member)) return false
+  return member.powerLevel >= -1
+}
+
+async function handleToggleMute(member: MatrixRoomMember) {
+  const muted = isMuted(member)
+  const targetPowerLevel = muted ? 0 : -1
+  try {
+    await matrixRoomMemberFacade.setMemberPowerLevel(props.roomId, member.userId, targetPowerLevel)
+    showFeedback(t(muted ? 'room.detail.unmute_success' : 'room.detail.mute_success'), 'success')
+    await loadMembers()
+  } catch {
+    showFeedback(t(muted ? 'room.detail.unmute_failed' : 'room.detail.mute_failed'), 'error')
+  }
+}
+
 async function loadMembers() {
   loading.value = true
   try {
@@ -256,23 +285,23 @@ async function handleInvite() {
 }
 
 async function handleKick(member: MatrixRoomMember) {
-  try {
-    await matrixRoomActionFacade.kickUser(props.roomId, member.userId)
-    showFeedback(t('room.detail.kick_success'), 'success')
-    await loadMembers()
-  } catch {
+  const ok = await groupStore.kickUser(props.roomId, member.userId)
+  if (!ok) {
     showFeedback(t('room.detail.kick_failed'), 'error')
+    return
   }
+  showFeedback(t('room.detail.kick_success'), 'success')
+  await loadMembers()
 }
 
 async function handleBan(member: MatrixRoomMember) {
-  try {
-    await matrixRoomActionFacade.banUser(props.roomId, member.userId)
-    showFeedback(t('room.detail.ban_success'), 'success')
-    await loadMembers()
-  } catch {
+  const ok = await groupStore.banUser(props.roomId, member.userId)
+  if (!ok) {
     showFeedback(t('room.detail.ban_failed'), 'error')
+    return
   }
+  showFeedback(t('room.detail.ban_success'), 'success')
+  await loadMembers()
 }
 
 async function handleSetAdmin(member: MatrixRoomMember) {

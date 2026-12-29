@@ -247,6 +247,29 @@ export async function ensureRoomNormalForDirectChat(roomId: string): Promise<voi
 }
 
 /**
+ * 清除全部私密房间标记，使历史私密会话恢复为普通会话。
+ *
+ * 清除私密密码时调用：密码与私密设置已被重置，旧房间若继续保留私密标记，
+ * 会卡在「无可用密码配置」门禁里无法进入（实测 F-19 发消息入口被拦回列表）。
+ */
+export async function restoreAllPrivateRoomsToNormal(): Promise<void> {
+  if (matrixClientService.getClient()) {
+    try {
+      await ensurePrivateRoomRegistryReady()
+    } catch (err) {
+      logger.warn('重置私密房间前刷新投影失败:', err)
+    }
+  }
+  for (const roomId of [...cachedRoomIds]) {
+    try {
+      await restoreRoomToNormal(roomId)
+    } catch (err) {
+      logger.warn(`重置私密房间标记失败: ${roomId} — ${err}`)
+    }
+  }
+}
+
+/**
  * 清空私密房间本地投影（登出时调用）。
  *
  * F-22：`tjg:privateRooms:<userId>` 按 uid 隔离，但登出后键仍留在 localStorage，

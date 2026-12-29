@@ -26,10 +26,22 @@
     <!-- 联系人列表 -->
     <div ref="scrollArea" class="flex-1 overflow-y-auto px-16px mt-10px" :style="{ height: scrollHeight + 'px' }">
       <div class="max-h-[calc(100dvh-150px)] overflow-y-auto">
+        <MobileAsyncState v-if="contactsLoading && filteredContacts.length === 0" state="loading" min-height="240px" />
         <MobileAsyncState
-          v-if="showNoContactResult"
+          v-else-if="showNoContactResult"
           state="empty"
           :empty-text="t('mobile_contact.search_no_result')"
+          min-height="240px" />
+        <MobileAsyncState
+          v-else-if="showContactsError"
+          state="error"
+          :error-detail="contactStore.lastFriendError?.message ?? ''"
+          min-height="240px"
+          @retry="retryLoadContacts" />
+        <MobileAsyncState
+          v-else-if="filteredContacts.length === 0"
+          state="empty"
+          :empty-text="t('mobile_contact.empty_contacts')"
           min-height="240px" />
         <van-checkbox-group v-else v-model="selectedList" class="flex flex-col gap-2">
           <div
@@ -49,13 +61,19 @@
               <template #default>
                 <div class="flex items-center gap-10px px-8px py-10px">
                   <img
-                    :src="AvatarUtils.getAvatarUrl(groupStore.getUserInfo(item.userId)?.avatar, 96)"
+                    :src="AvatarUtils.getAvatarUrl(groupStore.getUserInfo(item.userId)?.avatar || item.avatarUrl, 96)"
                     class="size-44px rounded-full object-cover border-(1px solid var(--avatar-border-color))"
                     :alt="t('mobile_contact.avatar.user')"
                     @error="($event.target as HTMLImageElement).src = '/logo.png'" />
                   <div class="flex flex-col leading-tight truncate">
                     <span class="text-14px font-medium truncate">
-                      {{ groupStore.getUserInfo(item.userId)?.name }}
+                      {{
+                        groupStore.getUserInfo(item.userId)?.name ||
+                        item.remark ||
+                        item.displayName ||
+                        item.account ||
+                        item.userId
+                      }}
                     </span>
                     <div class="text-12px text-[--tjg-text-tertiary] flex items-center gap-4px truncate">
                       <template v-if="getUserState(item.userId)">
@@ -114,6 +132,8 @@ import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { OnlineEnum } from '@/enums'
 import MobileAsyncState from '@/mobile/components/common/MobileAsyncState.vue'
+import { matrixSessionService } from '@/services/matrix/auth/MatrixSessionService'
+import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import { matrixRoomCreationService } from '@/services/matrix/room/CreationService'
 import { Preset, Visibility } from '@/services/matrix/sdk'
 import { useChatStore } from '@/stores/domains/chat/chat'
@@ -148,8 +168,35 @@ const keyword = ref('')
 const selectedList = ref<string[]>([])
 
 const scrollHeight = ref(600)
+/** 冷启动直接进入本页时联系人 store 尚未加载：必须在挂载时主动拉取，否则列表空白 */
+const loadingContacts = ref(false)
+const contactsLoading = computed(() => loadingContacts.value || contactStore.isLoading)
+
+const loadContactsOnMount = async () => {
+  if (contactStore.contactsList.length > 0 || contactStore.isLoading) return
+  loadingContacts.value = true
+  try {
+    // 冷启动先等窗口级会话恢复，期间保持 loading 态，避免先闪一屏「暂无联系人」
+    const { useWindowSessionReady } = await import('@/composables/common/useWindowSessionReady')
+    await useWindowSessionReady().ensureSessionReady()
+    await contactStore.getContactList(true)
+  } finally {
+    loadingContacts.value = false
+  }
+}
+
+const retryLoadContacts = async () => {
+  loadingContacts.value = true
+  try {
+    await contactStore.getContactList(true)
+  } finally {
+    loadingContacts.value = false
+  }
+}
+
 onMounted(() => {
   scrollHeight.value = window.innerHeight - 180
+  void loadContactsOnMount()
 })
 
 const filteredContacts = computed(() => {
@@ -164,8 +211,8 @@ const filteredContacts = computed(() => {
   if (!kw) return contactsList
   return contactsList.filter((c) => {
     const info = groupStore.getUserInfo(c.userId)
-    const name = info?.name?.toLowerCase() || ''
-    const account = info?.account?.toLowerCase() || ''
+    const name = (info?.name || c.remark || c.displayName || '').toLowerCase()
+    const account = (info?.account || c.account || '').toLowerCase()
     const userId = String(c.userId).toLowerCase()
     return name.includes(kw) || account.includes(kw) || userId.includes(kw)
   })
@@ -173,6 +220,10 @@ const filteredContacts = computed(() => {
 
 /** 已输入关键词且无匹配联系人：交给 MobileAsyncState 统一渲染空态 */
 const showNoContactResult = computed(() => keyword.value.trim().length > 0 && filteredContacts.value.length === 0)
+/** 无关键词且加载失败：展示错误态 + 重试，不能伪装成「暂无联系人」 */
+const showContactsError = computed(
+  () => !contactStore.isLoading && Boolean(contactStore.lastFriendError) && filteredContacts.value.length === 0
+)
 
 const createGroup = async () => {
   if (selectedList.value.length < 2) {
@@ -201,12 +252,27 @@ const createGroup = async () => {
       )
     })
 
-    if (matchedSession?.roomId) {
-      globalStore.updateCurrentSessionRoomId(matchedSession.roomId)
-      await Promise.all([
-        groupStore.addGroupDetail(matchedSession.roomId),
-        groupStore.getGroupUserList(matchedSession.roomId, true)
-      ])
+    let targetRoomId = matchedSession?.roomId
+
+    // D-04/D-09：Sliding Sync 尚未下发新房间时 sessionList 里查不到刚建的群，
+    // 主动按已创建的 Room 构建会话并写入列表，避免「建群成功但列表不可见」。
+    if (!targetRoomId && resultRoomId) {
+      const createdRoom = matrixClientService.getRoom(resultRoomId)
+      const detail = createdRoom ? matrixSessionService.buildSessionFromRoomPublic(createdRoom, null) : null
+      if (detail) {
+        const { detailId, account, ...sessionBase } = detail
+        chatStore.addSession({
+          ...sessionBase,
+          ...(detailId === undefined ? {} : { detailId }),
+          ...(account === undefined ? {} : { account })
+        })
+      }
+      targetRoomId = resultRoomId
+    }
+
+    if (targetRoomId) {
+      globalStore.updateCurrentSessionRoomId(targetRoomId)
+      await Promise.all([groupStore.addGroupDetail(targetRoomId), groupStore.getGroupUserList(targetRoomId, true)])
     }
 
     resetCreateGroupState()

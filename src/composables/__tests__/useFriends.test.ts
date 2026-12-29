@@ -127,6 +127,27 @@ describe('sortFriendSearchResults', () => {
     const sorted = sortFriendSearchResults(items, 'user', predicates)
     expect(sorted.map((i) => i.uid)).toEqual(['other2', 'other1'])
   })
+
+  it('deduplicates repeated users returned by directory search (C-03)', () => {
+    const items: FriendSearchResult[] = [
+      { uid: 'u1', account: 'dup', name: 'n', avatar: '' },
+      { uid: 'u1', account: 'dup', name: 'n', avatar: '' },
+      { uid: 'u2', account: 'other', name: 'n', avatar: '' },
+      { uid: 'u1', account: 'dup', name: 'n', avatar: '' }
+    ]
+    const sorted = sortFriendSearchResults(items, 'user', predicates)
+    expect(sorted.map((i) => i.uid)).toEqual(['u1', 'u2'])
+  })
+
+  it('deduplicates repeated groups by roomId (C-03)', () => {
+    const items: FriendSearchResult[] = [
+      { roomId: 'r2', account: 'a', name: 'n', avatar: '' },
+      { roomId: 'r2', account: 'a', name: 'n', avatar: '' },
+      { roomId: 'r1', account: 'a', name: 'n', avatar: '' }
+    ]
+    const sorted = sortFriendSearchResults(items, 'group', predicates)
+    expect(sorted.map((i) => i.roomId)).toEqual(['r1', 'r2'])
+  })
 })
 
 // ============================================================================

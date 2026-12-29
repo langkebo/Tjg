@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { resolveFriendListViewState } from '@/components/friend/friendListViewState'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { useWindowSessionReady } from '@/composables/common/useWindowSessionReady'
 import { useFriends } from '@/composables/useFriends'
 import { useContactStore } from '@/stores/domains/chat/contacts'
 import { createLogger } from '@/utils/Logger'
@@ -82,6 +83,9 @@ export function useFriendListLoadState() {
   /** 页面挂载时的首次加载：必须走 useFriends().initialize()（`initialLoading` 只在那里被置 false） */
   const initializePage = async () => {
     try {
+      // 冷启动 client 尚在恢复时先等窗口级会话恢复：期间 initialLoading 保持 true 显示加载态，
+      // 避免同步就绪前先闪一屏「暂无好友」（P3）
+      await useWindowSessionReady().ensureSessionReady()
       // 历史缺陷：这里只调了 contactStore.getContactList()，于是 `initialLoading` 永为 true，
       // 页面永远停在 van-loading，分组与好友行一个都不渲染（好友卡片因此「0 行」）。
       await initializeFriends()
