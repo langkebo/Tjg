@@ -246,8 +246,6 @@ const emptyFilesText = computed(() => {
 
 const fileActions = [
   { name: t('mobile_files.actions.open') },
-  { name: t('mobile_files.actions.save') },
-  { name: t('mobile_files.actions.forward') },
   { name: t('mobile_files.actions.delete'), color: 'var(--tjg-color-danger-500)' }
 ]
 
@@ -287,12 +285,8 @@ async function handleFileClick(file: MobileFile) {
   }
 
   try {
-    const httpUrl = matrixMediaService.getMediaUrl(file.mxcUrl)
-    if (!httpUrl) {
-      showToast({ type: 'fail', message: t('mobile_files.open_failed') })
-      return
-    }
-    const localPath = await fileDownloadStore.downloadFile(httpUrl, file.name || file.id)
+    // 远端扫描返回的已是 http 下载地址，本地消息则是 mxc://；downloadFile 两者都支持
+    const localPath = await fileDownloadStore.downloadFile(file.mxcUrl, file.name || file.id)
     if (!localPath) {
       showToast({ type: 'fail', message: t('mobile_files.open_failed') })
       return
