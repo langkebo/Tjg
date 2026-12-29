@@ -172,7 +172,8 @@ describe('移动端视口高度 dvh 收口', () => {
     'src/mobile/views/my/EncryptionSettings.vue',
     'src/mobile/components/my/MobileApplyList.vue'
   ])('%s 使用 100dvh 并保留 100vh 回退', (path) => {
-    const source = read(path)
+    const scssPath = path.replace(/\.vue$/, '.scss')
+    const source = pathExists(scssPath) ? `${read(path)}\n${read(scssPath)}` : read(path)
     const vh = source.match(/100vh/g) ?? []
     const dvh = source.match(/100dvh/g) ?? []
     // 旧 Android WebView 不认 dvh，声明会被丢弃，必须留一条 vh 兜底

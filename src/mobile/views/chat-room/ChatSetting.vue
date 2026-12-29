@@ -146,17 +146,16 @@ import ChatSettingRoomInfo from '@/mobile/views/chat-room/components/ChatSetting
 import ChatSettingToggles from '@/mobile/views/chat-room/components/ChatSettingToggles.vue'
 import ChatSettingMemberSection from '@/mobile/views/chat-room/setting/ChatSettingMemberSection.vue'
 import router from '@/router'
-import type { UserItem } from '@/services/types'
 import { useAnnouncementStore } from '@/stores/domains/chat/announcement'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useContactStore } from '@/stores/domains/chat/contacts'
-import type { MatrixGroupInfo } from '@/stores/domains/chat/group'
 import { useGroupStore } from '@/stores/domains/chat/group'
 import { useUserStore } from '@/stores/domains/user/user'
 import { useGlobalStore } from '@/stores/domains/widget/global'
 import { AvatarUtils } from '@/utils/AvatarUtils'
 import { createLogger } from '@/utils/Logger'
 import { invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
+import { useChatSettingGroupDetails } from './useChatSettingGroupDetails'
 
 const logger = createLogger('ChatSetting')
 
@@ -186,9 +185,6 @@ if (routeRoomId && globalStore.currentSessionRoomId !== routeRoomId) {
 }
 
 const { currentSessionRoomId } = storeToRefs(globalStore)
-
-type GroupAnnouncementListResponse = Awaited<ReturnType<typeof announcementStore.getGroupAnnouncementList>>
-type GroupAnnouncementListItem = GroupAnnouncementListResponse['records'][number]
 
 const title = computed(() =>
   isGroup.value ? t('mobile_chat_setting.type.group') : t('mobile_chat_setting.type.single_chat')
@@ -222,17 +218,17 @@ const openListManagement = (tab: 'allowlist' | 'denylist') => {
   showListManagement.value = true
 }
 
-const announError = ref(false)
-const announNum = ref(0)
-const isAddAnnoun = ref(false)
-const announList = ref<GroupAnnouncementListItem[]>([])
+const {
+  announError,
+  announList,
+  groupInfo,
+  groupInfoLoadFailed,
+  avatarValue,
+  handleLoadGroupAnnoun,
+  loadGroupDetails
+} = useChatSettingGroupDetails({ logger, globalStore, groupStore, announcementStore, isLord, isAdmin })
 
-const groupInfo = ref<MatrixGroupInfo | null>(null)
-/** 群资料读取失败标记：失败时不能把 null 当成「无群名」渲染 */
-const groupInfoLoadFailed = ref(false)
-const avatarValue = ref('')
 const initialRoomRemark = ref('')
-const options = ref<Array<{ name: string; src: string }>>([])
 const { currentSession: activeItem } = storeToRefs(globalStore)
 const friend = computed(() => contactStore.contactsList.find((item) => item.userId === activeItem.value?.detailId))
 
@@ -377,77 +373,6 @@ const clickInfo = () => {
       return
     }
     router.push(`/mobile/mobileFriends/friendInfo/${detailId}`)
-  }
-}
-
-const handleLoadGroupAnnoun = async () => {
-  const roomId = globalStore.currentSessionRoomId
-  if (!roomId) {
-    logger.error('No roomId for current session')
-    return
-  }
-  announError.value = false
-  isAddAnnoun.value = isLord.value || isAdmin.value
-  try {
-    const data = await announcementStore.getGroupAnnouncementList(roomId, 1, 10)
-    // store 内部吞掉异常、只置失败标志，返回值永远是真值对象，必须读回标志判断
-    announError.value = announcementStore.announError
-    if (announError.value) {
-      // 保留已加载的列表，避免失败时把公告清空伪装成「暂无公告」
-      return
-    }
-    if (data) {
-      announList.value = data.records
-      if (announList.value && announList.value.length > 0) {
-        const topAnnouncement = announList.value.find((item) => item.top)
-        if (topAnnouncement) {
-          announList.value = [topAnnouncement, ...announList.value.filter((item) => !item.top)]
-        }
-      }
-      announNum.value = data.total
-    }
-  } catch (error) {
-    logger.error('Failed to load group announcements:', error)
-    announError.value = true
-  }
-}
-
-/** 读取群资料与成员；失败或返回空时置错误态，由子组件提供重试入口 */
-const loadGroupDetails = async () => {
-  const roomId = globalStore.currentSessionRoomId
-  groupInfoLoadFailed.value = false
-  try {
-    const response = await groupStore.loadGroupInfo(roomId)
-    await groupStore.loadRoomMembers(roomId, true)
-
-    if (!response) {
-      groupInfoLoadFailed.value = true
-      return
-    }
-
-    groupInfo.value = response
-    avatarValue.value = response.avatar || response.avatarUrl || ''
-    await fetchGroupMembers(roomId)
-  } catch (error) {
-    logger.error('Failed to fetch group details:', error)
-    groupInfoLoadFailed.value = true
-  }
-}
-
-const fetchGroupMembers = async (roomId: string) => {
-  try {
-    const userList = groupStore.getUserListByRoomId(roomId)
-    const memberDetails = userList.map((member: UserItem) => {
-      const userInfo = groupStore.getUserInfo(member.uid)!
-      return {
-        name: userInfo.name || member.name || member.uid,
-        src: userInfo.avatar || member.avatar
-      }
-    })
-
-    options.value = memberDetails
-  } catch (error) {
-    logger.error('Failed to fetch group members:', error)
   }
 }
 

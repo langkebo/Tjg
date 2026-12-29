@@ -1,7 +1,6 @@
 import { debug, error, info, trace, warn } from '@tauri-apps/plugin-log'
 import { serializeLogArg, toErrorDescriptor } from '@/utils/logArgSerialize'
 import {
-  CONSOLE_STYLES,
   DEDUP_CACHE_SIZE,
   DEDUP_WINDOW_ERROR_MS,
   DEDUP_WINDOW_MS,
@@ -14,8 +13,14 @@ import {
   type ThrottleTracker
 } from './loggerConfig'
 
-export type { LogLevel } from './loggerConfig'
-export { LogLevelPriority } from './loggerConfig'
+export { type LogLevel, LogLevelPriority } from './loggerConfig'
+export const CONSOLE_STYLES: Record<string, string> = {
+  trace: 'color: #888',
+  debug: 'color: #4a9eff',
+  info: 'color: #00c853',
+  warn: 'color: #ff9800; font-weight: bold',
+  error: 'color: #f44336; font-weight: bold'
+}
 
 export class Logger {
   private context: string

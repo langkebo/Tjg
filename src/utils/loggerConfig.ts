@@ -26,14 +26,6 @@ export interface ThrottleTracker {
   windowStart: number
 }
 
-export const CONSOLE_STYLES: Record<string, string> = {
-  trace: 'color: #888',
-  debug: 'color: #4a9eff',
-  info: 'color: #00c853',
-  warn: 'color: #ff9800; font-weight: bold',
-  error: 'color: #f44336; font-weight: bold'
-}
-
 let envLogLevel: LogLevel | null = null
 
 function resolveEnvLogLevel(): LogLevel {

@@ -24,11 +24,13 @@ export class FriendRequestPoller {
 
   constructor(private readonly options: FriendRequestPollerOptions) {}
 
+  /** 启动好友请求轮询（会先停止已有定时器）。 */
   start(): void {
     this.stop()
     this.scheduleNextPoll()
   }
 
+  /** 停止好友请求轮询并清理定时器。 */
   stop(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer)

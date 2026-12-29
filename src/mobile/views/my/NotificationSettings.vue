@@ -204,6 +204,7 @@ import { showToast } from 'vant'
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useWindowSessionReady } from '@/composables/common/useWindowSessionReady'
 import { useNotificationDisplayPreferences } from '@/composables/settings/useNotificationDisplayPreferences'
 import { useSystemNotificationPermission } from '@/composables/settings/useSystemNotificationPermission'
 import type { IPushRule } from '@/services/matrix/notifications/MatrixPushService'
@@ -285,6 +286,8 @@ const priorityLabel = computed(() => t(`mobile_notifications.priority_${priority
 onMounted(async () => {
   reloadDisplayPreferences()
   keywordsInput.value = keywordsText.value
+  // 冷启动直接进入通知设置时客户端可能尚未初始化，先等待会话恢复再读推送规则
+  await useWindowSessionReady().ensureSessionReady()
   await loadPushRules()
 })
 

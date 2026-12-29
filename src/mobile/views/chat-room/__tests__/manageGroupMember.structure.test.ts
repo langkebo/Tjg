@@ -5,6 +5,7 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf
 
 const manageSource = read('../ManageGroupMember.vue')
 const inviteSource = read('../MobileInviteGroupMember.vue')
+const rolesSource = read('../groupMemberRoles.ts')
 
 describe('ManageGroupMember 移动端结构', () => {
   it('不再依赖桌面组件与运行时平台判断', () => {
@@ -16,7 +17,8 @@ describe('ManageGroupMember 移动端结构', () => {
 
   it('按 store 的 roleId 编码筛选普通成员', () => {
     // group store 写入 0 群主 / 1 管理员 / 2 普通成员，RoleEnum.NORMAL(=3) 与之不等
-    expect(manageSource).toContain('ROLE_ID_NORMAL_MEMBER = 2')
+    expect(rolesSource).toContain('ROLE_ID_NORMAL_MEMBER = 2')
+    expect(manageSource).toContain('ROLE_ID_NORMAL_MEMBER')
     expect(manageSource).not.toContain('RoleEnum.NORMAL')
   })
 

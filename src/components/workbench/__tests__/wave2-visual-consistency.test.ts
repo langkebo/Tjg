@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = resolve(__dirname, '..', '..', '..', '..')
 const THREAD_PANEL_PATH = resolve(ROOT, 'src/components/thread/ThreadPanel.vue')
+const THREAD_PANEL_SCSS_PATH = resolve(ROOT, 'src/components/thread/ThreadPanel.scss')
 const BOT_PATH = resolve(ROOT, 'src/components/rightBox/chatBox/Bot.vue')
 
 function readSource(p: string): string {
@@ -24,7 +25,7 @@ function readSource(p: string): string {
 
 describe('Wave 2 - 问题 4：3px 强调指示条变量命名一致性', () => {
   describe('Tracer Bullet 1：ThreadPanel.vue', () => {
-    const source = readSource(THREAD_PANEL_PATH)
+    const source = `${readSource(THREAD_PANEL_PATH)}\n${readSource(THREAD_PANEL_SCSS_PATH)}`
 
     it('3px 指示条应使用 var(--tjg-color-primary-500)（非旧别名 --color-primary）', () => {
       // 提取 border-left: 3px ... 的声明

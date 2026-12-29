@@ -295,8 +295,6 @@ import MobileDeviceVerifyDialog from '#/components/encryption/MobileDeviceVerify
 import MobileSecureBackupDialog from '#/components/encryption/MobileSecureBackupDialog.vue'
 import MobilePrivateChatSection from '#/components/settings/MobilePrivateChatSection.vue'
 import { useSecuritySettings } from '@/composables/encryption/useSecuritySettings'
-import { useRefreshOnReactivate } from '@/mobile/composables/useRefreshOnReactivate'
-import { matrixAccountService } from '@/services/matrix/user/MatrixAccountService'
 import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { createLogger } from '@/utils/Logger'
@@ -310,6 +308,7 @@ import {
 } from './settingsRoutes'
 import { useMobileKeyTransfer } from './useMobileKeyTransfer'
 import { useMobilePrivacyToggles } from './useMobilePrivacyToggles'
+import { useMobileSecurityDetails } from './useMobileSecurityDetails'
 
 const logger = createLogger('SecuritySettings')
 
@@ -317,8 +316,6 @@ const { t } = useI18n()
 const router = useRouter()
 useLoginFlow()
 
-const deviceCount = ref('0')
-const ignoredUsersCount = ref('0')
 // 交叉签名 / 密钥备份状态统一取自 useSecuritySettings（与桌面 Settings → 安全页同一实现），
 // 不再直连 matrixCryptoService.getCryptoStatus()，避免两端各维护一套判定（S9）
 const {
@@ -329,6 +326,9 @@ const {
   exportRecoveryKeys,
   importRecoveryKeys
 } = useSecuritySettings()
+
+const { deviceCount, ignoredUsersCount, crossSigningStatus, keyBackupStatus, onSecureBackupComplete } =
+  useMobileSecurityDetails({ t, logger, refreshEncryptionStatus, crossSigningEnabled, keyBackupEnabled, backupTrust })
 
 const {
   showOnlineStatus,
@@ -360,41 +360,6 @@ const currentDeviceId = computed(() => matrixStore.deviceId ?? '')
 function onDeviceVerified() {
   showToast(t('verification.result.success_title'))
 }
-function onSecureBackupComplete() {
-  void loadSecurityInfo()
-}
-
-const crossSigningStatus = computed(() => {
-  return crossSigningEnabled.value
-    ? t('mobile_security.cross_signing_enabled')
-    : t('mobile_security.cross_signing_disabled')
-})
-
-const keyBackupStatus = computed(() => {
-  if (!keyBackupEnabled.value) return t('mobile_security.key_backup_disabled')
-  if (backupTrust.value.level === 'degraded') return t('mobile_security.key_backup_degraded')
-  return t('mobile_security.key_backup_enabled')
-})
-
-// 首次挂载加载；切 Tab 回来（keep-alive activate）时刷新计数。
-// loadSecurityInfo 不驱动整页 loading，无需 silent 参数。
-useRefreshOnReactivate(loadSecurityInfo)
-
-async function loadSecurityInfo() {
-  try {
-    const devices = await matrixAccountService.getDevices()
-    deviceCount.value = devices.length.toString()
-
-    const ignoredUsers = await matrixAccountService.getIgnoredUsers()
-    ignoredUsersCount.value = ignoredUsers.length.toString()
-  } catch (error) {
-    logger.error('Failed to load security details', error)
-  }
-
-  // 加密/备份状态统一由 useSecuritySettings 汇总（内部 Promise.allSettled，单项失败不影响其余项）
-  await refreshEncryptionStatus()
-}
-
 /**
  * 注销改为独立页面完成三重确认（后果确认 -> MXID 校验 -> 最终确认）。
  *

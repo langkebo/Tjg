@@ -343,8 +343,6 @@
 </template>
 <script setup lang="ts">
 import { vOnLongPress } from '@vueuse/components'
-import type { Component } from 'vue'
-import { defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MessageLockBadge from '@/components/atomic/MessageLockBadge.vue'
 import BurnMessage from '@/components/burn/BurnMessage.vue'
@@ -373,32 +371,14 @@ import { collectMediaUrls } from '@/utils/burnMedia'
 import { isMessageMultiSelectEnabled } from '@/utils/MessageSelect'
 import { arrayAt } from '@/utils/webCompat'
 import DecryptionFailureCard from './DecryptionFailureCard.vue'
-import Emoji from './Emoji.vue'
-import Image from './Image.vue'
 import MessageActionBar from './MessageActionBar.vue'
 import ReactionChips from './ReactionChips.vue'
 import ReactionPicker from './ReactionPicker.vue'
-import RecallMessage from './special/RecallMessage.vue'
-import SystemMessage from './special/SystemMessage.vue'
-import Text from './Text.vue'
+import { createRenderMessageComponents, hasBubble, isSpecialMsgType } from './renderMessageComponents'
 import TjgMessageMeta from './TjgMessageMeta.vue'
 import { useMessageActions } from './useMessageActions'
 import { useMessageContextMenu } from './useMessageContextMenu'
 import { type MessageUserInput, useMessageUser } from './useMessageUser'
-
-const Announcement = defineAsyncComponent(() => import('./Announcement.vue'))
-const AudioCall = defineAsyncComponent(() => import('./AudioCall.vue'))
-const Beacon = defineAsyncComponent(() => import('./Beacon.vue'))
-const File = defineAsyncComponent(() => import('./File.vue'))
-const LinkPreview = defineAsyncComponent(() => import('./LinkPreview.vue'))
-const Location = defineAsyncComponent(() => import('./Location.vue'))
-const MergeMessage = defineAsyncComponent(() => import('./MergeMessage.vue'))
-const BeaconMobile = defineAsyncComponent(() => import('#/components/chat-room/BeaconMessage.vue'))
-const LocationMobile = defineAsyncComponent(() => import('#/components/chat-room/LocationMessage.vue'))
-const BotMessage = defineAsyncComponent(() => import('./special/BotMessage.vue'))
-const Video = defineAsyncComponent(() => import('./Video.vue'))
-const VideoCall = defineAsyncComponent(() => import('./VideoCall.vue'))
-const Voice = defineAsyncComponent(() => import('./Voice.vue'))
 
 type ShowablePopover = {
   setShow: (show: boolean) => void
@@ -644,45 +624,7 @@ const handleOpenThread = (eventId: string) => {
 
 defineExpose({ isThreadReply, handleOpenThread })
 
-// 移动端/桌面端位置与 beacon 渲染组件选择收拢到单一 computed（平台常量，运行时不变），
-// 与上方 ThreadIndicator 的移动端覆盖模式一致，避免在 componentMap 里散落平台内联分支。
-const LocationComponent = computed(() => (isMobileRef.value ? LocationMobile : Location))
-const BeaconComponent = computed(() => (isMobileRef.value ? BeaconMobile : Beacon))
-
-const componentMap = computed<Partial<Record<MsgEnum, Component>>>(() => ({
-  [MsgEnum.TEXT]: Text,
-  [MsgEnum.IMAGE]: Image,
-  [MsgEnum.EMOJI]: Emoji,
-  [MsgEnum.VIDEO]: Video,
-  [MsgEnum.VOICE]: Voice,
-  [MsgEnum.FILE]: File,
-  [MsgEnum.NOTICE]: Announcement,
-  [MsgEnum.VIDEO_CALL]: VideoCall,
-  [MsgEnum.AUDIO_CALL]: AudioCall,
-  [MsgEnum.SYSTEM]: SystemMessage,
-  [MsgEnum.RECALL]: RecallMessage,
-  [MsgEnum.BOT]: BotMessage,
-  [MsgEnum.MERGE]: MergeMessage,
-  [MsgEnum.LOCATION]: LocationComponent.value,
-  [MsgEnum.BEACON]: BeaconComponent.value,
-  [MsgEnum.LINK_PREVIEW]: LinkPreview
-}))
-
-const isSpecialMsgType = (type: number): boolean => {
-  return (
-    type === MsgEnum.IMAGE ||
-    type === MsgEnum.EMOJI ||
-    type === MsgEnum.NOTICE ||
-    type === MsgEnum.VIDEO ||
-    type === MsgEnum.FILE ||
-    type === MsgEnum.MERGE ||
-    type === MsgEnum.LOCATION
-  )
-}
-
-const hasBubble = (type: MsgEnum) => {
-  return !(type === MsgEnum.RECALL || type === MsgEnum.SYSTEM || type === MsgEnum.BOT)
-}
+const componentMap = createRenderMessageComponents(isMobileRef)
 
 useMitt.on(`${MittEnum.INFO_POPOVER}-Main`, (event: { uid: string }) => {
   const messageId = event.uid

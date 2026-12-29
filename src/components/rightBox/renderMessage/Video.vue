@@ -162,6 +162,7 @@ import { extractFileName, formatBytes } from '@/utils/Formatting.ts'
 import { createLogger } from '@/utils/Logger'
 import { safeExistsPath } from '@/utils/PathUtil'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
+import { resolveVideoImageSize } from './videoRenderSize'
 
 const logger = createLogger('Video')
 const { openVideoViewer, getLocalVideoPath, checkVideoDownloaded } = useVideoViewer()
@@ -293,39 +294,14 @@ const localVideoThumbSrc = ref<string | null>(null)
 const loadedThumbWidth = ref(0)
 const loadedThumbHeight = ref(0)
 
-const imageStyle = computed(() => {
-  // 优先使用加载后的图片尺寸（更准确），如果没有则使用 props 中的原始尺寸
-  let width = loadedThumbWidth.value || props.body?.thumbWidth
-  let height = loadedThumbHeight.value || props.body?.thumbHeight
-
-  // 基础最大尺寸配置
-  const BASE_MAX_WIDTH = MAX_WIDTH
-  // 纵向视频固定尺寸（PC 高度再减 30px）
-  const VERTICAL_MAX_WIDTH = isMobilePlatform.value ? 170 : 150
-  const VERTICAL_MAX_HEIGHT = isMobilePlatform.value ? 300 : 290
-  // 横向视频固定尺寸（保持横向，不变成正方形或纵向）
-  const HORIZONTAL_FIXED_WIDTH = isMobilePlatform.value ? 350 : 320
-  const HORIZONTAL_FIXED_HEIGHT = isMobilePlatform.value ? 160 : 170
-
-  // 如果没有原始尺寸，使用默认尺寸
-  if (!width || !height) {
-    width = HORIZONTAL_FIXED_WIDTH
-    height = HORIZONTAL_FIXED_HEIGHT
-  }
-
-  const isVertical = height > width
-
-  // 固定尺寸：纵向与横向分别锁定宽高，避免横向变成正方形或纵向
-  const limitedHorizontalWidth = Math.min(HORIZONTAL_FIXED_WIDTH, BASE_MAX_WIDTH)
-  const limitedVerticalWidth = Math.min(VERTICAL_MAX_WIDTH, BASE_MAX_WIDTH)
-  const finalWidth = isVertical ? limitedVerticalWidth : limitedHorizontalWidth
-  const finalHeight = isVertical ? VERTICAL_MAX_HEIGHT : HORIZONTAL_FIXED_HEIGHT
-  // 向上取整避免小数导致的抖动
-  return {
-    width: `${Math.ceil(finalWidth)}px`,
-    height: `${Math.ceil(finalHeight)}px`
-  }
-})
+const imageStyle = computed(() =>
+  resolveVideoImageSize({
+    width: loadedThumbWidth.value || props.body?.thumbWidth,
+    height: loadedThumbHeight.value || props.body?.thumbHeight,
+    isMobile: isMobilePlatform.value,
+    maxWidth: MAX_WIDTH
+  })
+)
 
 // 处理图片加载完成，获取实际宽高
 const handleImageLoad = (e: Event) => {

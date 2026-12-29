@@ -196,34 +196,26 @@
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { darkTheme, type FormInst, lightTheme } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import { resolveDisplayMessage, toAppError } from '@/common/errors'
 import SmsCaptchaField from '@/components/auth/SmsCaptchaField.vue'
 import { isValidSmsCode, isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSessionActions } from '@/composables/user/useSessionActions'
-import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend'
+import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
 import { useCountdown } from '@/shared/composables/useCountdown'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
 import { commonEmailDomains, getShow, noSideSpace } from './registerFormHelpers'
 import { useRegisterFlows } from './useRegisterFlows'
+import { useRegisterSubmit } from './useRegisterSubmit'
 
 const logger = createLogger('Register')
-const {
-  register: registerAccount,
-  registerWithCaptcha,
-  requestEmailToken,
-  submitEmailToken,
-  restoreWithAccessToken,
-  loginWithPassword,
-  completeDesktopLoginTransition
-} = useSessionActions()
+const sessionActions = useSessionActions()
+const { requestEmailToken } = sessionActions
 
 import { useWindow } from '@/composables/common/useWindow'
 import router from '@/router'
 import type { RegisterUserReq } from '@/services/types.ts'
 import { useSettingStore } from '@/stores/domains/settings/setting'
-import { padZero } from '@/utils/StringUtils'
 import {
   validateAlphaNumeric,
   validatePasswordMinLength,
@@ -508,132 +500,25 @@ const handleStepAction = async () => {
   }
 }
 
-const getErrorMessage = (error: unknown, fallback: string) => {
-  // 按 errcode 映射为本地化文案；无映射时不再直接抛 SDK 英文原文
-  const appError = toAppError(error)
-  return appError.i18nKey ? resolveDisplayMessage(appError, t) : fallback
-}
-
-const finishRegistrationAndEnterHome = async (registerResult: Awaited<ReturnType<typeof registerAccount>>) => {
-  const account = info.nickName.trim()
-  const displayName = account
-
-  if (registerResult.user_id && registerResult.access_token) {
-    saveMatrixSessionEndpointConfig({
-      homeserverUrl: matrixEndpointConfig.homeserverUrl,
-      identityServerUrl: matrixEndpointConfig.identityServerUrl
-    })
-    await restoreWithAccessToken({
-      uid: registerResult.user_id,
-      accessToken: registerResult.access_token,
-      refreshToken: registerResult.refresh_token,
-      account,
-      displayName,
-      avatar: info.avatar,
-      client: 'PC',
-      persistTokens: true,
-      bootstrapAfterRestore: true
-    })
-  } else {
-    await loginWithPassword({
-      username: account,
-      password: info.password,
-      homeserverUrl: matrixEndpointConfig.homeserverUrl,
-      identityServerUrl: matrixEndpointConfig.identityServerUrl,
-      deviceName: 'Tjg Client',
-      account,
-      displayName,
-      avatar: info.avatar,
-      client: 'PC'
-    })
-  }
-
-  await completeDesktopLoginTransition()
-}
-
 const startSendCodeCountdown = () => {
   startCountdown(60)
 }
 
-/** 生成随机头像 */
-const generateRandomAvatar = () => {
-  const avatarNum = Math.floor(Math.random() * 21) + 1
-  return padZero(avatarNum, 3)
-}
-
-/** 无邮箱直接注册 */
-const handleDirectRegister = async () => {
-  registerLoading.value = true
-  try {
-    info.systemType = GENERAL_USER_SYSTEM_TYPE
-    info.avatar = generateRandomAvatar()
-
-    const registerResult = await registerAccount(info.nickName.trim(), info.password)
-    await finishRegistrationAndEnterHome(registerResult)
-    showFeedback(t('auth.register.messages.register_success'), 'success')
-  } catch (error) {
-    showFeedback(getErrorMessage(error, t('auth.register.messages.register_fail')), 'error')
-  } finally {
-    registerLoading.value = false
-  }
-}
-
-/** 短信验证码注册：captcha_id + code 由后端 /register 单次校验消费 */
-const handleSmsCaptchaRegister = async () => {
-  registerLoading.value = true
-  try {
-    info.systemType = GENERAL_USER_SYSTEM_TYPE
-    info.avatar = generateRandomAvatar()
-
-    const registerResult = await registerWithCaptcha(
-      info.nickName.trim(),
-      info.password,
-      smsCaptchaId.value.trim(),
-      smsCode.value.trim()
-    )
-    await finishRegistrationAndEnterHome(registerResult)
-    showFeedback(t('auth.register.messages.register_success'), 'success')
-  } catch (error) {
-    showFeedback(getErrorMessage(error, t('auth.register.messages.register_fail')), 'error')
-  } finally {
-    registerLoading.value = false
-  }
-}
-
-/** 邮箱注册 */
-const register = async () => {
-  registerLoading.value = true
-
-  info.email = info.email.trim()
-  info.code = emailCode.value.trim()
-  info.confirmPassword = confirmPassword.value
-
-  try {
-    info.systemType = GENERAL_USER_SYSTEM_TYPE
-    info.avatar = generateRandomAvatar()
-
-    if (emailSessionId.value && emailClientSecret.value && info.code) {
-      await submitEmailToken(info.code, emailClientSecret.value, emailSessionId.value)
-    }
-
-    const registerResult = await registerAccount(
-      info.nickName.trim(),
-      info.password,
-      emailSessionId.value || undefined,
-      emailSessionId.value ? 'm.login.email.identity' : undefined,
-      undefined,
-      emailClientSecret.value || undefined
-    )
-    await finishRegistrationAndEnterHome(registerResult)
-    showFeedback(t('auth.register.messages.register_success'), 'success')
-
-    emailCodeModal.value = false
-  } catch (error) {
-    showFeedback(getErrorMessage(error, t('auth.register.messages.register_fail')), 'error')
-  } finally {
-    registerLoading.value = false
-  }
-}
+const { getErrorMessage, handleDirectRegister, handleSmsCaptchaRegister, register } = useRegisterSubmit({
+  t,
+  info,
+  emailCode,
+  emailCodeModal,
+  emailSessionId,
+  emailClientSecret,
+  registerLoading,
+  confirmPassword,
+  smsCaptchaId,
+  smsCode,
+  matrixEndpointConfig,
+  showFeedback,
+  sessionActions
+})
 
 onMounted(async () => {
   if (hasTauriRuntime()) {
