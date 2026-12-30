@@ -129,6 +129,24 @@ describe('useLocationStore', () => {
       expect(mockStartWatchingPosition).toHaveBeenCalledTimes(1)
     })
 
+    it('传入已获取的初始位置时直接复用，不重复请求定位', async () => {
+      vi.mocked(matrixBeaconService.createBeacon).mockResolvedValue(BEACON)
+      vi.mocked(matrixBeaconService.updateBeaconLocation).mockResolvedValue(LOCATION_EVENT)
+
+      const store = useLocationStore()
+      await store.startLiveShare('!room:id', '实时位置共享', undefined, LOCATION)
+
+      expect(matrixLocationService.getCurrentPosition).not.toHaveBeenCalled()
+      expect(matrixBeaconService.updateBeaconLocation).toHaveBeenCalledWith({
+        roomId: '!room:id',
+        beaconInfoEventId: '$beacon1',
+        latitude: 39.9042,
+        longitude: 116.4074,
+        uncertainty: 12
+      })
+      expect(store.currentLocation).toEqual(LOCATION)
+    })
+
     it('启动位置监听并周期发布最新位置，停止后清理监听与定时器', async () => {
       const stopWatch = vi.fn()
       let onUpdate: ((position: GeolocationPosition) => void) | undefined

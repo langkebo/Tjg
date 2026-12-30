@@ -2,7 +2,9 @@ import { storeToRefs } from 'pinia'
 import type { Ref } from 'vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useI18nGlobal } from '@/services/i18n'
+import { type LocationData, matrixLocationService } from '@/services/matrix/media/MatrixLocationService'
 import { useLocationStore } from '@/stores/domains/chat/location'
+import { getGeolocationErrorCode } from '@/utils/geolocationAdapter'
 import { createLogger } from '@/utils/Logger'
 
 interface Options {
@@ -38,6 +40,20 @@ export const useMsgInputLocationShare = ({ currentSessionRoomId }: Options) => {
     }
   }
 
+  /** 将定位失败映射为可读的本地化错误信息（权限拒绝/位置不可用/超时） */
+  const resolveLocationError = (error: unknown): string => {
+    switch (getGeolocationErrorCode(error)) {
+      case 1:
+        return t('message.location.hook.permission_denied')
+      case 2:
+        return t('message.location.hook.position_unavailable')
+      case 3:
+        return t('message.location.hook.timeout')
+      default:
+        return t('message.beacon.failed')
+    }
+  }
+
   const handleBeaconClick = async () => {
     if (!currentSessionRoomId.value) return
 
@@ -47,8 +63,23 @@ export const useMsgInputLocationShare = ({ currentSessionRoomId }: Options) => {
       return
     }
 
+    // 定位不可用（含系统权限被拒绝）时不得开启共享，否则会写入无位置的 beacon_info
+    let initialLocation: LocationData
     try {
-      await locationStore.startLiveShare(currentSessionRoomId.value, t('chat.beacon.live_location'))
+      initialLocation = await matrixLocationService.getCurrentPosition()
+    } catch (error) {
+      logger.error('Failed to obtain location before starting Beacon:', error)
+      showFeedback(resolveLocationError(error), 'error')
+      return
+    }
+
+    try {
+      await locationStore.startLiveShare(
+        currentSessionRoomId.value,
+        t('chat.beacon.live_location'),
+        undefined,
+        initialLocation
+      )
       showFeedback(t('message.beacon.started'), 'success')
     } catch (error) {
       logger.error('Failed to start Beacon:', error)

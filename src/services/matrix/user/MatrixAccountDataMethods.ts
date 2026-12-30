@@ -19,9 +19,6 @@ import { type AuthData, MatrixAccountProfileDeviceMethods } from './MatrixAccoun
 
 const logger = createLogger('MatrixAccountService')
 
-/** 必须确认写入的账号数据路径等待 `/sync` 回显的上限（毫秒），避免 sync 停止时无限挂起 */
-const ACCOUNT_DATA_ECHO_TIMEOUT_MS = 10_000
-
 /** 旧版本账号级策略 key；与后端房间级表名同名，仅用于一次性迁移读取。 */
 const LEGACY_INVITE_POLICY_ACCOUNT_DATA_TYPE = 'im.hula.invite_blocklist'
 
@@ -169,19 +166,14 @@ export abstract class MatrixAccountDataMethods extends MatrixAccountProfileDevic
 
     try {
       const ignoredUsers = userIds.map((userId) => ({ user_id: userId }))
-      await client.setAccountData(
-        'm.ignored_user_list',
-        { ignored_users: ignoredUsers },
-        { echoTimeoutMs: ACCOUNT_DATA_ECHO_TIMEOUT_MS }
-      )
+      // 不等待 /sync 回显：滑动同步下 account_data 回显可能延迟或缺失，
+      // 等待会超时并让设置页误判失败、回滚 UI（与服务端实际值不一致）。
+      // HTTP 200 即服务端已写入，读取路径始终走 getAccountDataFromServer。
+      await client.setAccountData('m.ignored_user_list', { ignored_users: ignoredUsers }, { waitForEcho: false })
       logger.info(`[MatrixAccount] 设置忽略用户列表成功: ${userIds.length} 个`)
       return true
     } catch (err) {
-      if (err instanceof AccountDataEchoTimeoutError) {
-        logger.warn(`[MatrixAccount] 设置忽略用户列表回显超时（服务端已写入）: ${err}`)
-      } else {
-        logger.error(`[MatrixAccount] 设置忽略用户列表失败: ${err}`)
-      }
+      logger.error(`[MatrixAccount] 设置忽略用户列表失败: ${err}`)
       throw err
     }
   }
@@ -255,20 +247,15 @@ export abstract class MatrixAccountDataMethods extends MatrixAccountProfileDevic
     const normalized = normalizeInvitePolicy(policy)
 
     try {
-      await client.setAccountData(
-        INVITE_POLICY_ACCOUNT_DATA_TYPE,
-        { ...normalized },
-        { echoTimeoutMs: ACCOUNT_DATA_ECHO_TIMEOUT_MS }
-      )
+      // 不等待 /sync 回显：滑动同步下 account_data 回显可能延迟或缺失，
+      // 等待会超时并让好友/隐私设置页误判保存失败、回滚 UI（与服务端实际值不一致）。
+      // HTTP 200 即服务端已写入，策略读取始终以服务端/本地缓存为准。
+      await client.setAccountData(INVITE_POLICY_ACCOUNT_DATA_TYPE, { ...normalized }, { waitForEcho: false })
       cacheInvitePolicy(normalized, client.getUserId())
       logger.info(`[MatrixAccount] 设置邀请策略成功: mode=${normalized.mode}`)
       return true
     } catch (err) {
-      if (err instanceof AccountDataEchoTimeoutError) {
-        logger.warn(`[MatrixAccount] 设置邀请策略回显超时（服务端已写入）: ${err}`)
-      } else {
-        logger.error(`[MatrixAccount] 设置邀请策略失败: ${err}`)
-      }
+      logger.error(`[MatrixAccount] 设置邀请策略失败: ${err}`)
       throw err
     }
   }

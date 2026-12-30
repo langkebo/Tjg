@@ -3,6 +3,11 @@ import { MatrixClientRoom } from '@/services/matrix/MatrixClientRoom'
 
 // ---- 依赖 mock（白盒：不依赖真实 SDK / 网络）-----------------------------------
 
+const safeGetMock = vi.hoisted(() => vi.fn())
+vi.mock('@/services/matrix/MatrixRequestHelper', () => ({
+  safeGet: safeGetMock
+}))
+
 vi.mock('@/utils/Logger', () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn() })
 }))
@@ -55,6 +60,7 @@ describe('MatrixClientRoom', () => {
     service = made.service
     client = made.client
     connectionManager = made.connectionManager
+    safeGetMock.mockReset()
   })
 
   afterEach(() => {
@@ -141,6 +147,78 @@ describe('MatrixClientRoom', () => {
     it('joinRoom 抛出错误时向上抛出', async () => {
       client.joinRoom.mockRejectedValue(new Error('join failed'))
       await expect(service.joinRoom('!r:hs')).rejects.toThrow('join failed')
+    })
+
+    it('接受邀请后从服务端刷新完整房间状态，避免成员状态停留在 invite', async () => {
+      const setStateEvents = vi.fn()
+      const setJoinedMemberCount = vi.fn()
+      const recalculate = vi.fn()
+      let membershipHandler: ((room: unknown, membership: string) => void) | undefined
+      const room = makeRoom({
+        getMyMembership: vi.fn(() => 'invite'),
+        getLiveTimeline: vi.fn(() => ({
+          getState: vi.fn(() => ({ setStateEvents, setJoinedMemberCount }))
+        })),
+        recalculate,
+        on: vi.fn((_event: string, handler: (room: unknown, membership: string) => void) => {
+          membershipHandler = handler
+        })
+      })
+      client.joinRoom.mockResolvedValue(undefined)
+      client.getRoom.mockReturnValue(room)
+      safeGetMock.mockResolvedValue([
+        {
+          type: 'm.room.member',
+          state_key: '@alice:hs',
+          sender: '@alice:hs',
+          event_id: '$e1',
+          origin_server_ts: 1,
+          content: { membership: 'join' }
+        },
+        {
+          type: 'm.room.member',
+          state_key: '@bob:hs',
+          sender: '@bob:hs',
+          event_id: '$e2',
+          origin_server_ts: 2,
+          content: { membership: 'join' }
+        }
+      ])
+
+      const result = await service.joinRoom('!r:hs')
+
+      expect(result).toBe(room)
+      expect(safeGetMock).toHaveBeenCalledWith('/rooms/!r%3Ahs/state')
+      expect(setStateEvents).toHaveBeenCalledTimes(1)
+      expect(setStateEvents.mock.calls[0][0]).toHaveLength(2)
+      expect(setJoinedMemberCount).toHaveBeenCalledWith(2)
+      expect(recalculate).toHaveBeenCalledTimes(1)
+      expect(room.updateMyMembership).toHaveBeenCalledWith('join')
+
+      // 滑窗同步误发过期 invite 状态时，守护逻辑应写回权威 join 事件并重算
+      membershipHandler?.(room, 'invite')
+      expect(recalculate).toHaveBeenCalledTimes(2)
+      expect(room.updateMyMembership).toHaveBeenLastCalledWith('join')
+    })
+
+    it('刷新房间状态失败时不影响加入成功', async () => {
+      const recalculate = vi.fn()
+      const room = makeRoom({
+        getMyMembership: vi.fn(() => 'invite'),
+        getLiveTimeline: vi.fn(() => ({
+          getState: vi.fn(() => ({ setStateEvents: vi.fn(), setJoinedMemberCount: vi.fn() }))
+        })),
+        recalculate
+      })
+      client.joinRoom.mockResolvedValue(undefined)
+      client.getRoom.mockReturnValue(room)
+      safeGetMock.mockRejectedValue(new Error('network'))
+
+      const result = await service.joinRoom('!r:hs')
+
+      expect(result).toBe(room)
+      expect(recalculate).not.toHaveBeenCalled()
+      expect(room.updateMyMembership).toHaveBeenCalledWith('join')
     })
   })
 

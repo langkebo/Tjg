@@ -190,7 +190,12 @@ export const useLocationStore = defineStore(StoresEnum.LOCATION, () => {
    * 开启实时位置共享：创建 beacon_info，取一次当前位置并发布首个 m.beacon。
    * 返回 beacon_info 事件 ID（供后续 publishLocation / stopLiveShare 使用）。
    */
-  async function startLiveShare(roomId: string, description?: string, timeout?: number): Promise<string> {
+  async function startLiveShare(
+    roomId: string,
+    description?: string,
+    timeout?: number,
+    initialLocation?: LocationData
+  ): Promise<string> {
     const beacon = await matrixBeaconService.createBeacon({
       roomId,
       ...(description !== undefined ? { description } : {}),
@@ -212,7 +217,8 @@ export const useLocationStore = defineStore(StoresEnum.LOCATION, () => {
     scheduleExpiry(beacon.event_id, active)
 
     try {
-      const location = await matrixLocationService.getCurrentPosition()
+      // 调用方已预先取得定位时直接复用，避免重复触发定位权限请求
+      const location = initialLocation ?? (await matrixLocationService.getCurrentPosition())
       await publishLocation(beacon.event_id, location)
     } catch (error) {
       // 信标已创建成功，定位失败不阻塞共享开启（后续由位置监听与周期发布重试）

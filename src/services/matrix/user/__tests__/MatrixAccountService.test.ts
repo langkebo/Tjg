@@ -504,7 +504,7 @@ describe('MatrixAccountService', () => {
           requireFriendRequestMessage: true,
           contacts: []
         },
-        { echoTimeoutMs: 10_000 }
+        { waitForEcho: false }
       )
     })
 

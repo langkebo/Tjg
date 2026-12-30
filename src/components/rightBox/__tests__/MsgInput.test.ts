@@ -9,6 +9,7 @@ const {
   processFilesMock,
   startLiveShareMock,
   stopLiveShareMock,
+  getCurrentPositionMock,
   loggerErrorMock,
   mittOnMock,
   mittOffMock,
@@ -21,6 +22,7 @@ const {
   processFilesMock: vi.fn(),
   startLiveShareMock: vi.fn(),
   stopLiveShareMock: vi.fn(),
+  getCurrentPositionMock: vi.fn(),
   loggerErrorMock: vi.fn(),
   mittOnMock: vi.fn(),
   mittOffMock: vi.fn(),
@@ -166,6 +168,12 @@ vi.mock('@/stores/domains/chat/location', () => ({
   useLocationStore: () => mockLocationStore
 }))
 
+vi.mock('@/services/matrix/media/MatrixLocationService', () => ({
+  matrixLocationService: {
+    getCurrentPosition: getCurrentPositionMock
+  }
+}))
+
 vi.mock('@/stores/domains/chat/room', () => ({
   useRoomStore: () => ({
     roomList: []
@@ -277,6 +285,12 @@ describe('MsgInput', () => {
     })
 
     startLiveShareMock.mockResolvedValue('$beacon')
+    getCurrentPositionMock.mockResolvedValue({
+      latitude: 39.9,
+      longitude: 116.4,
+      accuracy: 10,
+      timestamp: 1700000000000
+    })
     processFilesMock.mockResolvedValue(undefined)
     mockLocationStore = reactive({
       sharing: false,
@@ -292,7 +306,12 @@ describe('MsgInput', () => {
     await (wrapper.vm as unknown as { handleBeaconClick: () => Promise<void> }).handleBeaconClick()
     await flushPromises()
 
-    expect(startLiveShareMock).toHaveBeenCalledWith('!room:example.com', '实时位置共享')
+    expect(startLiveShareMock).toHaveBeenCalledWith('!room:example.com', '实时位置共享', undefined, {
+      latitude: 39.9,
+      longitude: 116.4,
+      accuracy: 10,
+      timestamp: 1700000000000
+    })
     expect(showFeedbackMock).toHaveBeenCalledWith('信标已启动', 'success')
   })
 
@@ -305,6 +324,18 @@ describe('MsgInput', () => {
 
     expect(loggerErrorMock).toHaveBeenCalled()
     expect(showFeedbackMock).toHaveBeenCalledWith('信标启动失败', 'error')
+  })
+
+  it('shows friendly error and does not start beacon when location permission is denied', async () => {
+    getCurrentPositionMock.mockRejectedValueOnce(Object.assign(new Error('User denied Geolocation'), { code: 1 }))
+    const wrapper = mountComponent()
+
+    await (wrapper.vm as unknown as { handleBeaconClick: () => Promise<void> }).handleBeaconClick()
+    await flushPromises()
+
+    expect(loggerErrorMock).toHaveBeenCalled()
+    expect(showFeedbackMock).toHaveBeenCalledWith('位置权限被拒绝', 'error')
+    expect(startLiveShareMock).not.toHaveBeenCalled()
   })
 
   it('calls stopLiveShare and shows success feedback when already sharing', async () => {
