@@ -159,18 +159,19 @@
 
 <script setup lang="ts">
 import { getCurrentWebviewWindow, WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { readFile } from '@tauri-apps/plugin-fs'
+import { save } from '@tauri-apps/plugin-dialog'
+import { readFile, writeFile } from '@tauri-apps/plugin-fs'
 import { NTooltip } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import ActionBar from '@/components/windows/ActionBar.vue'
-import { useDownload } from '@/composables/common/useDownload'
+import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import type { ImageViewerPayload } from '@/composables/common/useImageViewer'
 import { usePlatformClose } from '@/composables/common/usePlatformClose'
 import { useTauriListener } from '@/composables/common/useTauriListener'
 import { useWindow } from '@/composables/common/useWindow'
+import { useWindowSessionReady } from '@/composables/common/useWindowSessionReady'
 import { useFileDownloadStore } from '@/stores/domains/widget/fileDownload'
 import { hasTauriRuntime } from '@/utils/AppHarness'
-import { saveFileAttachmentAs } from '@/utils/AttachmentSaver'
 import { extractFileName } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
 
@@ -178,8 +179,9 @@ const IMAGE_VIEWER_WINDOW_LABEL = 'imageViewer'
 
 const { t } = useI18n()
 const { addListener } = useTauriListener()
-const { downloadFile } = useDownload()
+const { showFeedback } = useActionFeedback()
 const { getWindowPayload } = useWindow()
+const { ensureSessionReady } = useWindowSessionReady()
 const fileDownloadStore = useFileDownloadStore()
 const { closeCurrentWindow } = usePlatformClose()
 const appWindow = hasTauriRuntime() ? WebviewWindow.getCurrent() : null
@@ -382,6 +384,15 @@ const loadCurrentImage = async () => {
 
   let localPath = localPaths.value[index]
   if (!localPath) {
+    // 独立窗口的 Matrix 客户端由窗口会话恢复异步建立，未就绪就下载会报“客户端未初始化”
+    const sessionState = await ensureSessionReady()
+    if (seq !== loadSeq) return
+    if (sessionState !== 'ready') {
+      logger.warn('ImageViewer media session not ready:', sessionState)
+      imageLoading.value = false
+      imageLoadFailed.value = true
+      return
+    }
     if (encrypted) {
       // 加密图：下载并解密到本地明文文件
       localPath = await downloadEncryptedImage(index)
@@ -443,20 +454,32 @@ const saveImage = async () => {
   const originalUrl = originalList.value[index] || imageList.value[index]
   if (!originalUrl) return
 
-  const encryptedFile = encryptedFiles.value[index] || null
+  // 查看器已通过认证链路落盘并解密到本地副本，另存时直接写入目标路径，避免二次裸链请求 401
+  const localPath = localPaths.value[index]
+  if (!localPath) {
+    showFeedback(t('utils.file_save_failed'), 'error')
+    return
+  }
 
-  await saveFileAttachmentAs({
-    url: originalUrl,
-    downloadFile,
-    ...(encryptedFile ? { encryptedFile } : {}),
-    defaultFileName: fileNames.value[index] || extractFileName(originalUrl) || 'image.png',
-    filters: [
-      {
-        name: t('message.image_viewer.filter_name'),
-        extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp']
-      }
-    ]
-  })
+  try {
+    const savePath = await save({
+      defaultPath: fileNames.value[index] || extractFileName(originalUrl) || 'image.png',
+      filters: [
+        {
+          name: t('message.image_viewer.filter_name'),
+          extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp']
+        }
+      ]
+    })
+    if (!savePath) return
+
+    const bytes = await readFile(localPath)
+    await writeFile(savePath.replace(/\\/g, '/'), bytes)
+    showFeedback(t('utils.file_download_success'), 'success')
+  } catch (error) {
+    logger.error('保存图片失败:', error)
+    showFeedback(t('utils.file_save_failed'), 'error')
+  }
 }
 
 // 显示提示的函数
