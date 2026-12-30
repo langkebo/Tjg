@@ -148,36 +148,23 @@ async function reconnect(serverName: string) {
 async function loadData() {
   loading.value = true
   try {
-    const blacklist = await adminService.getFederationBlacklist()
-    const blockedServers = Array.isArray(blacklist) ? blacklist : []
+    const destinations = await adminService.getFederationDestinations()
+    const list = Array.isArray(destinations) ? destinations : []
 
-    const servers: FederationServer[] = []
-    for (const entry of blockedServers) {
-      const serverName = entry.domain
-      if (!serverName) continue
+    serverList.value = list.map((destination) => {
+      const failureCount = destination.failureCount ?? 0
+      const isActive = !destination.status || destination.status === 'active'
+      // 状态口径：非 active（如 rejected）视为离线；active 且有连续失败记为降级，否则在线
+      const status: FederationServer['status'] = !isActive ? 'offline' : failureCount > 0 ? 'degraded' : 'online'
 
-      const serverStatus = await adminService.getFederationServerStatus(serverName)
-      const failureCount = serverStatus?.failure_count as number | undefined
-
-      // Determine federation status: online (healthy), degraded (reachable but
-      // has failures), or offline (unreachable).
-      let fedStatus: FederationServer['status']
-      if (serverStatus?.reachable) {
-        fedStatus = failureCount && failureCount > 0 ? 'degraded' : 'online'
-      } else {
-        fedStatus = 'offline'
-      }
-
-      servers.push({
-        serverName,
-        status: fedStatus,
-        lastContact: serverStatus?.last_successful_stream_ordering as number | undefined,
+      return {
+        serverName: destination.destination,
+        status,
+        lastContact: destination.lastSuccessfulTs || undefined,
         failureCount,
-        retryInterval: serverStatus?.retry_interval as number | undefined
-      })
-    }
-
-    serverList.value = servers
+        retryInterval: destination.retryInterval
+      }
+    })
   } catch (err) {
     logger.error('Failed to load federation server list:', err)
   } finally {

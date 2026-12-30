@@ -2,17 +2,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminFederationMonitor from '../AdminFederationMonitor.vue'
 
-const { getBlacklistMock, getServerStatusMock, reconnectMock, showFeedbackMock } = vi.hoisted(() => ({
+const { getDestinationsMock, getBlacklistMock, reconnectMock, showFeedbackMock } = vi.hoisted(() => ({
+  getDestinationsMock: vi.fn(),
   getBlacklistMock: vi.fn(),
-  getServerStatusMock: vi.fn(),
   reconnectMock: vi.fn(),
   showFeedbackMock: vi.fn()
 }))
 
 vi.mock('@/services/matrix/admin', () => ({
   adminService: {
+    getFederationDestinations: getDestinationsMock,
     getFederationBlacklist: getBlacklistMock,
-    getFederationServerStatus: getServerStatusMock,
     reconnectFederation: reconnectMock
   }
 }))
@@ -109,45 +109,62 @@ vi.mock('naive-ui', async () => {
 describe('AdminFederationMonitor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getBlacklistMock.mockResolvedValue([{ domain: 'matrix.org' }, { domain: 'example.com' }])
-    getServerStatusMock.mockImplementation(async (serverName: string) => {
-      if (serverName === 'matrix.org') {
-        return { reachable: true, failure_count: 0, last_successful_stream_ordering: 1700000000000 }
+    getDestinationsMock.mockResolvedValue([
+      {
+        destination: 'matrix.org',
+        status: 'active',
+        failureCount: 0,
+        lastSuccessfulTs: 1700000000000
+      },
+      {
+        destination: 'example.com',
+        status: 'rejected',
+        failureCount: 2
       }
-      return { reachable: false }
-    })
+    ])
+    getBlacklistMock.mockResolvedValue([{ domain: 'blocked.example.com' }])
     reconnectMock.mockResolvedValue(undefined)
   })
 
   const mountComponent = () => mount(AdminFederationMonitor)
 
-  it('挂载时加载联邦服务器列表', async () => {
+  it('挂载时加载联邦目的地而非黑名单', async () => {
     mountComponent()
     await flushPromises()
 
-    expect(getBlacklistMock).toHaveBeenCalledTimes(1)
-    expect(getServerStatusMock).toHaveBeenCalledWith('matrix.org')
-    expect(getServerStatusMock).toHaveBeenCalledWith('example.com')
+    expect(getDestinationsMock).toHaveBeenCalledTimes(1)
+    expect(getBlacklistMock).not.toHaveBeenCalled()
   })
 
-  it('根据服务器可达性与失败数计算状态统计', async () => {
+  it('根据目的地状态与失败数计算状态统计', async () => {
     const wrapper = mountComponent()
     await flushPromises()
 
     // matrix.org → online，example.com → offline
-    expect(wrapper.text()).toContain('1') // online count
+    const stats = wrapper.findAll('[data-test="NStatistic"]')
+    expect(stats[0].text()).toContain('2')
+    expect(stats[1].text()).toContain('1')
+    expect(stats[3].text()).toContain('1')
     const table = wrapper.findComponent({ name: 'NDataTable' })
     expect(table.text()).toContain('matrix.org')
     expect(table.text()).toContain('offline')
   })
 
-  it('可达但有失败记录的服务器标记为 degraded', async () => {
-    getServerStatusMock.mockResolvedValue({ reachable: true, failure_count: 3 })
+  it('active 但有连续失败记录的目的地标记为 degraded', async () => {
+    getDestinationsMock.mockResolvedValue([{ destination: 'flaky.example.com', status: 'active', failureCount: 3 }])
     const wrapper = mountComponent()
     await flushPromises()
 
     const table = wrapper.findComponent({ name: 'NDataTable' })
     expect(table.text()).toContain('degraded')
+  })
+
+  it('黑名单域名不出现在监控列表', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+
+    const table = wrapper.findComponent({ name: 'NDataTable' })
+    expect(table.text()).not.toContain('blocked.example.com')
   })
 
   it('搜索框过滤服务器列表', async () => {
@@ -164,7 +181,7 @@ describe('AdminFederationMonitor', () => {
   })
 
   it('加载失败时记录日志但不崩溃', async () => {
-    getBlacklistMock.mockRejectedValue(new Error('network down'))
+    getDestinationsMock.mockRejectedValue(new Error('network down'))
     const wrapper = mountComponent()
     await flushPromises()
 
