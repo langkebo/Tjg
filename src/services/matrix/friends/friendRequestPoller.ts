@@ -17,6 +17,22 @@ interface FriendRequestPollerOptions {
   consumeSuppressNextPollEmit: () => boolean
 }
 
+type FriendLike = FriendSyncState['friends'][number] & {
+  displayname?: string | null
+  username?: string | null
+}
+
+/** 影响联系人展示的好友资料字段指纹；任一变化都要触发 sync 让 store 重建联系人。 */
+function friendDisplayFingerprint(friend: FriendLike): string {
+  return JSON.stringify([
+    friend.display_name ?? friend.displayname ?? friend.username ?? null,
+    friend.avatar_url ?? null,
+    friend.note ?? null,
+    friend.status ?? null,
+    friend.dm_room_id ?? null
+  ])
+}
+
 /** 好友请求定时轮询：429 自适应退避 + 检测新增入站/出站请求与好友列表变化。 */
 export class FriendRequestPoller {
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -61,6 +77,11 @@ export class FriendRequestPoller {
     const prevIncomingIds = new Set(prev.incomingRequests.map((r) => r.user_id))
     const prevOutgoingIds = new Set(prev.outgoingRequests.map((r) => r.user_id))
     const prevFriendIds = new Set(prev.friends.map((f) => getFriendUserId(f)).filter(Boolean))
+    const prevFriendFingerprints = new Map(
+      prev.friends
+        .map((f) => [getFriendUserId(f), friendDisplayFingerprint(f as FriendLike)] as const)
+        .filter(([id]) => Boolean(id))
+    )
 
     let wasRateLimited = false
 
@@ -107,11 +128,19 @@ export class FriendRequestPoller {
       emit('friendRemoved', userId)
       logger.info(`[MatrixFriend] 轮询同步：好友已移除 ${userId}`)
     }
+    const profileChanged = state.friends.some((f) => {
+      const userId = getFriendUserId(f)
+      const previous = prevFriendFingerprints.get(userId)
+      return previous !== undefined && previous !== friendDisplayFingerprint(f as FriendLike)
+    })
     const friendsChanged = removedFriendIds.length > 0 || addedFriendIds.length > 0
-    if (friendsChanged) {
+    if (friendsChanged || profileChanged) {
       bumpFriendsGeneration()
     }
-    if (newIncoming.length > 0 || newOutgoing.length > 0 || friendsChanged) {
+    if (profileChanged) {
+      logger.info('[MatrixFriend] 轮询同步：好友资料已变化')
+    }
+    if (newIncoming.length > 0 || newOutgoing.length > 0 || friendsChanged || profileChanged) {
       emit('sync', state)
     }
 

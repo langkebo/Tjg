@@ -8,6 +8,7 @@ import { useUserStore } from '@/stores/domains/user/user'
 import { calculateCompressionRatio, compressAudioToMp3, getAudioInfo } from '@/utils/AudioCompression'
 import { formatDuration } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
+import { ensureMicrophonePermission } from '@/utils/microphonePermission'
 import { getCacheBaseDir, getImageCache } from '@/utils/PathUtil.ts'
 import { removeTempFile } from '@/utils/TempFileManager'
 import { useUpload } from '../common/useUpload'
@@ -85,6 +86,7 @@ export const useVoiceRecordRust = (options: VoiceRecordRustOptions = {}) => {
       if (useWebRecorder()) {
         webRecording = await startWebVoiceRecording()
       } else {
+        await ensureMicrophonePermission()
         await startRecording()
       }
       isRecording.value = true

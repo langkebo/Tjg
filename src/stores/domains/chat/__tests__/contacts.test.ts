@@ -109,7 +109,8 @@ vi.mock('@/services/matrix/user/MatrixPresenceService', () => ({
 }))
 
 const profileServiceMock = vi.hoisted(() => ({
-  getProfile: vi.fn()
+  getProfile: vi.fn(),
+  onUserProfileUpdates: vi.fn(() => vi.fn())
 }))
 
 vi.mock('@/services/matrix/user/MatrixProfileService', () => ({
@@ -463,6 +464,34 @@ describe('contacts presence preservation on friend sync', () => {
       activeStatus: OnlineEnum.ONLINE,
       presence: 'online',
       lastOptTime: 111
+    })
+  })
+
+  it('ISS-29 updateContactsFromProfiles 实时刷新匹配联系人的昵称和头像，并保留在线状态', () => {
+    const list = createList()
+    list.contactsList.value = [{ ...contact }]
+
+    list.updateContactsFromProfiles({
+      '@test1:matrix.org': { displayname: '新昵称', avatar_url: 'mxc://new-avatar' }
+    })
+
+    expect(list.contactsList.value[0]).toMatchObject({
+      displayName: '新昵称',
+      avatarUrl: 'mxc://new-avatar',
+      activeStatus: OnlineEnum.ONLINE,
+      presence: 'online'
+    })
+  })
+
+  it('ISS-29 未提供的资料字段不覆盖现有值', () => {
+    const list = createList()
+    list.contactsList.value = [{ ...contact, avatarUrl: 'mxc://old-avatar' }]
+
+    list.updateContactsFromProfiles({ '@test1:matrix.org': { displayname: '只改昵称' } })
+
+    expect(list.contactsList.value[0]).toMatchObject({
+      displayName: '只改昵称',
+      avatarUrl: 'mxc://old-avatar'
     })
   })
 })

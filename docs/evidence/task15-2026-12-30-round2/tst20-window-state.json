@@ -1,0 +1,86 @@
+{
+  "home": {
+    "width": 1080,
+    "height": 700,
+    "x": 120,
+    "y": 80,
+    "prev_x": 79,
+    "prev_y": 47,
+    "maximized": false,
+    "visible": true,
+    "decorated": true,
+    "fullscreen": false
+  },
+  "onlineStatus": {
+    "width": 320,
+    "height": 480,
+    "x": 800,
+    "y": 276,
+    "prev_x": 0,
+    "prev_y": 0,
+    "maximized": false,
+    "visible": true,
+    "decorated": true,
+    "fullscreen": false
+  },
+  "login": {
+    "width": 420,
+    "height": 580,
+    "x": 642,
+    "y": 247,
+    "prev_x": 642,
+    "prev_y": 247,
+    "maximized": false,
+    "visible": true,
+    "decorated": true,
+    "fullscreen": false
+  },
+  "capture": {
+    "width": 800,
+    "height": 600,
+    "x": 560,
+    "y": 123,
+    "prev_x": 560,
+    "prev_y": 123,
+    "maximized": false,
+    "visible": false,
+    "decorated": false,
+    "fullscreen": false
+  },
+  "about": {
+    "width": 360,
+    "height": 480,
+    "x": 780,
+    "y": 277,
+    "prev_x": 0,
+    "prev_y": 0,
+    "maximized": false,
+    "visible": false,
+    "decorated": true,
+    "fullscreen": false
+  },
+  "modal-remoteLogin": {
+    "width": 420,
+    "height": 580,
+    "x": 946,
+    "y": 369,
+    "prev_x": 950,
+    "prev_y": 367,
+    "maximized": false,
+    "visible": true,
+    "decorated": true,
+    "fullscreen": false
+  },
+  "windowHome--2": {
+    "width": 900,
+    "height": 600,
+    "x": 500,
+    "y": 240,
+    "prev_x": 651,
+    "prev_y": 266,
+    "maximized": false,
+    "visible": true,
+    "decorated": true,
+    "fullscreen": false
+  }
+}

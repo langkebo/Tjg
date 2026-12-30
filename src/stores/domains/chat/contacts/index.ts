@@ -7,6 +7,7 @@ import {
   matrixFriendSync
 } from '@/services/matrix/friends/MatrixFriendService'
 import { matrixDirectMessageService } from '@/services/matrix/room/MatrixDirectMessageService'
+import { profileService } from '@/services/matrix/user/MatrixProfileService'
 import { createLogger } from '@/utils/Logger'
 import { createContactDm } from './dm'
 import { createContactInvites } from './invites'
@@ -33,6 +34,7 @@ const logger = createLogger('contacts')
  */
 export const useContactStore = defineStore(StoresEnum.CONTACTS, () => {
   const isServicesReady = ref(false)
+  let stopProfileUpdates: (() => void) | null = null
 
   // 前向声明：模块在下方创建，事件注册在运行时才读取，闭包无 TDZ 问题
   async function ensureFriendServicesReady(): Promise<void> {
@@ -48,6 +50,11 @@ export const useContactStore = defineStore(StoresEnum.CONTACTS, () => {
     matrixFriendService.on('friendRemoved', list.handleFriendRemoved as FriendServiceEventHandler)
     matrixFriendService.on('friendUpdated', list.handleFriendUpdated as FriendServiceEventHandler)
     matrixFriendService.on('requestReceived', requests.handleRequestReceived as FriendServiceEventHandler)
+    // ISS-29：profile_updates 扩展实时刷新联系人昵称/头像，不再等重启应用
+    stopProfileUpdates?.()
+    stopProfileUpdates = profileService.onUserProfileUpdates((updates) => {
+      list.updateContactsFromProfiles(updates)
+    })
 
     isServicesReady.value = true
   }
@@ -117,6 +124,8 @@ export const useContactStore = defineStore(StoresEnum.CONTACTS, () => {
   }
 
   function cleanup(): void {
+    stopProfileUpdates?.()
+    stopProfileUpdates = null
     matrixFriendService.stop()
     matrixDirectMessageService.stop()
     isServicesReady.value = false

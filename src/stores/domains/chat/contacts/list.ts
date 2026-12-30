@@ -282,6 +282,27 @@ export function createContactsList(ctx: ContactsListContext) {
   }
 
   /**
+   * 应用 profile_updates 推送的资料变更（昵称/头像），仅更新匹配联系人并保留 presence 等本地状态。
+   */
+  function updateContactsFromProfiles(
+    updates: Record<string, { displayname?: string | null; avatar_url?: string | null }>
+  ): void {
+    let changed = false
+    const next = contactsList.value.map((contact) => {
+      const patch = updates[contact.userId]
+      if (!patch) return contact
+      const displayName = patch.displayname !== undefined ? (patch.displayname ?? null) : contact.displayName
+      const avatarUrl = patch.avatar_url !== undefined ? (patch.avatar_url ?? null) : contact.avatarUrl
+      if (displayName === contact.displayName && avatarUrl === contact.avatarUrl) return contact
+      changed = true
+      return { ...contact, displayName, avatarUrl }
+    })
+    if (changed) {
+      contactsList.value = next
+    }
+  }
+
+  /**
    * 从 FriendSyncState 中的 friends 增量更新联系人列表，
    * 避免每次 sync 事件触发全量 HTTP 请求。
    */
@@ -328,6 +349,7 @@ export function createContactsList(ctx: ContactsListContext) {
     setFriendStatus,
     getContactByUserId,
     updateContactsFromFriends,
+    updateContactsFromProfiles,
     updateContactPresence,
     isFriend
   }

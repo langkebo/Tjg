@@ -545,4 +545,31 @@ describe('pollFriendRequests', () => {
     expect(getFriendsGeneration()).toBeGreaterThan(beforeGeneration)
     s.stop()
   })
+
+  it('ISS-29 好友昵称/头像变化但 ID 未变时，轮询也触发 sync 供联系人刷新', async () => {
+    vi.useFakeTimers()
+    setClientWithManager()
+    const emit = vi.fn()
+    const s = new MatrixFriendSync(emit)
+    mockManager.getFriends.mockResolvedValue([
+      { user_id: '@peer:example.org', display_name: '旧昵称', avatar_url: 'mxc://old' } as Friend
+    ])
+    await s.ensureFriendManager(true)
+    emit.mockClear()
+
+    mockManager.getFriends.mockResolvedValue([
+      { user_id: '@peer:example.org', display_name: '新昵称', avatar_url: 'mxc://new' } as Friend
+    ])
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(emit).toHaveBeenCalledWith(
+      'sync',
+      expect.objectContaining({
+        friends: expect.arrayContaining([
+          expect.objectContaining({ user_id: '@peer:example.org', display_name: '新昵称', avatar_url: 'mxc://new' })
+        ])
+      })
+    )
+    s.stop()
+  })
 })

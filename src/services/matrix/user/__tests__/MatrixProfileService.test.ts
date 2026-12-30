@@ -549,6 +549,26 @@ describe('applyProfileUpdates (MSC4204 profile_updates)', () => {
     unsubscribe()
   })
 
+  it('ISS-29 通知用户级资料订阅者（即使当前没有共享房间）', () => {
+    mockClient.getRooms.mockReturnValue([])
+    const listener = vi.fn()
+    const unsubscribe = profileService.onUserProfileUpdates(listener)
+
+    profileService.applyProfileUpdates({
+      '@peer:matrix.org': { displayname: '扩展新昵称', avatar_url: 'mxc://matrix.org/new', updated_ts: 100 }
+    })
+
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        '@peer:matrix.org': expect.objectContaining({
+          displayname: '扩展新昵称',
+          avatar_url: 'mxc://matrix.org/new'
+        })
+      })
+    )
+    unsubscribe()
+  })
+
   it('SDK 成员状态被下一次 sync 覆盖回旧值后，仍能识别同一推送并支持昵称反转', () => {
     const joined = makeMember('@peer:matrix.org', '旧昵称', 'mxc://matrix.org/old')
     mockRoom.getMember.mockReturnValue(joined)

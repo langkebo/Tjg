@@ -35,6 +35,7 @@ import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useThumbnailCacheStore } from '@/stores/domains/widget/thumbnailCache'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { initAppForegroundTracking } from '@/utils/appForegroundState'
+import { installIosConsoleGuard } from '@/utils/consoleGuard'
 import { errorTracker } from '@/utils/ErrorTracker'
 import { initializePlatform, isIOS } from '@/utils/PlatformConstants'
 import { applyPerformanceTier } from '@/utils/performanceTier'
@@ -44,6 +45,8 @@ import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import { markTjgAppReady } from '@/utils/AppReady'
 import { createLogger } from '@/utils/Logger'
 import { installWebCompatPolyfills } from '@/utils/webCompat'
+
+installIosConsoleGuard()
 
 const logger = createLogger('Main')
 const { showFeedback } = useActionFeedback()

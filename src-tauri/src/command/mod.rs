@@ -19,6 +19,7 @@ pub mod geolocation_command;
 pub mod markdown_command;
 pub mod message_command;
 pub mod message_mark_command;
+pub mod microphone_command;
 pub mod room_member_command;
 pub mod secure_storage;
 pub mod setting_command;

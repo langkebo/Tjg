@@ -33,37 +33,12 @@
             {{ t('components.actionBar.proxy_settings') }}
           </n-tooltip>
           <!--  固定在最顶层  -->
-          <div
+          <AlwaysOnTopButton
             v-if="topWinLabel !== void 0"
-            @click="handleAlwaysOnTop"
-            class="hover-box"
-            role="button"
-            :aria-label="
-              alwaysOnTopStatus
-                ? t('components.actionBar.always_on_top.enabled')
-                : t('components.actionBar.always_on_top.disabled')
-            ">
-            <n-popover trigger="hover">
-              <template #trigger>
-                <svg
-                  v-if="alwaysOnTopStatus"
-                  :class="[iconColor !== '' ? `color-${iconColor}` : 'color-[--tjg-text-secondary]']"
-                  class="size-14px outline-none cursor-pointer"
-                  aria-hidden="true">
-                  <use href="#onTop"></use>
-                </svg>
-                <svg
-                  v-else
-                  :class="[iconColor !== '' ? `color-${iconColor}` : 'color-[--tjg-text-secondary]']"
-                  class="size-16px outline-none cursor-pointer"
-                  aria-hidden="true">
-                  <use href="#notOnTop"></use>
-                </svg>
-              </template>
-              <span v-if="alwaysOnTopStatus">{{ t('components.actionBar.always_on_top.enabled') }}</span>
-              <span v-else>{{ t('components.actionBar.always_on_top.disabled') }}</span>
-            </n-popover>
-          </div>
+            :active="alwaysOnTopStatus"
+            :icon-color="iconColor"
+            data-testid="action-bar-always-on-top"
+            @toggle="handleAlwaysOnTop" />
           <!-- 收缩页面 -->
           <n-tooltip v-if="shrink" trigger="hover" :delay="200">
             <template #trigger>
@@ -157,6 +132,13 @@
         <div class="drag-fill" data-tauri-drag-region></div>
         <div class="flex items-center gap-10px">
           <slot></slot>
+          <!-- macOS 无兼容分支的原生标题栏按钮，按当前窗口标签提供置顶入口 -->
+          <AlwaysOnTopButton
+            v-if="resolvedTopWinLabel !== void 0"
+            :active="alwaysOnTopStatus"
+            :icon-color="iconColor"
+            data-testid="action-bar-always-on-top"
+            @toggle="handleAlwaysOnTop" />
         </div>
       </div>
     </template>
@@ -216,6 +198,7 @@ import { useSettingStore } from '@/stores/domains/settings/setting'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
 import { isCompatibility, isMac, isWindows } from '@/utils/PlatformConstants'
+import AlwaysOnTopButton from './AlwaysOnTopButton.vue'
 
 const logger = createLogger('ActionBar')
 
@@ -259,10 +242,12 @@ const tipsRef = reactive({
 })
 // 窗口是否最大化状态
 const windowMaximized = ref(false)
+// macOS 未显式传 topWinLabel 时按当前窗口标签独立记录置顶状态
+const resolvedTopWinLabel = computed(() => topWinLabel ?? (isMac() ? appWindow?.label : undefined))
 // 窗口是否置顶状态
 const alwaysOnTopStatus = computed(() => {
-  if (topWinLabel === void 0) return false
-  return getWindowTop(topWinLabel)
+  if (resolvedTopWinLabel.value === void 0) return false
+  return getWindowTop(resolvedTopWinLabel.value) ?? false
 })
 const showMinimizeButton = computed(() => minW && tauriRuntimeAvailable)
 
@@ -322,9 +307,10 @@ const shrinkWindow = async () => {
 
 /** 设置窗口置顶 */
 const handleAlwaysOnTop = async () => {
-  if (appWindow && topWinLabel !== void 0) {
+  const targetLabel = resolvedTopWinLabel.value
+  if (appWindow && targetLabel !== void 0) {
     const isTop = !alwaysOnTopStatus.value
-    setWindowTop(topWinLabel, isTop)
+    setWindowTop(targetLabel, isTop)
     await appWindow.setAlwaysOnTop(isTop)
   }
 }

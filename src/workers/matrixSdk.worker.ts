@@ -15,6 +15,7 @@
  * 原 `workerClientHandlers.ts` 是恒不可达的死面，已删。
  */
 
+import { installIosConsoleGuard } from '@/utils/consoleGuard'
 import type { SearchEventDoc, SearchQueryPayload, SearchRoomDoc } from './matrixWorkerTypes'
 import { validateWorkerMessage } from './workerMessageValidation'
 import {
@@ -38,6 +39,8 @@ import {
   initSearchEngine
 } from './workerSearchHandlers'
 import { sendResponse } from './workerState'
+
+installIosConsoleGuard()
 
 /**
  * Worker 消息分发表

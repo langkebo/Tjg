@@ -280,6 +280,17 @@ onMounted(async () => {
   await contactStore.initialize()
   void loadGroups()
 })
+
+// ISS-29：KeepAlive 缓存下切回联系人页时强制重拉好友资料与 presence 签名
+let hasActivatedOnce = false
+onActivated(async () => {
+  if (!hasActivatedOnce) {
+    hasActivatedOnce = true
+    return
+  }
+  await contactStore.getContactList(true)
+  void loadGroups()
+})
 </script>
 
 <style scoped lang="scss">

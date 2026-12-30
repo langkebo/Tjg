@@ -1,0 +1,5 @@
+[2026-12-30][21:39:20][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CRZeyVWs.js:1:4809] [2026-12-30T13:39:20.175Z] [INFO] [OfflineQueue] 操作入队: message for !pliDTBHk3rNs_ZVGAfh8XqhYwhxEBH4VgFEVMkC-sTk (id: 1798637960174-vgjdb8)
+[2026-12-30][21:39:52][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CRZeyVWs.js:1:4809] [2026-12-30T13:39:52.018Z] [INFO] [OfflineQueue] 连接就绪 (CONNECTED)，开始重放离线操作队列
+[2026-12-30][21:39:52][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CRZeyVWs.js:1:4809] [2026-12-30T13:39:52.018Z] [INFO] [OfflineQueue] 开始重放 2 个离线操作
+[2026-12-30][21:39:52][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CRZeyVWs.js:1:4809] [2026-12-30T13:39:52.019Z] [INFO] [MatrixConnection] 连接状态已更新: CONNECTED
+[2026-12-30][21:39:53][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CRZeyVWs.js:1:4809] [2026-12-30T13:39:53.938Z] [INFO] [OfflineQueue] 重放完成: 成功 2, 失败 0

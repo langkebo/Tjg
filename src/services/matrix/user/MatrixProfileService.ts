@@ -5,8 +5,6 @@ export { ExtendedProfileUnsupportedError, type MatrixExtendedProfile } from './m
 export { type UseProfileResult, useProfile } from './matrixProfileComposable'
 export type { MatrixProfile, ProfileUpdatePayload, ProfileUpdatesPayload } from './matrixProfileTypes'
 
-const logger = createLogger('MatrixProfile')
-
 import { extractErrorHttpStatus, isMatrixErrcode } from '@/common/errors'
 import type { MatrixClient } from '@/services/matrix/sdk'
 import { BaseMatrixService } from '../BaseMatrixService'
@@ -17,8 +15,11 @@ import {
   setMatrixExtendedProfileField,
   updateMatrixExtendedProfile
 } from './matrixExtendedProfile'
+import { type UserProfileListener, UserProfileUpdateBus } from './matrixProfileSubscriptions'
 import type { MatrixProfile, ProfileUpdatePayload } from './matrixProfileTypes'
 import { applyMemberProfileState } from './profileStateMutation'
+
+const logger = createLogger('MatrixProfile')
 
 /** 本地已知的最新用户资料，用于抵消 sliding sync required_state 对成员状态的回写。 */
 interface ProfileOverrideSnapshot {
@@ -43,6 +44,7 @@ class MatrixProfileService extends BaseMatrixService {
     new Promise<void>((resolve) => setTimeout(resolve, MatrixProfileService.PROFILE_REQUEST_SPACING_MS))
   private profileRefreshCycles = new Map<string, number>()
   private profileUpdateListeners = new Set<(roomIds: string[]) => void>()
+  private userProfileUpdateBus = new UserProfileUpdateBus()
   /**
    * 最近一次获知的服务端资料（按用户去重）。
    * sliding sync 的 required_state 会在后续同步中把本地合成的 m.room.member 覆盖回旧值，
@@ -50,15 +52,16 @@ class MatrixProfileService extends BaseMatrixService {
    */
   private profileOverrides = new Map<string, ProfileOverrideSnapshot>()
 
-  /**
-   * 订阅 MSC4204 profile_updates 扩展推送后实际发生变化的房间列表。
-   * 返回取消订阅函数；由 UI 层订阅后刷新群成员 store，避免服务层直接依赖 Pinia。
-   */
+  /** 订阅 MSC4204 profile_updates 扩展推送后实际发生变化的房间列表。 */
   onProfileUpdates(listener: (roomIds: string[]) => void): () => void {
     this.profileUpdateListeners.add(listener)
     return () => {
       this.profileUpdateListeners.delete(listener)
     }
+  }
+  /** 订阅 MSC4204 profile_updates 推送中的用户资料变更（供联系人刷新）。 */
+  onUserProfileUpdates(listener: UserProfileListener): () => void {
+    return this.userProfileUpdateBus.on(listener)
   }
 
   /**
@@ -312,14 +315,14 @@ class MatrixProfileService extends BaseMatrixService {
     }
 
     const rooms = typeof client.getRooms === 'function' ? client.getRooms() : []
-    if (rooms.length === 0) return []
-
     const changedRoomIds = new Set<string>()
+    const userUpdates: Record<string, { displayname?: string | null; avatar_url?: string | null }> = {}
     for (const [userId, profile] of Object.entries(updates)) {
       if (!profile) {
         this.profileOverrides.delete(userId)
         continue
       }
+      userUpdates[userId] = profile
       const nextDisplayName = profile.displayname ?? ''
       const nextAvatarUrl = profile.avatar_url ?? undefined
       const previous = this.profileOverrides.get(userId)
@@ -354,6 +357,9 @@ class MatrixProfileService extends BaseMatrixService {
           logger.warn('[MatrixProfile] profile_updates 订阅回调失败', err)
         }
       }
+    }
+    if (Object.keys(userUpdates).length > 0) {
+      this.userProfileUpdateBus.emit(userUpdates)
     }
     return result
   }
