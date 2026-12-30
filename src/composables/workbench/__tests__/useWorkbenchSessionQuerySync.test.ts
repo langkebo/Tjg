@@ -161,6 +161,25 @@ describe('useWorkbenchSessionQuerySync', () => {
     wrapper.unmount()
   })
 
+  it('normalizes duplicated managed query params before writing filters', async () => {
+    const { wrapper, router } = await createHarness('message')
+
+    await router.push('/message?type=group&type=single&engagement=mention&foo=bar')
+    await flushAll()
+
+    expect(router.currentRoute.value.query.type).toBe('group')
+    expect((wrapper.vm as any).sessionTypeFilter).toBe('group')
+
+    ;(wrapper.vm as any).setSessionTypeFilter('single')
+    await flushAll()
+
+    expect(router.currentRoute.value.query.type).toBe('single')
+    expect(router.currentRoute.value.fullPath).toContain('foo=bar')
+    expect(router.currentRoute.value.fullPath).not.toContain('type=group&type=single')
+
+    wrapper.unmount()
+  })
+
   it('does not write query changes when the route name does not match', async () => {
     const { wrapper, router } = await createHarness('room')
     const replaceSpy = vi.spyOn(router, 'replace')

@@ -60,18 +60,26 @@ export function useWorkbenchSessionQuerySync(options: UseWorkbenchSessionQuerySy
       return
     }
 
+    // 显式构造 query 并先删除受管键，避免旧数组（如 type=group&type=single）或残留空值被继续保留
+    const nextQuery: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (['search', 'type', 'engagement', 'sort'].includes(key)) continue
+      if (typeof value === 'string') {
+        nextQuery[key] = value
+      } else if (Array.isArray(value)) {
+        const first = value.find((item): item is string => typeof item === 'string')
+        if (first !== undefined) nextQuery[key] = first
+      }
+    }
+    if (nextSearch) nextQuery.search = nextSearch
+    if (nextType !== WORKBENCH_SESSION_TYPE_FILTERS.all) nextQuery.type = nextType
+    if (nextEngagement !== WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all) nextQuery.engagement = nextEngagement
+    if (nextSort !== WORKBENCH_SESSION_SORTS.recent) nextQuery.sort = nextSort
+
     await router.replace({
       name: options.routeName,
       params: route.params,
-      query: {
-        ...route.query,
-        ...(nextSearch ? { search: nextSearch } : { search: undefined }),
-        ...(nextType !== WORKBENCH_SESSION_TYPE_FILTERS.all ? { type: nextType } : { type: undefined }),
-        ...(nextEngagement !== WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all
-          ? { engagement: nextEngagement }
-          : { engagement: undefined }),
-        ...(nextSort !== WORKBENCH_SESSION_SORTS.recent ? { sort: nextSort } : { sort: undefined })
-      }
+      query: nextQuery
     })
   }
 

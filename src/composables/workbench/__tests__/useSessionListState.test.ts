@@ -22,6 +22,7 @@ const sessionStoreMock = reactive({
   syncLoading: false,
   sessionOptions: { isLoading: false },
   sessionList: [] as Array<Record<string, unknown>>,
+  getUnreadDetail: vi.fn(() => null),
   getSessionList: vi.fn(async () => undefined)
 })
 
@@ -232,7 +233,8 @@ describe('useSessionListState', () => {
     expect(api.sessionList.value[0]).toEqual(
       expect.objectContaining({
         roomId: 'room-group',
-        name: '群备注名'
+        name: '群备注名',
+        highlightCount: 0
       })
     )
     expect(api.sessionList.value[1]).toEqual(

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import type { WorkbenchSessionTypeFilter } from '@/router/spaceNavigation'
+import type { WorkbenchSessionEngagementFilter, WorkbenchSessionTypeFilter } from '@/router/spaceNavigation'
 import MessageSessionToolbar from '../MessageSessionToolbar.vue'
 
 // 自定义 naive-ui stub：NButton 渲染真实 button（保留 class 与 click），其余透传 div
@@ -34,13 +34,31 @@ vi.mock('naive-ui', async () => {
           h('span', { class: 'n-badge-sup' }, [String(props.value)])
         ])
   })
+  const NTagStub = defineComponent({
+    name: 'NTag',
+    props: { closable: Boolean, round: Boolean, size: String },
+    emits: ['close'],
+    setup:
+      (_, { slots, attrs, emit }) =>
+      () =>
+        h(
+          'span',
+          {
+            ...attrs,
+            class: 'n-tag',
+            onClick: (e: Event) => emit('close', e)
+          },
+          [slots.default?.()]
+        )
+  })
   return {
     NButton: NButtonStub,
     NFlex: passthrough('NFlex'),
     NInput: passthrough('NInput'),
     NDivider: passthrough('NDivider'),
     NIcon: passthrough('NIcon'),
-    NBadge: NBadgeStub
+    NBadge: NBadgeStub,
+    NTag: NTagStub
   }
 })
 
@@ -51,7 +69,16 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
-const mountToolbar = (props: Partial<{ sessionTypeFilter: WorkbenchSessionTypeFilter; hiddenCount: number }> = {}) =>
+const mountToolbar = (
+  props: Partial<{
+    searchKeyword: string
+    sessionTypeFilter: WorkbenchSessionTypeFilter
+    sessionEngagementFilter: WorkbenchSessionEngagementFilter
+    filteredCount: number
+    totalCount: number
+    hiddenCount: number
+  }> = {}
+) =>
   mount(MessageSessionToolbar, {
     props: {
       searchKeyword: '',
@@ -98,6 +125,41 @@ describe('MessageSessionToolbar · 群聊/单人 类型过滤', () => {
     const wrapper = mountToolbar({ sessionTypeFilter: 'single' })
     expect(typeButtons(wrapper)[1].attributes('aria-pressed')).toBe('true')
     expect(typeButtons(wrapper)[0].attributes('aria-pressed')).toBe('false')
+  })
+})
+
+describe('MessageSessionToolbar · 激活筛选条件与一键清除', () => {
+  it('无激活筛选时不渲染条件 chip 与清除按钮', () => {
+    const wrapper = mountToolbar()
+    expect(wrapper.find('[data-test="clear-all-filters"]').exists()).toBe(false)
+    expect(wrapper.findAll('.n-tag')).toHaveLength(0)
+  })
+
+  it('存在搜索/类型/互动筛选时渲染对应 chip，并支持单独移除', async () => {
+    const wrapper = mountToolbar({
+      searchKeyword: 'alice',
+      sessionTypeFilter: 'group',
+      sessionEngagementFilter: 'mention'
+    })
+    expect(wrapper.findAll('.n-tag')).toHaveLength(3)
+    expect(wrapper.find('[data-test="active-filter-search"]').text()).toContain('space.active_filter_search')
+    expect(wrapper.find('[data-test="active-filter-type"]').text()).toContain('space.active_filter_type')
+    expect(wrapper.find('[data-test="active-filter-engagement"]').text()).toContain('space.active_filter_engagement')
+
+    await wrapper.find('[data-test="active-filter-type"]').trigger('click')
+    expect(wrapper.emitted('update:sessionTypeFilter')?.[0]).toEqual(['all'])
+  })
+
+  it('点击“清除筛选”同时清空搜索、类型与互动条件', async () => {
+    const wrapper = mountToolbar({
+      searchKeyword: 'alice',
+      sessionTypeFilter: 'single',
+      sessionEngagementFilter: 'unread'
+    })
+    await wrapper.find('[data-test="clear-all-filters"]').trigger('click')
+    expect(wrapper.emitted('update:searchKeyword')?.[0]).toEqual([''])
+    expect(wrapper.emitted('update:sessionTypeFilter')?.[0]).toEqual(['all'])
+    expect(wrapper.emitted('update:sessionEngagementFilter')?.[0]).toEqual(['all'])
   })
 })
 

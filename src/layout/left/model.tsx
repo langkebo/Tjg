@@ -104,6 +104,9 @@ export const LockScreen = defineComponent(() => {
             <NAvatar bordered round size={80} src={AvatarUtils.getAvatarUrl(userStore.userInfo!.avatar!)} />
 
             <p class="text-(14px center [--tjg-text-primary]) truncate w-200px">{userStore.userInfo!.name}</p>
+            <p class="text-(12px center [--tjg-text-tertiary]) leading-18px">
+              {t('message.lock_screen.password_notice')}
+            </p>
           </NFlex>
           <NForm ref={formRef} model={formValue.value} rules={lock.value.rules}>
             <NFormItem

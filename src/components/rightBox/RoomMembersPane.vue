@@ -33,8 +33,18 @@
         :key="member.userId"
         class="room-members-pane__item"
         data-test="member-item"
-        @click="emit('memberClick', member.userId)">
-        <n-avatar :src="AvatarUtils.getAvatarUrl(member.avatar || member.avatarUrl || '', 72)" :size="36" round />
+        role="button"
+        tabindex="0"
+        :aria-label="getMemberAriaLabel(member)"
+        @click="emit('memberClick', member.userId)"
+        @keydown.enter.prevent="emit('memberClick', member.userId)"
+        @keydown.space.prevent="emit('memberClick', member.userId)">
+        <n-avatar
+          :src="AvatarUtils.getAvatarUrl(member.avatar || member.avatarUrl || '', 72)"
+          :size="36"
+          round
+          aria-hidden="true"
+          alt="" />
         <!-- 联邦身份组合单元：显示名 + 联邦 chip + MXID（解析统一走 @/utils/userIdentity） -->
         <UserIdentity
           class="room-members-pane__identity"
@@ -141,6 +151,14 @@ const groupStore = useGroupStore()
  * `UserIdentity` 会按「本地」处理（不会把所有人误标为联邦用户）。
  */
 const localDomain = computed<string>(() => matrixClientService.getServerDomain())
+
+/** 成员项无障碍名称：优先显示名，避免头像首字母、显示名、MXID 被 UIA 拼接重复 */
+const getMemberAriaLabel = (member: MatrixRoomMember): string => {
+  const displayName = (member.name || member.displayName || '').trim()
+  if (displayName) return displayName
+  const localPart = member.userId.replace(/^@/, '').split(':')[0]
+  return localPart || member.userId
+}
 
 const props = defineProps<{
   roomId: string

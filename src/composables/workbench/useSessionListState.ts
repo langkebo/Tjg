@@ -191,7 +191,8 @@ export const useSessionListState = () => {
           ? groupStore.getUserInfo(item.detailId)?.avatar || item.avatar
           : item.avatar
       const name = item.type === RoomTypeEnum.GROUP && item.remark ? item.remark : item.name
-      return { ...item, avatar, name }
+      const highlightCount = sessionStore.getUnreadDetail(item.roomId)?.highlight ?? 0
+      return { ...item, avatar, name, highlightCount }
     })
   )
 

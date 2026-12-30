@@ -181,6 +181,8 @@ describe('RoomMembersPane', () => {
     // 应渲染所有成员
     const memberItems = wrapper.findAll('[data-test="member-item"]')
     expect(memberItems.length).toBe(2)
+    expect(memberItems[0].attributes('aria-label')).toBe('Alice')
+    expect(memberItems[0].attributes('role')).toBe('button')
     expect(wrapper.text()).toContain('Alice')
     expect(wrapper.text()).toContain('Bob')
   })

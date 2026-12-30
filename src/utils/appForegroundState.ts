@@ -46,6 +46,10 @@ export function resetAppForegroundStateForTest(): void {
 
 /** 应用回到前台或冷启动时清理遗留的系统通知（D-02：旧通知记录残留）。 */
 function clearSystemNotifications(): void {
+  // 桌面端插件未实现 remove_active 命令，调用会固定产生 "Command remove_active not found" WARN
+  if (isDesktop()) {
+    return
+  }
   import('@tauri-apps/plugin-notification')
     // 注意：cancelAll() 映射到 cancel 命令，要求传入通知 id 列表；清空通知栏需用 removeAllActive()
     .then(({ removeAllActive }) => removeAllActive())

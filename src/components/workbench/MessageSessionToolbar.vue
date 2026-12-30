@@ -139,6 +139,27 @@
           {{ filter.label }}
         </n-button>
       </n-flex>
+
+      <n-flex v-if="activeFilterChips.length > 0" align="center" :size="6" wrap class="message-session-toolbar__active-filters">
+        <n-tag
+          v-for="chip in activeFilterChips"
+          :key="chip.key"
+          size="small"
+          round
+          closable
+          :data-test="`active-filter-${chip.key}`"
+          @close="chip.clear()">
+          {{ chip.label }}
+        </n-tag>
+        <n-button
+          text
+          size="tiny"
+          type="primary"
+          data-test="clear-all-filters"
+          @click="clearAllFilters">
+          {{ t('space.clear_filters') }}
+        </n-button>
+      </n-flex>
     </n-flex>
     <n-divider class="m-0" />
   </div>
@@ -146,7 +167,7 @@
 
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
-import { NBadge } from 'naive-ui'
+import { NBadge, NTag } from 'naive-ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { triggerGlobalSearch } from '@/composables/search/useSearchShortcut'
@@ -218,6 +239,48 @@ const typeFilterOptions = computed(() => [
 // 再次点击已激活的类型按钮则重置为 all（toggle 语义）
 const handleTypeFilter = (value: WorkbenchSessionTypeFilter) => {
   emit('update:sessionTypeFilter', props.sessionTypeFilter === value ? WORKBENCH_SESSION_TYPE_FILTERS.all : value)
+}
+
+const engagementLabels = computed<Record<string, string>>(() => ({
+  [WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all]: t('space.engagement_all'),
+  [WORKBENCH_SESSION_ENGAGEMENT_FILTERS.unread]: t('space.engagement_unread'),
+  [WORKBENCH_SESSION_ENGAGEMENT_FILTERS.mention]: t('space.engagement_mention'),
+  [WORKBENCH_SESSION_ENGAGEMENT_FILTERS.invite]: t('space.engagement_invite')
+}))
+
+const activeFilterChips = computed(() => {
+  const chips: Array<{ key: string; label: string; clear: () => void }> = []
+  const keyword = props.searchKeyword.trim()
+  if (keyword) {
+    chips.push({
+      key: 'search',
+      label: t('space.active_filter_search', { keyword }),
+      clear: () => emit('update:searchKeyword', '')
+    })
+  }
+  if (props.sessionTypeFilter !== WORKBENCH_SESSION_TYPE_FILTERS.all) {
+    chips.push({
+      key: 'type',
+      label: t('space.active_filter_type', { label: t(`space.type_${props.sessionTypeFilter}`) }),
+      clear: () => emit('update:sessionTypeFilter', WORKBENCH_SESSION_TYPE_FILTERS.all)
+    })
+  }
+  if (props.sessionEngagementFilter !== WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all) {
+    chips.push({
+      key: 'engagement',
+      label: t('space.active_filter_engagement', {
+        label: engagementLabels.value[props.sessionEngagementFilter] ?? props.sessionEngagementFilter
+      }),
+      clear: () => emit('update:sessionEngagementFilter', WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all)
+    })
+  }
+  return chips
+})
+
+const clearAllFilters = () => {
+  emit('update:searchKeyword', '')
+  emit('update:sessionTypeFilter', WORKBENCH_SESSION_TYPE_FILTERS.all)
+  emit('update:sessionEngagementFilter', WORKBENCH_SESSION_ENGAGEMENT_FILTERS.all)
 }
 
 const resolvedTitle = computed(() => props.title || t('home.action.message_short_title'))

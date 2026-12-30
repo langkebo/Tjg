@@ -1,37 +1,11 @@
-import { onAction } from '@tauri-apps/plugin-notification'
 import type { PlatformBoot } from '@/platform/contracts'
-import { hasTauriRuntime } from '@/utils/AppHarness'
-import { createLogger } from '@/utils/Logger'
-
-const logger = createLogger('DesktopNotificationAction')
-
-/** 桌面端系统通知点击：按通知载荷中的 roomId 恢复窗口并跳转到对应会话 */
-const startDesktopNotificationAction = (): void => {
-  if (!hasTauriRuntime()) return
-  void onAction((payload) => {
-    const extra = (payload as { extra?: Record<string, unknown> } | null)?.extra
-    const roomId = typeof extra?.roomId === 'string' ? extra.roomId : ''
-    if (!roomId) return
-    void import('@tauri-apps/api/window')
-      .then(async ({ getCurrentWindow }) => {
-        const win = getCurrentWindow()
-        await win.show().catch(() => {})
-        await win.setFocus().catch(() => {})
-      })
-      .catch(() => {})
-    void import('@/router')
-      .then(({ default: router }) => router.isReady().then(() => router.push({ name: 'message', params: { roomId } })))
-      .catch((err) => logger.warn('通知点击跳转失败:', err))
-  }).catch((err) => {
-    logger.warn('注册桌面通知点击监听失败:', err)
-  })
-}
 
 /**
- * 桌面端启动差异点：调试控制台与首屏完成信号均由别处负责，这里仅补充通知点击跳转。
+ * 桌面端启动差异点：tauri-plugin-notification 2.4.x 桌面端仅实现通知权限/发送命令，
+ * 未实现 `register_listener` / `remove_active`（移动端命令）。此前在此注册 onAction 会持续产生
+ * `registerListener not allowed by ACL` WARN 且点击事件实际不可用；桌面通知点击/清理交由系统处理，
+ * 待插件桌面端支持后再恢复跳转能力。
  */
 export const desktopPlatformBoot: PlatformBoot = {
-  afterPlatformInitialize: () => {
-    startDesktopNotificationAction()
-  }
+  afterPlatformInitialize: () => {}
 }

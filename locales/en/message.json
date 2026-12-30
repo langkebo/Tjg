@@ -152,7 +152,8 @@
   "lock_screen": {
     "title": "Lock screen",
     "password_label": "Lock password",
-    "password_placeholder": "Enter lock password",
+    "password_notice": "This password only locks this device, not your account password",
+    "password_placeholder": "Set local lock password",
     "confirm_button": "Confirm",
     "unlock_button": "Unlock",
     "validation_required": "Please enter the lock password",
