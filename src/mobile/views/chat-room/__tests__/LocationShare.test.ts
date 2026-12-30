@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 可控 mock：useGeolocation 的单次定位 + store 使用的位置监听
-const { mockGetLocationWithTransform, mockStartWatchingPosition } = vi.hoisted(() => {
+const { mockGetLocationWithTransform, mockStartWatchingPosition, mockShowFeedback } = vi.hoisted(() => {
   type WatchUpdate = (pos: {
     coords: { latitude: number; longitude: number; accuracy: number }
     timestamp: number
@@ -12,7 +12,8 @@ const { mockGetLocationWithTransform, mockStartWatchingPosition } = vi.hoisted((
     mockGetLocationWithTransform: vi.fn(),
     mockStartWatchingPosition: vi.fn<(onUpdate: WatchUpdate, onError: (err: Error) => void) => () => void>(() =>
       vi.fn()
-    )
+    ),
+    mockShowFeedback: vi.fn()
   }
 })
 
@@ -35,7 +36,7 @@ vi.mock('@/services/matrix/MatrixClientService', () => ({
 }))
 
 vi.mock('@/composables/common/useActionFeedback', () => ({
-  useActionFeedback: () => ({ showFeedback: vi.fn() })
+  useActionFeedback: () => ({ showFeedback: mockShowFeedback })
 }))
 
 vi.mock('@/services/matrix/media/MatrixBeaconService', () => ({
@@ -255,18 +256,26 @@ describe('LocationShare - store 共享闭环', () => {
     wrapper.unmount()
   })
 
-  it('定位被拒绝时禁用开始共享且不创建信标', async () => {
+  it('定位被拒绝时显示拒绝提示、禁用发送/开始共享且不创建信标', async () => {
     mockGetLocationWithTransform.mockRejectedValue(new Error('位置权限被拒绝'))
 
     const wrapper = await mountShare()
     await wrapper.setProps({ show: true })
     await flushPromises()
 
+    expect(wrapper.find('.error-text').text()).toContain('位置权限被拒绝')
+    expect(mockShowFeedback).toHaveBeenCalledWith('位置权限被拒绝', 'error')
+    expect(wrapper.find('.sharing-badge').exists()).toBe(false)
+
+    const sendButton = findButtonByText(wrapper, 'location_share.share_once')
     const startButton = findButtonByText(wrapper, 'location_share.start_share')
+    expect(sendButton?.attributes('disabled')).toBeDefined()
     expect(startButton?.attributes('disabled')).toBeDefined()
+    await sendButton?.trigger('click')
     await startButton?.trigger('click')
     await flushPromises()
 
+    expect(matrixLocationService.sendLocation).not.toHaveBeenCalled()
     expect(matrixBeaconService.createBeacon).not.toHaveBeenCalled()
     expect(mockStartWatchingPosition).not.toHaveBeenCalled()
     wrapper.unmount()

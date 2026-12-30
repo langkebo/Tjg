@@ -463,7 +463,6 @@ watch(visible, (val) => {
   color: var(--tjg-text-secondary);
   margin-top: 2px;
 }
-
 .session-info-card {
   background: var(--tjg-surface-panel-muted);
   border-radius: 8px;

@@ -142,6 +142,33 @@ describe('useGeolocation', () => {
     expect(onError).toHaveBeenCalledWith(new Error(expectedMessage))
   })
 
+  it('getCurrentPosition surfaces PERMISSION_DENIED as permission error and resets loading', async () => {
+    getCurrentPositionMock.mockImplementation((_success: unknown, error: (e: GeolocationPositionError) => void) => {
+      error(makeGeolocationError(1))
+    })
+
+    const { getCurrentPosition, error, isLoading, currentPosition, hasPermission } = useGeolocation()
+
+    await expect(getCurrentPosition()).rejects.toThrow('message.location.hook.permission_denied')
+    expect(error.value).toBe('message.location.hook.permission_denied')
+    expect(isLoading.value).toBe(false)
+    expect(currentPosition.value).toBeNull()
+    expect(hasPermission.value).toBe(false)
+  })
+
+  it('getCurrentPosition keeps permission state when requested twice and denied again', async () => {
+    getCurrentPositionMock.mockImplementation((_success: unknown, error: (e: GeolocationPositionError) => void) => {
+      error(makeGeolocationError(1))
+    })
+
+    const { getCurrentPosition, error } = useGeolocation()
+
+    await expect(getCurrentPosition()).rejects.toThrow('message.location.hook.permission_denied')
+    await expect(getCurrentPosition()).rejects.toThrow('message.location.hook.permission_denied')
+    expect(error.value).toBe('message.location.hook.permission_denied')
+    expect(getCurrentPositionMock).toHaveBeenCalledTimes(2)
+  })
+
   it('watchPosition calls onError when geolocation is unsupported and returns a no-op clear', () => {
     vi.stubGlobal('navigator', {})
 
