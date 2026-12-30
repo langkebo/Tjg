@@ -114,12 +114,26 @@ export function createRoomSync(ctx: RoomSyncContext) {
         else if (BEACON_INFO_EVENT_TYPES.has(event.type ?? '')) msgEnum = MsgEnum.BEACON
 
         const content = (event.content ?? {}) as Record<string, unknown>
+        const memberEvent = event as typeof event & {
+          state_key?: string
+          unsigned?: { prev_content?: { membership?: unknown } }
+        }
         const rawBody: MessageType['message']['body'] =
-          msgEnum === MsgEnum.LOCATION || msgEnum === MsgEnum.BEACON
-            ? (matrixMessageAdapter.convertMatrixContent(content, msgEnum) as MessageType['message']['body'])
-            : isBadEncrypted
-              ? { content: '[无法解密的消息]' }
-              : ((event.content?.body as Record<string, unknown>) ?? '')
+          msgEnum === MsgEnum.SYSTEM
+            ? ({
+                ...content,
+                sender: event.sender ?? '',
+                targetUserId: memberEvent.state_key ?? '',
+                prevMembership:
+                  typeof memberEvent.unsigned?.prev_content?.membership === 'string'
+                    ? memberEvent.unsigned.prev_content.membership
+                    : ''
+              } as MessageType['message']['body'])
+            : msgEnum === MsgEnum.LOCATION || msgEnum === MsgEnum.BEACON
+              ? (matrixMessageAdapter.convertMatrixContent(content, msgEnum) as MessageType['message']['body'])
+              : isBadEncrypted
+                ? { content: '[无法解密的消息]' }
+                : ((event.content?.body as Record<string, unknown>) ?? '')
         // 加密传输标记：渲染层（useMessageTrust）据此区分「已加密」与「明文降级」，
         // 缺失时加密房间内的消息会被误判为 risk（红锁）。
         const isEncryptedEvent = event.type === 'm.room.encrypted' || isBadEncrypted
@@ -171,6 +185,8 @@ export function createRoomSync(ctx: RoomSyncContext) {
 
     const chatStore = useChatStore()
     chatStore.clearRoomMessages?.(roomId)
+    // 被踢/退群后成员缓存必须同步清理，避免残留过期的 membership=join 记录。
+    useGroupStore().removeAllUsers(roomId)
     const sessionStore = useSessionStore()
     const globalStore = useGlobalStore()
     const wasCurrent = globalStore.currentSessionRoomId === roomId

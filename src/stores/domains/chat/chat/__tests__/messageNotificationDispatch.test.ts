@@ -58,7 +58,10 @@ vi.mock('@/services/matrix/privateChat/privateRoomRegistry', () => ({
   isPrivateRoom: isPrivateRoomMock
 }))
 
-import { dispatchNewMessageNotification } from '@/stores/domains/chat/chat/messageNotificationDispatch'
+import {
+  dispatchNewMessageNotification,
+  resetNotificationDedupeForTesting
+} from '@/stores/domains/chat/chat/messageNotificationDispatch'
 import { useInAppMessageNoticeStore } from '@/stores/domains/chat/inAppMessageNotice'
 
 function buildMessage(overrides: Partial<MessageType> = {}): MessageType {
@@ -79,6 +82,7 @@ function buildMessage(overrides: Partial<MessageType> = {}): MessageType {
 describe('dispatchNewMessageNotification 应用内提示条 (G4 / D-08)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    resetNotificationDedupeForTesting()
     vi.clearAllMocks()
     shouldNotifyMessageMock.mockReturnValue(true)
     getConfigMock.mockReturnValue({ enableDesktop: true, showSender: true })
@@ -108,6 +112,21 @@ describe('dispatchNewMessageNotification 应用内提示条 (G4 / D-08)', () => 
       senderName: 'Alice',
       preview: 'hello'
     })
+  })
+
+  it('同一消息重复重放（如刷新重放历史时间线）不重复弹应用内提示条', () => {
+    const store = useInAppMessageNoticeStore()
+    const params = {
+      msg: buildMessage(),
+      currentUserId: '@me:test',
+      cacheUserName: 'Alice',
+      isActiveChatView: true,
+      targetRoomId: '!room-1:test'
+    }
+    dispatchNewMessageNotification(params)
+    dispatchNewMessageNotification(params)
+
+    expect(store.notices).toHaveLength(1)
   })
 
   it('正在查看来源会话时不弹应用内提示条', () => {
@@ -165,6 +184,7 @@ describe('dispatchNewMessageNotification 应用内提示条 (G4 / D-08)', () => 
 describe('dispatchNewMessageNotification 消息提示音', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    resetNotificationDedupeForTesting()
     vi.clearAllMocks()
     shouldNotifyMessageMock.mockReturnValue(true)
     getConfigMock.mockReturnValue({ enableDesktop: true, showSender: true })

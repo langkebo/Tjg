@@ -77,6 +77,7 @@
                   :user-id="item.userId"
                   :name="item.remark || item.displayName || item.account"
                   :avatar="item.avatarUrl || ''"
+                  :signature="item.statusMessage || ''"
                   :active-status="item.activeStatus"
                   :is-bot="isBotUser(item.userId)"
                   :state="getUserState(item.userId)" />
@@ -111,6 +112,7 @@
                     :user-id="item.userId"
                     :name="item.remark || item.displayName || item.account"
                     :avatar="item.avatarUrl || ''"
+                    :signature="item.statusMessage || ''"
                     :active-status="item.activeStatus"
                     :is-bot="isBotUser(item.userId)"
                     :state="getUserState(item.userId)" />

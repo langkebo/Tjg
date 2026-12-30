@@ -1,6 +1,7 @@
 import { isMessageEventType, MatrixBurnDuration, MatrixEventType, MatrixFormat } from '@/common/matrixConstants'
 import { MessageStatusEnum, MsgEnum } from '@/enums'
-import type { IContent, MatrixClient, MatrixEvent, Room } from '@/services/matrix/sdk'
+import type { IContent, MatrixClient, Room } from '@/services/matrix/sdk'
+import { Direction, MatrixEvent } from '@/services/matrix/sdk'
 import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import type { MessageType } from '@/types/message'
 import { getBurnEntry } from '@/utils/burnLedger'
@@ -416,78 +417,68 @@ class MatrixEventService extends BaseMatrixService {
       return { messages: [], isLast: true, cursor: '' }
     }
 
-    const timeline = room.getLiveTimeline()
     const client = this.getClient()
-    let events = timeline.getEvents()
 
-    // 本客户端使用 SlidingSync，live timeline 仅含 1~10 条窗口（timelineLimit 按网络 1/3/5/10）；
-    // 历史消息不能依赖该窗口，必须用 /messages 反向分页拉取：
-    //   - 初始加载（cursor 为空）：live 窗口为空或不足一页时，scrollback 从服务端补齐最近历史；
-    //   - 上拉加载更早（cursor 非空）：client.paginateEventTimeline 反向翻页（/messages），
-    //     仅返回本次新加载的更早事件，游标前移至新的最旧一条。
-    let pageEvents: MatrixEvent[]
-    let isLast = false
-
-    if (cursor) {
-      // 上拉加载更早历史：用 /messages 反向分页，兼容 SlidingSync，不依赖 live timeline 窗口。
-      try {
-        // 用 eventId 差集判断新增，而不是数组长度差：live timeline 在窗口满时会裁剪尾部，
-        // 长度可能保持不变（新增 N 条 + 裁剪 N 条），长度差会被误判为 0 => 提前 isLast。
-        const beforeIds = new Set(events.map((event) => event.getId() ?? ''))
-        const hasMore = await withTimeout(
-          client.paginateEventTimeline(timeline, { backwards: true, limit: pageSize }),
-          PAGINATE_TIMEOUT_MS
-        )
-        events = room.getLiveTimeline().getEvents()
-        // 新加载的更早事件被 prepend 到时间线起点，向前统计不属于旧集合的前缀长度。
-        let added = 0
-        while (added < events.length && !beforeIds.has(events[added].getId() ?? '')) {
-          added += 1
-        }
-        // 仅返回本次新加载的更早事件（已 prepend 到时间线起点）。
-        pageEvents = added > 0 ? events.slice(0, added) : []
-        // 反向分页无新增 或 已无更早历史 => 终止上拉，避免死循环。
-        isLast = !hasMore || added === 0
-      } catch (err) {
-        // 抛出而非伪造「到底了」：旧实现返回 isLast:true+cursor:'' ⇒ 无错误提示、游标被抹掉、无法重试
-        logger.error(`加载更早消息失败: ${roomId}`, err)
-        throw err
-      }
-    } else {
+    // 历史分页直接走 SDK 的标准 /messages 请求，使用服务端返回的 end 令牌作为游标：
+    // SlidingSync 下 live timeline 可能是非连续窗口，且 paginateEventTimeline 与其共享
+    // 分页令牌时会出现顺序错乱/漏事件（TST-21 实测漏载），因此不再依赖 live timeline 快照。
+    if (!cursor && client.supportsThreads()) {
       // D14：开启 threadSupport 后 thread 回复不再进入房间主 timeline，
       // 历史讨论串需要显式建 Thread（内部走 /threads 或 thread filter 的 /messages，
       // 并把 relations store 中该 root 的子事件合并进 Thread）。
       // fire-and-forget：服务端不支持 thread 列表时只记日志，不影响主时间线加载。
-      if (client.supportsThreads()) {
-        void room.fetchRoomThreads().catch((err) => {
-          logger.warn(`历史讨论串加载失败: ${roomId}`, err)
-        })
-      }
-      // 初始加载：SlidingSync 下 live timeline 窗口仅含 1~10 条，
-      // scrollback 极易超时（10s）且 SlidingSync 适配不完整，
-      // 导致”只显示最后一条”。改用 paginateEventTimeline（走 /messages 端点）
-      // 拉取最近 pageSize 条历史，该接口走标准 REST 分页，不依赖 timeline 窗口。
-      if (events.length < pageSize) {
-        try {
-          const backwards = true
-          const timeline = room.getLiveTimeline()
-          const result = await withTimeout(
-            client.paginateEventTimeline(timeline, { backwards, limit: pageSize }),
-            SCROLLBACK_TIMEOUT_MS
-          )
-          if (result) {
-            events = timeline.getEvents()
+      void room.fetchRoomThreads().catch((err) => {
+        logger.warn(`历史讨论串加载失败: ${roomId}`, err)
+      })
+    }
+
+    let pageEvents: MatrixEvent[]
+    let isLast: boolean
+    let nextCursor = ''
+
+    try {
+      const response = await withTimeout(
+        client.getEventManager().createMessagesRequest(roomId, cursor || null, pageSize, Direction.Backward),
+        cursor ? PAGINATE_TIMEOUT_MS : SCROLLBACK_TIMEOUT_MS
+      )
+      const rawChunk = Array.isArray(response?.chunk) ? response.chunk : []
+      // /messages 返回 newest -> oldest；反转为 oldest -> newest 保持与既有时间线分页一致。
+      // 同时包成 MatrixEvent，复用后续的解密、撤回/编辑归并、消息适配流程。
+      pageEvents = rawChunk
+        .slice()
+        .reverse()
+        .map((raw) => new MatrixEvent({ ...raw, room_id: raw.room_id ?? roomId }))
+      const end = typeof response?.end === 'string' ? response.end : ''
+      nextCursor = end
+      // 不足一页（含空页）或服务端游标不再前进，表示没有更早历史。
+      isLast = rawChunk.length < pageSize || !end || end === cursor
+      // /messages 返回的是原始事件，不走 timeline 自动解密，这里显式补解密。
+      if (typeof client.decryptEventIfNeeded === 'function') {
+        for (const event of pageEvents) {
+          try {
+            await client.decryptEventIfNeeded(event)
+          } catch (err) {
+            logger.warn(`历史事件解密失败: ${roomId} ${event.getId() ?? ''}`, err)
           }
-        } catch (err) {
-          logger.error(`初始历史补齐失败（paginateEventTimeline）: ${roomId}`, err)
-          // 无任何事件可渲染才算首屏失败（抛出→错误态+重试）；live 窗口已有消息就先显示
-          if (events.length === 0) throw err
         }
       }
-      // 返回当前时间线中的全部消息（已含补齐的最近历史）。
-      pageEvents = events
-      // 不足一页 => 已无更多历史（全部拉取完毕）。
-      isLast = events.length < pageSize
+    } catch (err) {
+      logger.error(cursor ? `加载更早消息失败: ${roomId}` : `初始历史加载失败: ${roomId}`, err)
+      if (!cursor) {
+        // 初始请求失败时保留乐观渲染：live 窗口已有事件就先展示，不清空已缓存视图。
+        const liveEvents = room.getLiveTimeline().getEvents()
+        const fallbackMessages = liveEvents
+          .map((event) => this.convertEventToMessage(event, room))
+          .filter((message): message is MessageType => message !== null)
+        if (fallbackMessages.length > 0) {
+          return {
+            messages: fallbackMessages,
+            isLast: liveEvents.length < pageSize,
+            cursor: liveEvents[0]?.getId() || ''
+          }
+        }
+      }
+      throw err
     }
 
     // Sliding Sync 为性能对 timeline 事件延迟解密（仅解密最后一条与回执后事件），
@@ -523,12 +514,11 @@ class MatrixEventService extends BaseMatrixService {
       }
     }
 
-    // 游标锚定本页最旧消息 id，供后续 loadMore 继续向前翻页。
-    const anchor = pageEvents[0]?.getId() || ''
+    // 游标为服务端 /messages 返回的 opaque end 令牌，供后续 loadMore 向前翻页。
     return {
       messages,
       isLast,
-      cursor: anchor
+      cursor: nextCursor
     }
   }
 }

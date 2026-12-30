@@ -34,9 +34,40 @@ export interface NewMessageNotificationParams {
 /**
  * 已分发过系统通知的消息键（`roomId:messageId`），用于在「解密回填后补发」「时间线与解密事件
  * 先后到达」等重复路径下保证同一条消息只通知一次。有界淘汰最旧记录。
+ * 同时持久化到 localStorage：冷启动/刷新重放历史时间线时，不再重复弹应用内提示条与提示音。
  */
-const notifiedMessageKeys = new Set<string>()
+const NOTIFIED_MESSAGE_STORAGE_KEY = 'tjg.chat.notifiedMessages'
 const NOTIFIED_MESSAGE_KEY_LIMIT = 500
+
+function loadNotifiedMessageKeys(): string[] {
+  try {
+    const raw = localStorage.getItem(NOTIFIED_MESSAGE_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const notifiedMessageKeys = new Set<string>(loadNotifiedMessageKeys())
+
+function persistNotifiedMessageKeys(): void {
+  try {
+    localStorage.setItem(NOTIFIED_MESSAGE_STORAGE_KEY, JSON.stringify([...notifiedMessageKeys]))
+  } catch {
+    // 存储不可用时仅保留内存去重
+  }
+}
+
+export function resetNotificationDedupeForTesting(): void {
+  notifiedMessageKeys.clear()
+  try {
+    localStorage.removeItem(NOTIFIED_MESSAGE_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+}
 
 export interface RouteMessageNotificationParams {
   msg: MessageType
@@ -83,6 +114,20 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
     msg.message.type === MsgEnum.TEXT && msg.message.isBadEncrypted !== true && notificationBody.trim() === ''
   if (isEncryptedPlaceholder) {
     return
+  }
+  const notifyKey = `${msg.message.roomId}:${msg.message.id}`
+  if (!isOwnMessage && !isPrivateRoom(msg.message.roomId)) {
+    if (notifiedMessageKeys.has(notifyKey)) {
+      return
+    }
+    notifiedMessageKeys.add(notifyKey)
+    if (notifiedMessageKeys.size > NOTIFIED_MESSAGE_KEY_LIMIT) {
+      const oldest = notifiedMessageKeys.values().next().value
+      if (oldest !== undefined) {
+        notifiedMessageKeys.delete(oldest)
+      }
+    }
+    persistNotifiedMessageKeys()
   }
   const isMention = msg.message.body.atUidList?.includes(currentUserId ?? '') ?? false
   const notificationConfig = matrixNotificationService.getConfig()
@@ -166,18 +211,6 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
     return
   }
 
-  const notifyKey = `${msg.message.roomId}:${msg.message.id}`
-  if (notifiedMessageKeys.has(notifyKey)) {
-    return
-  }
-  notifiedMessageKeys.add(notifyKey)
-  if (notifiedMessageKeys.size > NOTIFIED_MESSAGE_KEY_LIMIT) {
-    const oldest = notifiedMessageKeys.values().next().value
-    if (oldest !== undefined) {
-      notifiedMessageKeys.delete(oldest)
-    }
-  }
-
   // showSender=false 时退化为中性标题而非房间名：单聊的房间名就是对方昵称，
   // 沿用房间名仍会泄漏发送者身份，中性标题对所有房间类型都安全。
   // 群缓存冷时退化为消息自带发送者，避免关键词通知静默失效。
@@ -200,6 +233,7 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
       if (!granted) {
         // 未真正发出时释放去重键，避免后续合法重试被误吞
         notifiedMessageKeys.delete(notifyKey)
+        persistNotifiedMessageKeys()
         return
       }
       // extra 携带定位信息，桌面/移动端通知点击监听据此跳转到来源会话。
@@ -213,6 +247,7 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
     })
     .catch((err) => {
       notifiedMessageKeys.delete(notifyKey)
+      persistNotifiedMessageKeys()
       logger.warn('发送系统通知失败:', err)
     })
 }

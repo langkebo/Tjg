@@ -48,8 +48,17 @@ export const useMsgInput = (
   const isSending = ref(false)
   /** 发送期间收到的追加发送草稿队列，当前发送结束后按序逐条发送，避免快速连发被丢弃 */
   const pendingDrafts: SendDraftSnapshot[] = []
+  /** 是否正在输入拼音 */
+  const isChinese = ref(false)
+  const groupUserList = computed(() => groupStore.userList)
+  /** 当前用户是否被禁言（power level < 0 且非管理员/群主） */
+  const isMuted = computed(() => {
+    const me = groupUserList.value.find((m) => m.userId === userUid.value || m.uid === userUid.value)
+    return Boolean(me && me.powerLevel < 0 && !me.isCreator && !me.isModerator)
+  })
   /** 发送按钮是否禁用（只依据输入内容，发送中仍允许用户继续输入并排队） */
   const disabledSend = computed(() => {
+    if (isMuted.value) return true
     const plainText = stripHtml(msgInput.value)
     return (
       plainText.length === 0 ||
@@ -59,9 +68,6 @@ export const useMsgInput = (
         .trim().length === 0
     )
   })
-  /** 是否正在输入拼音 */
-  const isChinese = ref(false)
-  const groupUserList = computed(() => groupStore.userList)
   const { ait, aitKey, personList, selectedAitKey } = useMentionState(groupUserList, userUid, isChinese)
   // AI弹出框
   const aiDialogVisible = ref(false)
@@ -274,6 +280,7 @@ export const useMsgInput = (
   }
 
   const send = async () => {
+    if (isMuted.value) return
     const html = messageInputDom.value?.innerHTML ?? ''
     const hasContent = hasSendableDraft(html, msgInput.value)
     // 发送中再次触发（Enter 连发 / 点击与回车并发）：抓取本次草稿入队，等待串行发送
@@ -351,6 +358,7 @@ export const useMsgInput = (
     selectedAitKey,
     reply,
     disabledSend,
+    isMuted,
     aiDialogVisible,
     aiKeyword,
     aiModelList,

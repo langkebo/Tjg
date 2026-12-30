@@ -48,6 +48,7 @@ import LoadingSpinner from '@/components/atomic/LoadingSpinner.vue'
 import SkipLink from '@/components/common/SkipLink.vue'
 import InAppMessageNoticeBar from '@/components/notifications/InAppMessageNoticeBar.vue'
 import { useAppShortcuts } from '@/composables/common/useAppShortcuts'
+import { useDesktopWindowMenu } from '@/composables/common/useDesktopWindowMenu'
 import { useMessageSound } from '@/composables/common/useMessageSound'
 import { useMitt } from '@/composables/common/useMitt'
 import { useNativeFileDrop } from '@/composables/common/useNativeFileDrop'
@@ -76,6 +77,7 @@ const { t } = useI18n()
 const route = useRoute()
 // 全窗口视图（设置页）的布局桥接与原生菜单入口
 const { isFullWindowRoute, setupMenuListener, cleanupMenuListener } = useSettingsFullWindowEntry()
+const { setupListener: setupDesktopWindowMenu, cleanupListener: cleanupDesktopWindowMenu } = useDesktopWindowMenu()
 const isRoomListRoute = computed(() => route.name === 'room')
 const userStore = useUserStore()
 const chatStore = useChatStore()
@@ -412,6 +414,7 @@ onMounted(async () => {
     }
 
     await setupMenuListener()
+    await setupDesktopWindowMenu()
   }
 
   await setupNativeFileDropListeners()
@@ -419,6 +422,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   cleanupMenuListener()
+  cleanupDesktopWindowMenu()
   cleanupNativeFileDropListeners()
 })
 </script>

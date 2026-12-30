@@ -1,13 +1,19 @@
-// 原生应用菜单栏 (View/Window/Help, 以及 macOS 的 App / Edit 菜单)
+// 原生应用菜单栏 (App / File / Edit / View / Window / Help)
 //
 // 与 element-desktop 对齐:
 // - macOS App 菜单: About / Preferences / Hide / Quit
+// - File: New Window / Open / Close Window / Close All Windows
 // - View: Reload / Force Reload / Toggle DevTools / Zoom / Fullscreen
 // - Window: Minimize / Close
 // - Help: Open Settings / About (非 macOS)
+//
+// 快捷键说明：Mod+N / Mod+W 由前端 useAppShortcuts 占用（新建会话/关闭当前会话），
+// 因此 New Window 使用 Mod+Shift+N、Close Window 使用 Mod+Shift+W 避免抢占。
 
 use std::sync::Mutex;
-use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::menu::{
+    AboutMetadata, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder,
+};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 static ZOOM: Mutex<f64> = Mutex::new(1.0);
@@ -42,7 +48,31 @@ pub fn create_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             .item(&PredefinedMenuItem::quit(app, None)?)
             .build()?;
         builder = builder.item(&app_submenu);
+    }
 
+    let file_submenu = SubmenuBuilder::new(app, "File")
+        .item(
+            &MenuItemBuilder::with_id("menu_new_window", "New Window")
+                .accelerator("CmdOrCtrl+Shift+N")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_open", "Open...")
+                .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("menu_close_window", "Close Window")
+                .accelerator("CmdOrCtrl+Shift+W")
+                .build(app)?,
+        )
+        .item(&MenuItemBuilder::with_id("menu_close_all_windows", "Close All Windows").build(app)?)
+        .build()?;
+    builder = builder.item(&file_submenu);
+
+    #[cfg(target_os = "macos")]
+    {
         let edit_submenu = SubmenuBuilder::new(app, "Edit")
             .item(&PredefinedMenuItem::undo(app, None)?)
             .item(&PredefinedMenuItem::redo(app, None)?)
@@ -139,8 +169,28 @@ pub fn create_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         let id = event.id().0.as_str();
         match id {
             "menu_preferences" | "menu_open_settings" => {
-                if let Err(e) = app.emit("menu:open-settings", ()) {
-                    tracing::warn!("Failed to emit menu:open-settings: {}", e);
+                emit_to_focused(app, "menu:open-settings");
+            }
+            "menu_new_window" => {
+                emit_to_focused(app, "menu:new-window");
+            }
+            "menu_open" => {
+                emit_to_focused(app, "menu:open");
+            }
+            "menu_close_window" => {
+                if let Some(w) = focused_main_window(app) {
+                    let _ = w.close();
+                }
+            }
+            "menu_close_all_windows" => {
+                let windows: Vec<_> = app
+                    .webview_windows()
+                    .into_iter()
+                    .filter(|(label, _)| !matches!(label.as_str(), "tray" | "capture"))
+                    .map(|(_, w)| w)
+                    .collect();
+                for w in windows {
+                    let _ = w.close();
                 }
             }
             "menu_reload" | "menu_force_reload" => {
@@ -148,7 +198,8 @@ pub fn create_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     let _ = w.eval("window.location.reload()");
                 }
             }
-            "menu_devtools" => {
+            "menu_devtools" =>
+            {
                 #[cfg(debug_assertions)]
                 if let Some(w) = focused_main_window(app) {
                     if w.is_devtools_open() {
@@ -175,9 +226,23 @@ pub fn create_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+fn emit_to_focused<R: Runtime>(app: &AppHandle<R>, event: &str) {
+    let target = focused_main_window(app);
+    let result = match target {
+        Some(window) => app.emit_to(window.label(), event, ()),
+        None => app.emit(event, ()),
+    };
+    if let Err(e) = result {
+        tracing::warn!("Failed to emit {}: {}", event, e);
+    }
+}
+
 fn focused_main_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
     let windows = app.webview_windows();
-    if let Some((_, w)) = windows.iter().find(|(_, w)| w.is_focused().unwrap_or(false)) {
+    if let Some((_, w)) = windows
+        .iter()
+        .find(|(_, w)| w.is_focused().unwrap_or(false))
+    {
         return Some(w.clone());
     }
     windows

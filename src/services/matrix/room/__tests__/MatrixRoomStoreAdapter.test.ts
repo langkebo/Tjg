@@ -12,6 +12,8 @@ function createEventLike(
     sender: string
     content: Record<string, unknown>
     ts: number
+    stateKey: string
+    prevContent: Record<string, unknown>
   }> = {}
 ) {
   return {
@@ -20,7 +22,9 @@ function createEventLike(
     getType: vi.fn(() => overrides.type ?? 'm.room.message'),
     getSender: vi.fn(() => overrides.sender ?? '@user:server'),
     getContent: vi.fn(() => overrides.content ?? { body: 'hello', msgtype: 'm.text' }),
-    getTs: vi.fn(() => overrides.ts ?? 1000)
+    getTs: vi.fn(() => overrides.ts ?? 1000),
+    getStateKey: vi.fn(() => overrides.stateKey),
+    getPrevContent: vi.fn(() => overrides.prevContent)
   }
 }
 
@@ -232,6 +236,28 @@ describe('MatrixRoomStoreAdapter', () => {
         createEventLike({ type: 'm.room.topic' }) as unknown as MatrixEvent
       )
     ).toBe(false)
+  })
+
+  it('should keep member events as system messages with target and previous membership', () => {
+    const message = matrixRoomStoreAdapter.convertMatrixEventToMessage(
+      createEventLike({
+        id: '$member1',
+        type: 'm.room.member',
+        sender: '@alice:server',
+        stateKey: '@bob:server',
+        content: { membership: 'join', displayname: 'Bob' },
+        prevContent: { membership: 'invite' }
+      }) as unknown as MatrixEvent
+    )
+
+    expect(message.message.type).toBe(MsgEnum.SYSTEM)
+    expect(message.message.body).toMatchObject({
+      membership: 'join',
+      displayname: 'Bob',
+      sender: '@alice:server',
+      targetUserId: '@bob:server',
+      prevMembership: 'invite'
+    })
   })
 
   it('should filter unsupported sdk events when converting message lists', () => {

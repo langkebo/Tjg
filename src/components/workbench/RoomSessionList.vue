@@ -34,7 +34,7 @@
         <RecycleScroller
           class="scroller h-full"
           :items="sessionList"
-          :item-size="58"
+          :item-size="SESSION_ITEM_HEIGHT"
           key-field="roomId"
           v-slot="{ item }">
           <TjgRoomListItem
@@ -127,6 +127,10 @@ const props = defineProps<{
   onRejectInvite?: (item: SessionListItem) => void | Promise<void>
 }>()
 
+// 单行会话项实际外高：内容 70px（padding 12×2 + 边框 1×2 + 44px 头像）+ 8px 底部间距。
+// RecycleScroller 固定 item-size 时按该值绝对定位每行，必须与 TjgRoomListItem 实际外高一致，否则相邻容器重叠。
+const SESSION_ITEM_HEIGHT = 78
+
 const showRetryAction = computed(() => Boolean(props.networkBanner?.retryable && props.onRetryNetwork))
 
 const handleSelect = (item: SessionItem, menuItem: OPT.RightMenu<SessionItem>) => {
@@ -138,7 +142,7 @@ const scrollToIndex = async (index: number) => {
 
   await nextTick()
   msgScrollbar.value?.scrollTo({
-    top: index * 58 - 204,
+    top: index * SESSION_ITEM_HEIGHT - 204,
     behavior: 'smooth'
   })
 }
@@ -172,8 +176,8 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 76px;
-  margin: 0 8px 4px;
+  min-height: 70px;
+  margin: 0 8px 8px;
   padding: 12px;
   border-radius: 12px;
 }

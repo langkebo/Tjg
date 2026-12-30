@@ -22,7 +22,9 @@ export type Messages = {
   "video": {
     "unknown_video": "视频文件",
     "uploading": "正在上传视频... {progress}%",
-    "opening": "正在打开视频..."
+    "opening": "正在打开视频...",
+    "decrypt_failed_title": "无法解密该视频",
+    "decrypt_failed_desc": "本机缺少该视频的解密密钥，可能来自旧设备或密钥尚未同步，请重试或从密钥备份恢复。"
   },
   "file_upload": {
     "title": "发送文件",
@@ -195,7 +197,7 @@ export type Messages = {
     "folded": "内容已隐藏",
     "new_message": "发来一条新消息",
     "keyword_hit": "关键词命中：{body}",
-    "in_app_mention": "@我",
+    "in_app_mention": "{'@'}我",
     "in_app_view": "查看"
   },
   "tray": {
@@ -354,6 +356,16 @@ export type Messages = {
       "mismatched_sender": "加密发送者与实际发送者不一致"
     }
   },
+  "system_message": {
+    "join": "{name} 加入了群聊",
+    "join_by": "{sender} 邀请 {name} 加入了群聊",
+    "invite": "{sender} 邀请 {name} 加入了群聊",
+    "leave": "{name} 退出了群聊",
+    "remove": "{sender} 将 {name} 移出了群聊",
+    "ban": "{sender} 封禁了 {name}",
+    "knock": "{name} 请求加入群聊",
+    "unknown": "{name} 的成员状态已更新"
+  },
   "event_receipts": {
     "title": "已读明细",
     "subtitle": "共 {count} 人已读",
@@ -386,6 +398,8 @@ export type KeyPaths =
   | "message.video.unknown_video"
   | "message.video.uploading"
   | "message.video.opening"
+  | "message.video.decrypt_failed_title"
+  | "message.video.decrypt_failed_desc"
   | "message.file_upload.title"
   | "message.file_upload.cancel"
   | "message.file_upload.send"
@@ -664,6 +678,14 @@ export type KeyPaths =
   | "message.event_encryption_info.reason.authenticity_not_guaranteed"
   | "message.event_encryption_info.reason.verification_violation"
   | "message.event_encryption_info.reason.mismatched_sender"
+  | "message.system_message.join"
+  | "message.system_message.join_by"
+  | "message.system_message.invite"
+  | "message.system_message.leave"
+  | "message.system_message.remove"
+  | "message.system_message.ban"
+  | "message.system_message.knock"
+  | "message.system_message.unknown"
   | "message.event_receipts.title"
   | "message.event_receipts.subtitle"
   | "message.event_receipts.empty"

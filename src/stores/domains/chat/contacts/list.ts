@@ -1,5 +1,4 @@
 import { computed, ref, shallowRef, triggerRef } from 'vue'
-import { OnlineEnum } from '@/enums'
 import {
   type Friend,
   type FriendStatus,
@@ -7,9 +6,10 @@ import {
   matrixFriendService,
   streamFriendsPages
 } from '@/services/matrix/friends/MatrixFriendService'
-import { type DmRoomInfo, matrixDirectMessageService } from '@/services/matrix/room/MatrixDirectMessageService'
+import { matrixDirectMessageService } from '@/services/matrix/room/MatrixDirectMessageService'
 import { matrixPresenceService } from '@/services/matrix/user/MatrixPresenceService'
 import { createLogger } from '@/utils/Logger'
+import { dmRoomToContact, friendsToContacts, friendToContact, normalizeFriendStatus } from './mappers'
 import * as pm from './presenceMerge'
 import type { FriendListErrorState, MatrixContact } from './types'
 
@@ -17,14 +17,6 @@ const logger = createLogger('ContactStore.List')
 
 type ContactsListContext = {
   ensureFriendServicesReady: () => Promise<void>
-}
-
-/** 好友状态归一化：服务端 accepted 映射为 normal */
-const normalizeFriendStatus = (status?: FriendStatus): FriendStatus | undefined => {
-  if (status === 'accepted') {
-    return 'normal'
-  }
-  return status
 }
 
 /**
@@ -95,76 +87,6 @@ export function createContactsList(ctx: ContactsListContext) {
     }
   }
 
-  function friendToContact(friend: Friend): MatrixContact {
-    const friendRecord = friend as Friend & {
-      displayname?: string
-      username?: string
-      online?: boolean
-      presence?: string
-      last_active_ts?: number
-    }
-    const displayName = friend.display_name ?? friendRecord.displayname ?? friendRecord.username ?? null
-
-    // 默认设为离线，等待 Matrix presence 同步后更新真实状态。
-    // 后端 API 返回的 online/presence 字段可能不准确（如用户未登录但标记为 online），
-    // 避免依赖可能错误的初始状态，让 presence 同步机制来决定真实在线状态。
-    const activeStatus = OnlineEnum.OFFLINE
-
-    const lastOptTime = friend.since ?? friendRecord.last_active_ts ?? Date.now()
-
-    return {
-      userId: friend.user_id,
-      displayName,
-      avatarUrl: friend.avatar_url ?? null,
-      account: friend.user_id.split(':')[0].replace(/^@/, ''),
-      activeStatus,
-      // 备注名 = 我给他起的名字（后端 display_name）；note 是独立的自由文本，不能混用
-      remark: friend.display_name ?? '',
-      lastOptTime,
-      hideMyPosts: false,
-      hideTheirPosts: false,
-      friendStatus: normalizeFriendStatus(friend.status as FriendStatus | undefined),
-      isDmOnly: false,
-      since: lastOptTime,
-      note: friend.note,
-      directRoomId: friend.dm_room_id
-    }
-  }
-
-  /** 好友（一页）→ 联系人条目：补 DM 房间与特别关注（`dmRoomInfos`/`specialFriends` 逐页复用）。 */
-  function friendsToContacts(friends: Friend[], dmRoomInfos: DmRoomInfo[], specialFriends: string[]): MatrixContact[] {
-    return friends.map((friend: Friend) => {
-      const dmRoom = dmRoomInfos.find(
-        (r: DmRoomInfo) => r.invitees.includes(friend.user_id) || r.inviter === friend.user_id
-      )
-      const isSpecial = specialFriends.includes(friend.user_id)
-      return {
-        ...friendToContact(friend),
-        directRoomId: dmRoom?.roomId ?? friend.dm_room_id,
-        friendStatus: isSpecial ? 'favorite' : normalizeFriendStatus(friend.status as FriendStatus | undefined)
-      }
-    })
-  }
-
-  /** DM 房间 → 联系人条目（对方不是好友，仅有会话）。 */
-  function dmRoomToContact(dmRoom: DmRoomInfo, partnerId: string, specialFriends: string[]): MatrixContact {
-    const isSpecial = specialFriends.includes(partnerId)
-    return {
-      userId: partnerId,
-      displayName: dmRoom.name ?? null,
-      avatarUrl: dmRoom.avatarUrl ?? null,
-      account: partnerId.split(':')[0],
-      activeStatus: OnlineEnum.OFFLINE,
-      remark: '',
-      lastOptTime: dmRoom.lastMessage?.timestamp ?? Date.now(),
-      hideMyPosts: false,
-      hideTheirPosts: false,
-      directRoomId: dmRoom.roomId,
-      friendStatus: isSpecial ? ('favorite' as FriendStatus) : undefined,
-      isDmOnly: true
-    }
-  }
-
   /** 过滤服务端已删除/停用的幽灵账号；presence 校验失败时**保留原列表**。 */
   async function filterGhostContacts(contacts: MatrixContact[]): Promise<MatrixContact[]> {
     const candidateUserIds = contacts.map((c) => c.userId).filter((id): id is string => !!id)
@@ -178,6 +100,26 @@ export function createContactsList(ctx: ContactsListContext) {
       return kept
     } catch (err) {
       logger.warn(`[ContactStore] 批量校验联系人存在性失败，保留原列表: ${err}`)
+      return contacts
+    }
+  }
+
+  /** 用批量 presence 的最新 status_msg 覆盖联系人签名；合并列表会保留旧 presence，需在最终列表上二次刷新。 */
+  async function refreshContactStatuses(contacts: MatrixContact[]): Promise<MatrixContact[]> {
+    const candidateUserIds = contacts.map((c) => c.userId).filter((id): id is string => !!id)
+    if (candidateUserIds.length === 0) return contacts
+    try {
+      const presences = await matrixPresenceService.getBatchPresence(candidateUserIds)
+      const presenceByUserId = new Map(presences.map((p) => [p.user_id, p]))
+      return contacts.map((contact) => {
+        const presence = contact.userId ? presenceByUserId.get(contact.userId) : undefined
+        if (!presence) return contact
+        const nextStatus = presence.status_msg ?? ''
+        if (nextStatus === (contact.statusMessage ?? '')) return contact
+        return { ...contact, statusMessage: nextStatus }
+      })
+    } catch (err) {
+      logger.warn(`[ContactStore] 刷新联系人签名失败，保留原值: ${err}`)
       return contacts
     }
   }
@@ -216,7 +158,9 @@ export function createContactsList(ctx: ContactsListContext) {
         .filter(({ partnerId }) => partnerId && !friendIds.has(partnerId))
         .map(({ dmRoom, partnerId }) => dmRoomToContact(dmRoom, partnerId, specialFriends))
       const keptDmOnly = dmOnly.length > 0 ? await filterGhostContacts(dmOnly) : []
-      contactsList.value = pm.mergeContactListPreservingPresence(contactsList.value, [...keptDmOnly, ...serverFriends])
+      contactsList.value = await refreshContactStatuses(
+        pm.mergeContactListPreservingPresence(contactsList.value, [...keptDmOnly, ...serverFriends])
+      )
 
       logger.info(`[ContactStore] 加载联系人成功: ${contactsList.value.length} 个`)
     } catch (err) {

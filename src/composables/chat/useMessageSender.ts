@@ -1,9 +1,11 @@
+import { toAppError } from '@/common/errors'
 import { useMitt } from '@/composables/common/useMitt'
 import { MessageStatusEnum, MittEnum } from '@/enums'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import type { ConnectionState } from '@/services/matrix/MatrixConnectionManager'
 import type { SendMessagePayload } from '@/services/matrix/messaging/MatrixMessageService'
 import { matrixMessageService } from '@/services/matrix/messaging/MatrixMessageService'
+import { isRetryableNetworkError } from '@/services/matrix/network/runtimeFetchErrors'
 import { offlineQueueService } from '@/services/offline/OfflineQueueService'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { createLogger } from '@/utils/Logger'
@@ -79,14 +81,31 @@ export const useMessageSender = () => {
       onSuccess?.(result)
     } catch (err) {
       logger.error('发送消息失败', err)
-      chatStore.updateMsg({
-        msgId: tempMsgId,
-        status: MessageStatusEnum.FAILED
-      })
-      if (scrollOnUpdate) {
-        useMitt.emit(MittEnum.CHAT_SCROLL_BOTTOM)
+      // 传输层失败（如连接被重置但 navigator.onLine 仍为 true）按离线策略入队，
+      // 等连接恢复后由离线队列自动补发；服务端业务拒绝（如 M_FORBIDDEN）不重试。
+      const appError = toAppError(err)
+      const isTransportFailure = (appError.category === 'network' && appError.retryable) || isRetryableNetworkError(err)
+      if (isTransportFailure && !payload.burnAfterRead) {
+        offlineQueueService.enqueue('message', payload.roomId, {
+          tempMsgId,
+          payload,
+          updateSessionActive,
+          scrollOnUpdate
+        })
+        chatStore.updateMsg({ msgId: tempMsgId, status: MessageStatusEnum.SENDING })
+        // 连接状态可能仍停留在 CONNECTED（不会产生状态迁移事件），主动触发一次重放；
+        // 传输仍不可达时队列会保持 pending 并延迟重试，不消耗业务重试次数。
+        void offlineQueueService.replayAll()
+      } else {
+        chatStore.updateMsg({
+          msgId: tempMsgId,
+          status: MessageStatusEnum.FAILED
+        })
+        if (scrollOnUpdate) {
+          useMitt.emit(MittEnum.CHAT_SCROLL_BOTTOM)
+        }
+        onError?.(tempMsgId)
       }
-      onError?.(tempMsgId)
     }
 
     if (updateSessionActive) {

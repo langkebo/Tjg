@@ -253,7 +253,8 @@ const handleRejectInvite = () => {
 
 <style lang="scss" scoped>
 .tjg-room-list-item {
-  min-height: 50px;
+  box-sizing: border-box;
+  height: 70px;
   padding: 12px;
   cursor: pointer;
   transition:

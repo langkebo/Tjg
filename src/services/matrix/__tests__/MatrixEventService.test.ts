@@ -459,119 +459,115 @@ describe('MatrixEventService', () => {
         isRedacted: () => opts.redacted === true
       }) as unknown as MatrixEvent
 
-    const makeRoom = (
-      events: MatrixEvent[],
-      opts: { getEvents?: ReturnType<typeof vi.fn>; getPaginationToken?: ReturnType<typeof vi.fn> } = {}
-    ): Room =>
+    const makeRawMessageEvent = (id: string, opts: { redacted?: boolean } = {}) => ({
+      event_id: id,
+      sender: '@alice:e',
+      type: 'm.room.message',
+      origin_server_ts: 1700000000000,
+      content: opts.redacted ? {} : { msgtype: 'm.text', body: `body-${id}` },
+      ...(opts.redacted
+        ? { unsigned: { redacted_because: { type: 'm.room.redaction', event_id: `redact-${id}` } } }
+        : {})
+    })
+
+    const makeRoom = (events: MatrixEvent[] = []): Room =>
       ({
         roomId: '!room:e',
         getLiveTimeline: () => ({
-          getEvents: opts.getEvents ?? (() => events),
-          getPaginationToken: opts.getPaginationToken ?? (() => null)
+          getEvents: () => events,
+          getPaginationToken: () => null
         }),
+        findEventById: () => undefined,
         getMember: () => ({ name: 'Alice', getMxcAvatarUrl: () => 'mxc://a' }),
         fetchRoomThreads: vi.fn(() => Promise.resolve())
       }) as unknown as Room
 
-    it('翻页失败必须抛出（不能伪装成「没有更多」并清空游标）', async () => {
-      const events = Array.from({ length: 50 }, (_, i) => makeMessageEvent(`event-${i + 1}`))
-      const room = makeRoom(events)
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
+    const makeHistoryClient = (createMessagesRequest: ReturnType<typeof vi.fn>, extra: Record<string, unknown> = {}) =>
+      ({
+        getUserId: () => '@alice:e',
         supportsThreads: () => false,
-        paginateEventTimeline: vi.fn(async () => {
-          throw new Error('M_UNKNOWN: /messages 500')
-        })
-      } as never)
+        getEventManager: () => ({ createMessagesRequest }),
+        ...extra
+      }) as unknown as MatrixClient
+
+    it('翻页失败必须抛出（不能伪装成「没有更多」并清空游标）', async () => {
+      const createMessagesRequest = vi.fn(async () => {
+        throw new Error('M_UNKNOWN: /messages 500')
+      })
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
       // 旧实现这里会 resolve 成 { messages: [], isLast: true, cursor: '' }，
       // 上层据此认为「已到底」⇒ 无错误提示、游标被抹掉、再也翻不回历史。
       await expect(matrixEventService.getPagedRoomMessages('!room:e', 20, 'cursor-old')).rejects.toThrow('M_UNKNOWN')
     })
 
-    it('初始补齐失败但 live 窗口已有消息时不抛（先让用户看到，不整屏报错）', async () => {
+    it('初始请求失败但 live 窗口已有消息时不抛（先让用户看到，不整屏报错）', async () => {
       const events = [makeMessageEvent('event-1')]
-      const room = makeRoom(events)
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        supportsThreads: () => false,
-        paginateEventTimeline: vi.fn(async () => {
-          throw new Error('scrollback boom')
-        })
-      } as never)
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom(events))
+      const createMessagesRequest = vi.fn(async () => {
+        throw new Error('scrollback boom')
+      })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
       const result = await matrixEventService.getPagedRoomMessages('!room:e', 50, '')
       expect(result.messages).toHaveLength(1)
       expect(result.cursor).toBe('event-1')
     })
 
-    it('初始加载返回整个 live 窗口；loadMore 用 /messages 反向分页取更早历史直到 isLast', async () => {
-      let events = Array.from({ length: 50 }, (_, i) => makeMessageEvent(`event-${i + 1}`))
-      const getEvents = vi.fn(() => events)
-      const room = makeRoom([], { getEvents })
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
+    it('初始加载与 loadMore 均通过 SDK /messages 标准分页并复用 end 令牌直到 isLast', async () => {
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const page1 = Array.from({ length: 20 }, (_, i) => makeRawMessageEvent(`event-${50 - i}`))
+      const page2 = Array.from({ length: 20 }, (_, i) => makeRawMessageEvent(`event-${30 - i}`))
+      const page3 = Array.from({ length: 10 }, (_, i) => makeRawMessageEvent(`event-${10 - i}`))
+      const createMessagesRequest = vi
+        .fn()
+        .mockResolvedValueOnce({ chunk: page1, end: 'token-1' })
+        .mockResolvedValueOnce({ chunk: page2, end: 'token-2' })
+        .mockResolvedValueOnce({ chunk: page3, end: 'token-3' })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
-      // loadMore 用 /messages 反向分页，前置 20 条更早事件（初始加载时不会被调用）
-      const paginate = vi.fn(async (_timeline: unknown, _opts: { backwards: boolean; limit: number }) => {
-        const older = Array.from({ length: 20 }, (_, i) => makeMessageEvent(`older-${i + 1}`))
-        events = [...older, ...events]
-        return true // hasMore
-      })
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        supportsThreads: () => false,
-        paginateEventTimeline: paginate
-      } as unknown as MatrixClient)
-
-      // 初始：live 窗口 50 >= pageSize 20，不触发 scrollback，返回全部；cursor=最旧
+      // 初始页：请求最新一页，反转后按旧→新返回
       const first = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
-      expect(first.messages.length).toBe(50)
-      expect(first.messages[0].message.id).toBe('event-1')
+      expect(createMessagesRequest).toHaveBeenNthCalledWith(1, '!room:e', null, 20, 'b')
+      expect(first.messages.length).toBe(20)
+      expect(first.messages[0].message.id).toBe('event-31')
+      expect(first.messages[19].message.id).toBe('event-50')
+      expect(first.cursor).toBe('token-1')
       expect(first.isLast).toBe(false)
 
-      // loadMore：/messages 反向分页，仅返回新增的更早事件
+      // loadMore：把服务端 end 令牌传回 /messages 拉更早一页
       const second = await matrixEventService.getPagedRoomMessages('!room:e', 20, first.cursor)
-      expect(paginate).toHaveBeenCalledTimes(1)
-      expect(paginate.mock.calls[0][1]).toEqual({ backwards: true, limit: 20 })
+      expect(createMessagesRequest).toHaveBeenNthCalledWith(2, '!room:e', 'token-1', 20, 'b')
       expect(second.messages.length).toBe(20)
-      expect(second.messages[0].message.id).toBe('older-1')
+      expect(second.messages[0].message.id).toBe('event-11')
+      expect(second.cursor).toBe('token-2')
       expect(second.isLast).toBe(false)
 
-      // 无更多历史：paginate 返回 false 且无新增 => isLast=true
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        paginateEventTimeline: vi.fn(async () => false)
-      } as unknown as MatrixClient)
+      // 末页不足一页 => isLast=true，不再请求
       const last = await matrixEventService.getPagedRoomMessages('!room:e', 20, second.cursor)
-      expect(last.messages.length).toBe(0)
+      expect(createMessagesRequest).toHaveBeenNthCalledWith(3, '!room:e', 'token-2', 20, 'b')
+      expect(last.messages.length).toBe(10)
+      expect(last.cursor).toBe('token-3')
       expect(last.isLast).toBe(true)
     })
 
-    it('初始 live 窗口不足一页时，用 paginateEventTimeline 补齐最近历史（SlidingSync 兼容）', async () => {
-      let events = Array.from({ length: 15 }, (_, i) => makeMessageEvent(`local-${i + 1}`))
-      const getEvents = vi.fn(() => events)
-      const room = makeRoom([], { getEvents })
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-
-      const paginate = vi.fn(async (_timeline: unknown, _opts: { backwards: boolean; limit: number }) => {
-        const server = Array.from({ length: 15 }, (_, i) => makeMessageEvent(`server-${i + 1}`))
-        events = [...server, ...events] // 服务端更早，前置到时间线
-        return true
-      })
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        supportsThreads: () => false,
-        paginateEventTimeline: paginate
-      } as unknown as MatrixClient)
+    it('初始页不足一页时直接标记 isLast=true 并保留 end 令牌', async () => {
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const chunk = Array.from({ length: 5 }, (_, i) => makeRawMessageEvent(`event-${5 - i}`))
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({ chunk, end: 'token-only' })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
       const first = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
-      expect(paginate).toHaveBeenCalledTimes(1)
-      expect(paginate.mock.calls[0][1]).toEqual({ backwards: true, limit: 20 })
-      expect(first.messages.length).toBe(30)
-      expect(first.messages[0].message.id).toBe('server-1')
-      expect(first.isLast).toBe(false)
+      expect(first.messages.length).toBe(5)
+      expect(first.messages[0].message.id).toBe('event-1')
+      expect(first.cursor).toBe('token-only')
+      expect(first.isLast).toBe(true)
     })
 
     it('历史加载过滤已焚毁的 redacted 事件，不生成撤回占位（D-38）', async () => {
-      const events = Array.from({ length: 50 }, (_, i) => makeMessageEvent(`event-${i + 1}`))
-      events[10] = makeMessageEvent('event-burned', { redacted: true })
+      const rawEvents = Array.from({ length: 50 }, (_, i) => makeRawMessageEvent(`event-${i + 1}`))
+      rawEvents[10] = makeRawMessageEvent('event-burned', { redacted: true })
       upsertBurnEntry('@alice:e', {
         eventId: 'event-burned',
         roomId: '!room:e',
@@ -582,13 +578,9 @@ describe('MatrixEventService', () => {
         mediaUrls: [],
         updatedAt: 1700000000000
       })
-      const room = makeRoom(events)
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        getUserId: () => '@alice:e',
-        supportsThreads: () => false,
-        paginateEventTimeline: vi.fn()
-      } as unknown as MatrixClient)
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({ chunk: rawEvents, end: 'token' })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
       const result = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
 
@@ -598,64 +590,54 @@ describe('MatrixEventService', () => {
     })
 
     it('非焚毁的普通 redacted 事件仍保留撤回占位（不误伤常规撤回）', async () => {
-      const events = [makeMessageEvent('event-recalled', { redacted: true }), makeMessageEvent('event-2')]
-      const room = makeRoom(events)
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        getUserId: () => '@alice:e',
-        supportsThreads: () => false,
-        paginateEventTimeline: vi.fn()
-      } as unknown as MatrixClient)
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({
+        chunk: [makeRawMessageEvent('event-2'), makeRawMessageEvent('event-recalled', { redacted: true })],
+        end: 'token'
+      })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
 
-      const result = await matrixEventService.getPagedRoomMessages('!room:e', 2, '')
+      const result = await matrixEventService.getPagedRoomMessages('!room:e', 5, '')
 
       expect(result.messages).toHaveLength(2)
       expect(result.messages[0].message.type).toBe(MsgEnum.RECALL)
     })
 
     it('初始加载且开启 threadSupport 时拉起历史讨论串（D14）', async () => {
-      const events = Array.from({ length: 6 }, (_, i) => makeMessageEvent(`event-${i + 1}`))
-      const room = makeRoom(events)
+      const room = makeRoom()
       vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        supportsThreads: () => true,
-        paginateEventTimeline: vi.fn(async () => false)
-      } as unknown as MatrixClient)
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({ chunk: [], end: '' })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(
+        makeHistoryClient(createMessagesRequest, { supportsThreads: () => true })
+      )
 
       await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
 
       expect(room.fetchRoomThreads).toHaveBeenCalledTimes(1)
     })
 
-    it('SlidingSync 延迟解密遗留的加密事件在转换前补解密，不产出空白气泡', async () => {
-      let decrypted = false
-      const encryptedEvent = {
-        getId: () => 'event-video',
-        getSender: () => '@alice:e',
-        getType: () => 'm.room.message',
-        getContent: () =>
-          decrypted
-            ? { msgtype: 'm.video', body: 'clip.mp4', info: { mimetype: 'video/mp4' } }
-            : { algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'xxx' },
-        getTs: () => 1700000000000,
-        isRedacted: () => false,
-        isEncrypted: () => true
-      } as unknown as MatrixEvent
-      const room = makeRoom([encryptedEvent])
-      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(room)
-      const decryptEventIfNeeded = vi.fn(async () => {
-        decrypted = true
+    it('/messages 返回的加密事件在转换前补解密，不产出空白气泡', async () => {
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const encryptedRaw = {
+        event_id: 'event-video',
+        sender: '@alice:e',
+        type: 'm.room.encrypted',
+        origin_server_ts: 1700000000000,
+        content: { algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'xxx' }
+      }
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({ chunk: [encryptedRaw], end: 'token' })
+      const decryptEventIfNeeded = vi.fn(async (event: MatrixEvent) => {
+        event.event.type = 'm.room.message'
+        event.event.content = { msgtype: 'm.video', body: 'clip.mp4', info: { mimetype: 'video/mp4' } }
       })
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        getUserId: () => '@alice:e',
-        supportsThreads: () => false,
-        paginateEventTimeline: vi.fn(async () => false),
-        decryptEventIfNeeded
-      } as unknown as MatrixClient)
+      vi.mocked(matrixClientService.getClient).mockReturnValue(
+        makeHistoryClient(createMessagesRequest, { decryptEventIfNeeded })
+      )
 
       const result = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
 
-      expect(decryptEventIfNeeded).toHaveBeenCalledWith(encryptedEvent)
+      expect(decryptEventIfNeeded).toHaveBeenCalledTimes(1)
+      expect(decryptEventIfNeeded.mock.calls[0][0].getId()).toBe('event-video')
       expect(result.messages[0].message.type).toBe(MsgEnum.VIDEO)
       expect(result.messages[0].message.body).toMatchObject({ filename: 'clip.mp4' })
     })

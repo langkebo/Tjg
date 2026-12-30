@@ -39,7 +39,7 @@ const mockFriend: MatrixContact = {
 describe('FriendListItem', () => {
   const globalStubs = {
     NBadge: { template: '<div><slot /></div>' },
-    NAvatar: { template: '<img />' },
+    NAvatar: { props: ['src'], template: '<img :src="src" />' },
     NTag: { template: '<span><slot /></span>' },
     NButton: { template: '<button><slot name="icon" /></button>' }
   }
@@ -67,6 +67,22 @@ describe('FriendListItem', () => {
 
     expect(wrapper.text()).toContain('Alice')
     expect(wrapper.text()).toContain('friend.list.online')
+    expect(wrapper.text()).toContain('Available')
+    expect(wrapper.find('img').attributes('src')).toBe('mxc://example.com/alice')
+  })
+
+  it('prefers remark over nickname and keeps signature visible', () => {
+    const wrapper = mount(FriendListItem, {
+      props: {
+        item: { ...mockFriend, remark: 'T15-TST08-REMARK2' }
+      },
+      global: {
+        stubs: globalStubs,
+        directives: globalDirectives
+      }
+    })
+
+    expect(wrapper.text()).toContain('T15-TST08-REMARK2')
     expect(wrapper.text()).toContain('Available')
   })
 

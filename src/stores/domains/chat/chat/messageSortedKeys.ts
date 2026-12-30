@@ -1,3 +1,4 @@
+import { MessageStatusEnum } from '@/enums'
 import type { MessageType } from './types'
 
 /**
@@ -36,8 +37,36 @@ export const createMessageSortedKeys = (
     return Number.isFinite(idOrder) ? idOrder : 0
   }
 
+  /**
+   * 排序口径（跨端统一，桌面/移动端共用本集合）：
+   * 1. 本地未确认消息（pending/sending/failed）恒排在已确认消息之后，按本地发送时间升序；
+   * 2. 已确认消息按服务端 `origin_server_ts`（写入 sendTime）升序，跨端一致，不依赖本机时钟；
+   * 3. 时间相同以消息键字典序稳定兜底；纯数字旧消息键沿用数字序。
+   */
+  const isPendingMessage = (msg?: MessageType) => {
+    const status = msg?.message?.status
+    return (
+      status === MessageStatusEnum.PENDING ||
+      status === MessageStatusEnum.SENDING ||
+      status === MessageStatusEnum.FAILED
+    )
+  }
+
   const compareMessageKeys = (roomId: string, leftKey: string, rightKey: string) => {
     const roomMessages = messageMap[roomId]
+    const leftMsg = roomMessages?.[leftKey]
+    const rightMsg = roomMessages?.[rightKey]
+    const leftPending = isPendingMessage(leftMsg)
+    const rightPending = isPendingMessage(rightMsg)
+
+    if (leftPending !== rightPending) {
+      return leftPending ? 1 : -1
+    }
+    if (leftPending && rightPending) {
+      const pendingDiff = getMessageOrder(leftMsg) - getMessageOrder(rightMsg)
+      return pendingDiff !== 0 ? pendingDiff : leftKey.localeCompare(rightKey)
+    }
+
     const leftNumeric = Number(leftKey)
     const rightNumeric = Number(rightKey)
     const bothNumeric = Number.isFinite(leftNumeric) && Number.isFinite(rightNumeric)
@@ -45,7 +74,7 @@ export const createMessageSortedKeys = (
       return leftNumeric - rightNumeric
     }
 
-    const orderDiff = getMessageOrder(roomMessages?.[leftKey]) - getMessageOrder(roomMessages?.[rightKey])
+    const orderDiff = getMessageOrder(leftMsg) - getMessageOrder(rightMsg)
     if (orderDiff !== 0) {
       return orderDiff
     }
@@ -56,25 +85,15 @@ export const createMessageSortedKeys = (
   const findMessageInsertIndex = (roomId: string, messageKey: string) => {
     ensureSortedMessageState(roomId)
     const keys = sortedMessageKeys[roomId]
-    const roomMessages = messageMap[roomId]
-    const newOrder = getMessageOrder(roomMessages?.[messageKey])
     let low = 0
-    let high = keys.length - 1
+    let high = keys.length
 
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2)
-      const midMsg = roomMessages[keys[mid]]
-      const midOrder = getMessageOrder(midMsg)
-
-      if (midOrder === newOrder) {
-        low = mid
-        break
-      }
-
-      if (midOrder < newOrder) {
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (compareMessageKeys(roomId, keys[mid], messageKey) <= 0) {
         low = mid + 1
       } else {
-        high = mid - 1
+        high = mid
       }
     }
 

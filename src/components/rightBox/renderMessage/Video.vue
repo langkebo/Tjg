@@ -125,6 +125,10 @@
         <div v-else-if="isOpening" class="loading-tip">
           <div class="loading-text">{{ openingTip }}</div>
         </div>
+        <div v-else-if="decryptFailed" class="video-decrypt-error" role="alert">
+          <span class="video-decrypt-error__title">{{ t('message.video.decrypt_failed_title') }}</span>
+          <span class="video-decrypt-error__desc">{{ t('message.video.decrypt_failed_desc') }}</span>
+        </div>
       </transition>
     </div>
 
@@ -195,6 +199,8 @@ const isError = ref(false)
 const isOpening = ref(false)
 // 视频下载状态（延迟加载，只在需要时检查）
 const isVideoDownloaded = ref<boolean | null>(null)
+// 加密视频缺少本机密钥/解密失败时的降级提示
+const decryptFailed = ref(false)
 // 是否已检查过下载状态
 const hasCheckedDownloadStatus = ref(false)
 // 视频上传状态
@@ -472,6 +478,7 @@ const downloadVideo = async (): Promise<string> => {
         props.body.encryptedFile as MatrixEncryptedAttachmentLike
       )
       isVideoDownloaded.value = !!absolutePath
+      decryptFailed.value = !absolutePath
 
       if (absolutePath) {
         downloadedLocalPath.value = absolutePath
@@ -494,6 +501,9 @@ const downloadVideo = async (): Promise<string> => {
     return ''
   } catch (error) {
     logger.error('Failed to download video:', error)
+    if (hasEncryptedFile.value) {
+      decryptFailed.value = true
+    }
     return ''
   }
 }
@@ -524,6 +534,8 @@ const handlePlayButtonClick = async () => {
   // 如果正在上传，不允许点击
   if (isUploading.value) return
 
+  decryptFailed.value = false
+
   // 首次点击时检查下载状态
   if (!hasCheckedDownloadStatus.value) {
     await checkDownloadStatusLazy()
@@ -537,7 +549,12 @@ const handlePlayButtonClick = async () => {
     } else {
       isVideoDownloaded.value = await checkVideoDownloaded(mediaUrl.value)
     }
-    if (!isVideoDownloaded.value) return
+    if (!isVideoDownloaded.value) {
+      if (hasEncryptedFile.value) {
+        decryptFailed.value = true
+      }
+      return
+    }
   }
 
   // 如果已下载，直接播放
@@ -643,4 +660,25 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @use '@/styles/scss/renderMessage/video.scss';
+
+.video-decrypt-error {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--tjg-color-danger-100);
+  color: var(--tjg-color-danger-600);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.video-decrypt-error__desc {
+  font-size: 11px;
+  opacity: 0.85;
+}
 </style>

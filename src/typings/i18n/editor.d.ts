@@ -32,6 +32,7 @@ export type Messages = {
   "burn_cross_server_notice": "本房间跨服务器，删除操作由消息作者所在服务器执行",
   "preparing_session": "正在准备会话...",
   "room_readonly": "当前房间为只读，无法发送消息",
+  "room_muted": "你已被禁言，无法发送消息",
   "room_invite_prompt": "你被邀请加入此房间，接受后可发送消息",
   "room_invite_accept": "接受邀请",
   "room_invite_reject": "拒绝",
@@ -74,6 +75,7 @@ export type KeyPaths =
   | "editor.burn_cross_server_notice"
   | "editor.preparing_session"
   | "editor.room_readonly"
+  | "editor.room_muted"
   | "editor.room_invite_prompt"
   | "editor.room_invite_accept"
   | "editor.room_invite_reject"

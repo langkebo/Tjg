@@ -391,7 +391,13 @@ onMounted(async () => {
   if (isGroup.value) {
     await loadGroupDetails()
   } else {
-    initialRoomRemark.value = friend.value?.remark || ''
+    // 冷启动/直链进入设置页时联系人尚未拉取，先补齐联系人再回填备注
+    if (!friend.value) {
+      await contactStore.getContactList()
+    }
+    // 单聊设置页「备注」输入框读写的是好友 note（自由文本），
+    // 不是好友备注名 remark（display_name），否则重进设置页回显旧值
+    initialRoomRemark.value = friend.value?.note || ''
   }
 })
 

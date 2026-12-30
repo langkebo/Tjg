@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageStatusEnum, MsgEnum, RoomTypeEnum } from '@/enums'
+import { resetNotificationDedupeForTesting } from '@/stores/domains/chat/chat/messageNotificationDispatch'
 
 const {
   globalStoreMock,
@@ -211,6 +212,7 @@ const createMessage = (id: string, roomId = 'room-1'): MessageType => ({
 describe('ChatMessageStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    resetNotificationDedupeForTesting()
     vi.clearAllMocks()
     windowLabelRef.value = 'home'
     groupUserRef.value = null
@@ -266,6 +268,55 @@ describe('ChatMessageStore', () => {
       '$early:event',
       '$late:event'
     ])
+  })
+
+  it('should keep pending local messages after confirmed server-timestamp messages', async () => {
+    const store = useChatStore()
+    const push = (id: string, sendTime: number, status: MessageStatusEnum) =>
+      store.pushMsg({
+        clientKey: id,
+        message: {
+          id,
+          roomId: 'room-1',
+          sendTime,
+          status,
+          type: MsgEnum.TEXT,
+          body: { body: id }
+        },
+        fromUser: { uid: 'user-2', username: 'tester' }
+      })
+
+    await push('$late:event', 500, MessageStatusEnum.SUCCESS)
+    await push('local-1', 100, MessageStatusEnum.SENDING)
+    await push('$early:event', 200, MessageStatusEnum.SUCCESS)
+    await push('local-2', 300, MessageStatusEnum.FAILED)
+
+    expect(store.chatMessageListByRoomId('room-1').map((item) => item.message.id)).toEqual([
+      '$early:event',
+      '$late:event',
+      'local-1',
+      'local-2'
+    ])
+  })
+
+  it('should tie-break confirmed messages with the same server timestamp by event id', async () => {
+    const store = useChatStore()
+    for (const id of ['$b:event', '$a:event']) {
+      await store.pushMsg({
+        clientKey: id,
+        message: {
+          id,
+          roomId: 'room-1',
+          sendTime: 500,
+          status: MessageStatusEnum.SUCCESS,
+          type: MsgEnum.TEXT,
+          body: { body: id }
+        },
+        fromUser: { uid: 'user-2', username: 'tester' }
+      })
+    }
+
+    expect(store.chatMessageListByRoomId('room-1').map((item) => item.message.id)).toEqual(['$a:event', '$b:event'])
   })
 
   it('should keep newest messages when trimming redundant room cache', async () => {

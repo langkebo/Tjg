@@ -239,7 +239,9 @@ const createGroup = async () => {
       visibility: Visibility.Private
     })
 
-    await chatStore.getSessionList(true)
+    // 会话列表刷新走 single-flight，可能卡在首屏慢请求上；最多等 3 秒，
+    // 超时后走下方从已创建 Room 构建会话的兜底，避免建群成功后界面一直无响应
+    await Promise.race([chatStore.getSessionList(true), new Promise<void>((resolve) => setTimeout(resolve, 3000))])
 
     const resultRoomId = room?.roomId != null ? String(room.roomId) : undefined
 

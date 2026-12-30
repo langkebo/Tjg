@@ -7,6 +7,11 @@
     @error="($event.target as HTMLImageElement).src = '/logo.png'" />
   <div class="flex flex-col justify-between h-fit flex-1 truncate">
     <span class="text-[length:var(--tjg-font-size-base)] leading-tight flex-1 truncate">{{ name }}</span>
+    <span
+      v-if="signature"
+      class="text leading-tight text-[length:var(--tjg-font-size-xs)] text-[--tjg-text-tertiary] truncate">
+      {{ signature }}
+    </span>
     <div class="text leading-tight text-[length:var(--tjg-font-size-sm)] flex-y-center gap-4px flex-1 truncate">
       [
       <template v-if="isBot">{{ t('mobile_contact.bot_tag') }}</template>
@@ -59,6 +64,8 @@ const props = defineProps<{
    */
   name?: string
   avatar?: string
+  /** 好友个性签名（来自 presence status_msg） */
+  signature?: string
 }>()
 
 const { t } = useI18n()

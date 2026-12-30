@@ -1,6 +1,8 @@
+import { isRetryableNetworkError } from '@/services/matrix/network/runtimeFetchErrors'
 import { computeBackoffDelay, sleep } from '@/utils/backoff'
 import { createLogger } from '@/utils/Logger'
 import { OFFLINE_QUEUE_STORAGE_KEY } from '@/utils/storageKeys'
+import { hasRedactedField, isBurnOperation, redactDeep, SENSITIVE_PAYLOAD_FIELDS } from './offlineQueuePayload'
 
 const logger = createLogger('OfflineQueue')
 
@@ -39,65 +41,12 @@ interface QueuedOperation {
   payloadRedacted?: boolean
 }
 
-/** F-13：持久化时需脱敏的 payload 字段名（按 OperationType 配置）；脱敏需递归进行，恢复后这些操作标记为不可 replay。 */
-const SENSITIVE_PAYLOAD_FIELDS: Readonly<Partial<Record<OperationType, string[]>>> = {
-  message: ['text', 'body']
-}
-
-/** 脱敏占位符 */
-const REDACTED = '[redacted]'
-
-/** 判断排队操作是否携带阅后即焚标记；标记可能在 payload 顶层，也可能在 content 内层。 */
-function isBurnOperation(op: QueuedOperation): boolean {
-  return containsBurnFlag(op.payload)
-}
-
-function containsBurnFlag(value: unknown, depth = 0): boolean {
-  if (depth > 6 || typeof value !== 'object' || value === null) return false
-  if (Array.isArray(value)) return value.some((item) => containsBurnFlag(item, depth + 1))
-  const record = value as Record<string, unknown>
-  if (record.burnAfterRead === true || record['m.burn_after_read'] != null) return true
-  return Object.values(record).some((child) => containsBurnFlag(child, depth + 1))
-}
-
-/** 递归按字段名脱敏 payload 片段（sensitiveFields 为当前 operation 需脱敏的字段名）。 */
-function redactDeep(value: unknown, sensitiveFields: readonly string[]): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => redactDeep(item, sensitiveFields))
-  }
-  if (typeof value !== 'object' || value === null) {
-    return value
-  }
-
-  const result: Record<string, unknown> = {}
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    result[key] = sensitiveFields.includes(key) ? REDACTED : redactDeep(child, sensitiveFields)
-  }
-  return result
-}
-
-/**
- * 判断 payload 中是否已存在脱敏标记（任意层级）。
- *
- * 与 redactDeep 使用同一套字段名，保证"写了脱敏"与"识别脱敏"口径一致——
- * 否则嵌套脱敏后的操作会在 restore 时被误判为可 replay。
- */
-function hasRedactedField(value: unknown, sensitiveFields: readonly string[]): boolean {
-  if (Array.isArray(value)) {
-    return value.some((item) => hasRedactedField(item, sensitiveFields))
-  }
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  return Object.entries(value as Record<string, unknown>).some(([key, child]) =>
-    sensitiveFields.includes(key) ? child === REDACTED : hasRedactedField(child, sensitiveFields)
-  )
-}
-
 const STORAGE_KEY = OFFLINE_QUEUE_STORAGE_KEY
 const MAX_RETRIES = 3
 const BASE_DELAY = 1000
 const MAX_DELAY = 30000
+/** 传输层失败（连接未恢复）时的延迟重试间隔，不消耗业务重试次数。 */
+const TRANSPORT_RETRY_DELAY = 5000
 /** 队列容量上限（H-8）：长离线或对端长期不可用时队列会无界增长，既撑爆 localStorage 又让重放循环越拖越久。超出后按「最旧优先」淘汰。 */
 const MAX_QUEUE_SIZE = 200
 
@@ -123,6 +72,7 @@ export class OfflineQueueService {
   private connectionHandler: ((data: unknown) => void) | null = null
   private connectionSource: ConnectionStateSource | null = null
   private replayFn: ((op: QueuedOperation) => Promise<void>) | null = null
+  private transportRetryTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor() {
     this.restoreQueue()
@@ -228,6 +178,7 @@ export class OfflineQueueService {
     this.processing = true
     let succeeded = 0
     let failed = 0
+    let deferredForTransport = false
 
     const pending = this.queue.filter((op) => op.status === 'pending')
     logger.info(`开始重放 ${pending.length} 个离线操作`)
@@ -249,6 +200,15 @@ export class OfflineQueueService {
           this.removeOperation(op.id)
           success = true
         } catch (err) {
+          // 传输尚未恢复（连接拒绝/超时等）：保持 pending 并按固定间隔重试，
+          // 不消耗 maxRetries，避免短时断连把消息永久标记为 failed。
+          if (isRetryableNetworkError(err)) {
+            op.status = 'pending'
+            op.retryCount = 0
+            deferredForTransport = true
+            logger.warn(`操作 ${op.id} 因传输不可达暂缓重放: ${err}`)
+            break
+          }
           op.retryCount = attempt + 1
           if (op.retryCount >= op.maxRetries) {
             op.status = 'failed'
@@ -259,10 +219,16 @@ export class OfflineQueueService {
           }
         }
       }
+      if (deferredForTransport) break
     }
 
     this.persistQueue()
     this.processing = false
+    if (deferredForTransport) {
+      this.scheduleTransportRetry()
+    } else if (this.getPendingCount() === 0) {
+      this.clearTransportRetry()
+    }
     logger.info(`重放完成: 成功 ${succeeded}, 失败 ${failed}`)
     return { succeeded, failed }
   }
@@ -282,6 +248,7 @@ export class OfflineQueueService {
   /** 清空整个离线队列并持久化 */
   clearAll(): void {
     this.queue = []
+    this.clearTransportRetry()
     this.persistQueue()
   }
 
@@ -302,6 +269,7 @@ export class OfflineQueueService {
       window.removeEventListener('online', this.onlineHandler)
       this.onlineHandler = null
     }
+    this.clearTransportRetry()
   }
 
   /**
@@ -344,6 +312,23 @@ export class OfflineQueueService {
     }
     this.connectionHandler = null
     this.connectionSource = null
+    this.clearTransportRetry()
+  }
+
+  private scheduleTransportRetry(): void {
+    if (this.transportRetryTimer) return
+    this.transportRetryTimer = setTimeout(() => {
+      this.transportRetryTimer = null
+      if (this.getPendingCount() > 0) {
+        void this.replayAll()
+      }
+    }, TRANSPORT_RETRY_DELAY)
+  }
+
+  private clearTransportRetry(): void {
+    if (!this.transportRetryTimer) return
+    clearTimeout(this.transportRetryTimer)
+    this.transportRetryTimer = null
   }
 
   private persistQueue(): void {
@@ -376,7 +361,7 @@ export class OfflineQueueService {
         // 阅后即焚不支持离线发送：历史遗留的焚毁消息一旦恢复就会被当作普通消息重放，
         // 从而绕过 TTL 承诺，必须在恢复阶段直接剔除。焚毁标记既可能在 payload 顶层，
         // 也可能在消息 content 内层（m.burn_after_read），两层都要检查。
-        const raw = parsed.filter((op) => !isBurnOperation(op))
+        const raw = parsed.filter((op) => !isBurnOperation(op.payload))
         if (raw.length !== parsed.length) {
           logger.warn(`已丢弃 ${parsed.length - raw.length} 条历史焚毁消息（离线不支持）`)
         }

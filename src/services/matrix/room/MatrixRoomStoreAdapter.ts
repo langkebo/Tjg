@@ -1,6 +1,7 @@
 import { MessageStatusEnum, MsgEnum } from '@/enums'
 import type { IContent, MatrixEvent, Room } from '@/services/matrix/sdk'
 import type { MessageType } from '@/types/message'
+import { unknownToObject } from '@/utils/typeGuard'
 import matrixMessageAdapter from '../messaging/MatrixMessageAdapter'
 import { NotificationCountType } from '../sdkRuntimeConstants'
 import { getMessagePreviewByType, getRoomTimelinePreview } from './roomPreviewText'
@@ -20,6 +21,7 @@ interface SlidingSyncRawEvent {
   sender?: string
   origin_server_ts?: number
   content?: IContent
+  state_key?: string
   [field: string]: unknown
 }
 
@@ -93,7 +95,7 @@ function applySlidingSyncUnreadCounts<
  */
 function isDisplayableMessageEvent(event: MatrixEvent): boolean {
   const eventType = event.getType()
-  return eventType === 'm.room.message' || eventType === 'm.room.encrypted'
+  return eventType === 'm.room.message' || eventType === 'm.room.encrypted' || eventType === 'm.room.member'
 }
 
 /**
@@ -110,12 +112,17 @@ function buildMessageBody(
   const base =
     messageType === MsgEnum.LOCATION || messageType === MsgEnum.BEACON
       ? (matrixMessageAdapter.convertMatrixContent(content, messageType) as MessageType['message']['body'])
-      : {
-          ...content,
-          body,
-          content: body,
-          msgtype: (content.msgtype as string | undefined) ?? 'm.text'
-        }
+      : messageType === MsgEnum.SYSTEM
+        ? ({
+            ...content,
+            msgtype: (content.msgtype as string | undefined) ?? 'm.text'
+          } as MessageType['message']['body'])
+        : {
+            ...content,
+            body,
+            content: body,
+            msgtype: (content.msgtype as string | undefined) ?? 'm.text'
+          }
   if (!encrypted) return base
   // `hasEncryption` 是消息信任判定的唯一依据（useMessageTrust）。
   // 不落这个标记时，加密房间内的所有消息都会被误判为「明文降级」→ 红锁 risk。
@@ -135,6 +142,11 @@ function isEncryptedSdkEvent(event: MatrixEvent): boolean {
   return typeof event.getWireType === 'function' && event.getWireType() === 'm.room.encrypted'
 }
 
+function getPrevMembership(prevContent: unknown): string {
+  const record = unknownToObject(prevContent)
+  return record && typeof record.membership === 'string' ? record.membership : ''
+}
+
 /**
  * 将 SDK 的 MatrixEvent 转换为 Tjg 内部的 MessageType 格式
  */
@@ -143,6 +155,17 @@ function convertMatrixEventToMessage(event: MatrixEvent): MessageType {
   const body = (content.body as string | undefined) ?? ''
   const messageType = matrixMessageAdapter.getMsgTypeFromEventLike(event.getType(), content)
   const encrypted = isEncryptedSdkEvent(event)
+  // 成员事件需要补全 state_key（被变更成员）与变更前身份，系统消息渲染据此拼装文案。
+  const eventLike: { getStateKey: () => string | undefined; getPrevContent?: () => unknown } = event
+  const enrichedContent: IContent =
+    messageType === MsgEnum.SYSTEM
+      ? {
+          ...content,
+          sender: event.getSender() ?? '',
+          targetUserId: eventLike.getStateKey() ?? '',
+          prevMembership: getPrevMembership(eventLike.getPrevContent?.())
+        }
+      : content
 
   return {
     clientKey: event.getId() ?? '',
@@ -155,7 +178,7 @@ function convertMatrixEventToMessage(event: MatrixEvent): MessageType {
       id: event.getId() ?? '',
       roomId: event.getRoomId() ?? '',
       type: messageType,
-      body: buildMessageBody(content, body, messageType, encrypted),
+      body: buildMessageBody(enrichedContent, body, messageType, encrypted),
       sendTime: event.getTs(),
       messageMarks: {},
       status: MessageStatusEnum.SUCCESS
@@ -176,10 +199,20 @@ function convertMatrixEventsToMessages(events: MatrixEvent[]): MessageType[] {
  * 将滑动同步的时间线事件转换为 Tjg 内部的 MessageType 格式
  */
 function convertTimelineEventToMessage(roomId: string, event: SlidingSyncRawEvent): MessageType {
-  const content: IContent = event.content ?? {}
-  const body = (content.body as string | undefined) ?? ''
-  const messageType = matrixMessageAdapter.getMsgTypeFromEventLike(event.type as string, content)
+  const rawContent: IContent = event.content ?? {}
+  const body = (rawContent.body as string | undefined) ?? ''
+  const messageType = matrixMessageAdapter.getMsgTypeFromEventLike(event.type as string, rawContent)
   const encrypted = event.type === 'm.room.encrypted'
+  const unsigned = unknownToObject(event.unsigned)
+  const content: IContent =
+    messageType === MsgEnum.SYSTEM
+      ? {
+          ...rawContent,
+          sender: (event.sender as string | undefined) ?? '',
+          targetUserId: event.state_key ?? '',
+          prevMembership: getPrevMembership(unsigned?.prev_content)
+        }
+      : rawContent
 
   return {
     clientKey: event.event_id as string,

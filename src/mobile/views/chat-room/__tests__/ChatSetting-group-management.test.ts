@@ -126,8 +126,9 @@ const mountOptions = (initialRoomId = 'room-1', stubActions = true) => ({
       ChatSettingMemberSection: true,
       ChatSettingToggles: true,
       ChatSettingRoomInfo: {
-        props: ['canEdit'],
-        template: '<div data-testid="room-info" :data-can-edit="String(canEdit)" />'
+        props: ['canEdit', 'initialRemark'],
+        template:
+          '<div data-testid="room-info" :data-can-edit="String(canEdit)" :data-initial-remark="initialRemark" />'
       },
       'van-cell-group': true,
       'van-cell': true,
@@ -190,6 +191,42 @@ describe('ChatSetting 群管理入口与群头像', () => {
     await avatarMock.onSuccess!('mxc://new')
     await flushPromises()
     expect(feedbackMock).toHaveBeenCalledWith('mobile_chat_setting.setting_failed', 'error')
+  })
+
+  it('单聊设置页备注回显读取好友 note，而不是 display_name 对应的 remark', async () => {
+    const base = mountOptions()
+    const wrapper = mount(ChatSetting, {
+      ...base,
+      global: {
+        ...base.global,
+        plugins: [
+          createTestingPinia({
+            createSpy: vi.fn,
+            stubActions: true,
+            initialState: {
+              global: { currentSessionRoomId: 'room-1' },
+              session: {
+                sessionList: [
+                  {
+                    roomId: 'room-1',
+                    name: 'Friend',
+                    type: 0,
+                    detailId: '@friend:matrix.test',
+                    unreadCount: 0,
+                    activeTime: 0
+                  }
+                ]
+              },
+              contacts: {
+                contactsList: [{ userId: '@friend:matrix.test', remark: '显示名', note: '自由文本备注' }]
+              }
+            }
+          })
+        ]
+      }
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="room-info"]').attributes('data-initial-remark')).toBe('自由文本备注')
   })
 
   it('刷新设置页：按路由 roomId 恢复当前会话上下文并加载群资料（F-24）', async () => {

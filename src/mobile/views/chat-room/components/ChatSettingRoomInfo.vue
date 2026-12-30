@@ -176,7 +176,8 @@ watch(() => props.groupInfo, seedGroupInfo, { immediate: true })
 watch(
   () => props.initialRemark,
   (val) => {
-    if (!val) return
+    // 群聊备注由 seedGroupInfo 负责；单聊允许备注被清空，不能忽略空字符串
+    if (isGroup.value) return
     remarkValue.value = val
     initialRemarkValue.value = val
   },
@@ -272,7 +273,11 @@ const handleInfoUpdate = async () => {
       showFeedback(t('mobile_chat_setting.get_friend_info_failed'), 'warning')
       return
     }
-    await contactStore.setFriendNote(detailId, remarkValue.value)
+    const saved = await contactStore.setFriendNote(detailId, remarkValue.value)
+    if (!saved) {
+      showFeedback(t('mobile_chat_setting.setting_failed'), 'error')
+      return
+    }
 
     if (friend.value) {
       // 「备注」输入框写的是 note，本地镜像也必须写 note，不能写 remark（那是备注名）

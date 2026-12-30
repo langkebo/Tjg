@@ -4,6 +4,8 @@ import { nextTick } from 'vue'
 import type { SessionItem } from '@/stores/domains/chat/chat'
 import RoomSessionList from '../RoomSessionList.vue'
 
+const SESSION_ITEM_HEIGHT = 78
+
 const { scrollToMock, themesRefMock, globalStoreMock } = vi.hoisted(() => ({
   scrollToMock: vi.fn(),
   themesRefMock: {
@@ -252,7 +254,7 @@ describe('RoomSessionList', () => {
 
     await wrapper.vm.scrollToIndex(5)
     expect(scrollToMock).toHaveBeenCalledWith({
-      top: 86,
+      top: 5 * SESSION_ITEM_HEIGHT - 204,
       behavior: 'smooth'
     })
 

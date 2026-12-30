@@ -1021,7 +1021,23 @@ export type Messages = {
     "scanning": "扫描中...",
     "select_directory_title": "选择要扫描的目录",
     "select_directory_error": "选择目录失败",
-    "scan_failed": "扫描目录失败，请检查目录权限后重试"
+    "scan_failed": "扫描目录失败，请检查目录权限后重试",
+    "chat_backup_title": "本地聊天数据备份",
+    "chat_backup_desc": "导出或恢复当前账号的本地聊天记录、会话和联系人。备份文件不包含登录凭据、Token 或设备密钥。",
+    "export_backup_title": "导出本地备份",
+    "export_backup_desc": "将当前账号的本地聊天数据导出为 JSON 备份文件。",
+    "export_backup_button": "导出备份",
+    "export_backup_success_title": "导出成功",
+    "export_backup_success_message": "已导出 {messages} 条消息、{rooms} 个会话、{contacts} 个联系人。",
+    "export_backup_failed_title": "导出失败",
+    "import_backup_title": "导入本地备份",
+    "import_backup_desc": "从备份文件恢复本地聊天数据，将覆盖当前账号现有的本地聊天数据。",
+    "import_backup_button": "导入备份",
+    "import_backup_confirm_title": "确认导入备份",
+    "import_backup_confirm_message": "导入将覆盖当前账号的本地聊天记录、会话和联系人，且不可撤销。是否继续？",
+    "import_backup_success_title": "导入成功",
+    "import_backup_success_message": "已恢复 {messages} 条消息、{rooms} 个会话、{contacts} 个联系人。请重启应用以显示恢复后的数据。",
+    "import_backup_failed_title": "导入失败"
   },
   "security": {
     "encryption_status": "加密状态",
@@ -2167,6 +2183,22 @@ export type KeyPaths =
   | "setting.storage.select_directory_title"
   | "setting.storage.select_directory_error"
   | "setting.storage.scan_failed"
+  | "setting.storage.chat_backup_title"
+  | "setting.storage.chat_backup_desc"
+  | "setting.storage.export_backup_title"
+  | "setting.storage.export_backup_desc"
+  | "setting.storage.export_backup_button"
+  | "setting.storage.export_backup_success_title"
+  | "setting.storage.export_backup_success_message"
+  | "setting.storage.export_backup_failed_title"
+  | "setting.storage.import_backup_title"
+  | "setting.storage.import_backup_desc"
+  | "setting.storage.import_backup_button"
+  | "setting.storage.import_backup_confirm_title"
+  | "setting.storage.import_backup_confirm_message"
+  | "setting.storage.import_backup_success_title"
+  | "setting.storage.import_backup_success_message"
+  | "setting.storage.import_backup_failed_title"
   | "setting.security.encryption_status"
   | "setting.security.local_store_status"
   | "setting.security.local_store_native_title"

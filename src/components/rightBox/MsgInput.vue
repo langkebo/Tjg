@@ -32,9 +32,9 @@
               ref="messageInputDom"
               role="textbox"
               aria-multiline="true"
-              :aria-label="t('editor.placeholder')"
+              :aria-label="isMuted ? t('editor.room_muted') : t('editor.placeholder')"
               :style="{ minHeight: inputMinHeight, lineHeight: inputLineHeight, outline: 'none' }"
-              contenteditable
+              :contenteditable="isMuted ? 'false' : 'true'"
               spellcheck="false"
               @paste="onPaste($event)"
               @input="handleInternalInput"
@@ -46,9 +46,9 @@
               @blur="handleBlur"
               @compositionend="updateSelectionRange"
               @keydown.exact.ctrl.enter="handleEnterKey"
-              :data-placeholder="t('editor.placeholder')"
+              :data-placeholder="isMuted ? t('editor.room_muted') : t('editor.placeholder')"
               class="n-input"
-              :class="inputClass"></div>
+              :class="[inputClass, isMuted ? 'opacity-60 cursor-not-allowed' : '']"></div>
           </n-scrollbar>
         </ContextMenu>
 
@@ -155,7 +155,6 @@ import MsgInputMentionPanel from './msg-input/MsgInputMentionPanel.vue'
 // 异步加载重型组件
 const VoiceRecorder = defineAsyncComponent(() => import('./VoiceRecorder.vue'))
 const FileUploadModal = defineAsyncComponent(() => import('./FileUploadModal.vue'))
-
 interface Props {
   isAIMode?: boolean
   isAIStreaming?: boolean
@@ -211,6 +210,7 @@ const {
   sendLinkPreviewDirect,
   personList,
   disabledSend,
+  isMuted,
   ait,
   aiDialogVisible,
   selectedAIKey,

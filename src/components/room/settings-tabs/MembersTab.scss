@@ -35,6 +35,16 @@
   margin-bottom: 10px;
 }
 
+.rs-tab__owner-note {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: var(--tjg-radius-sm);
+  background: var(--tjg-color-warning-bg);
+  color: var(--tjg-color-warning-600);
+  font-size: var(--tjg-font-size-xs);
+  line-height: 1.5;
+}
+
 .rs-tab__member-list {
   display: flex;
   flex-direction: column;

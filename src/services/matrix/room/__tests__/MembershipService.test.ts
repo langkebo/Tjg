@@ -301,6 +301,41 @@ describe('MatrixRoomMembershipService', () => {
       vi.mocked(matrixClientService.getClient).mockReturnValueOnce(null)
       expect(await service.getMembershipEvents('!r:e')).toEqual({ status: 'error' })
     })
+
+    it('falls back to loaded timeline member events when server history is empty', async () => {
+      const memberEvent = (id: string, userId: string, membership: string, ts: number, displayname?: string) => ({
+        getId: () => id,
+        getType: () => 'm.room.member',
+        getStateKey: () => userId,
+        getSender: () => userId,
+        getContent: () => ({ membership, displayname }),
+        getTs: () => ts
+      })
+      vi.mocked(matrixClientService.getClient).mockReturnValue({
+        getRoomMemberManager: () => ({ getMembershipEvents: vi.fn().mockResolvedValue({ events: [] }) }),
+        getRoom: () => ({
+          getUnfilteredTimelineSet: () => ({
+            getTimelines: () => [
+              {
+                getEvents: () => [
+                  memberEvent('$old', '@b:e', 'join', 1000, 'Bob'),
+                  memberEvent('$new', '@c:e', 'leave', 2000)
+                ]
+              }
+            ]
+          }),
+          getMember: () => undefined
+        })
+      } as never)
+
+      expect(await service.getMembershipEvents('!r:e', 10)).toEqual({
+        status: 'ok',
+        events: [
+          { eventId: '$new', sender: '@c:e', userId: '@c:e', membership: 'leave', timestamp: 2000 },
+          { eventId: '$old', sender: '@b:e', userId: '@b:e', membership: 'join', timestamp: 1000 }
+        ]
+      })
+    })
   })
 
   describe('getRecentMemberChanges', () => {
@@ -400,6 +435,48 @@ describe('MatrixRoomMembershipService', () => {
     it('classifies an uninitialized client as error', async () => {
       vi.mocked(matrixClientService.getClient).mockReturnValueOnce(null)
       expect(await service.getRecentMemberChanges('!r:e')).toEqual({ status: 'error' })
+    })
+
+    it('falls back to loaded timeline member events when server recent list is empty', async () => {
+      vi.mocked(matrixClientService.getClient).mockReturnValue({
+        getRoomSummaryManager: () => ({
+          members: { getRoomMembersRecent: vi.fn().mockResolvedValue({ chunk: [] }) }
+        }),
+        getRoom: () => ({
+          getUnfilteredTimelineSet: () => ({
+            getTimelines: () => [
+              {
+                getEvents: () => [
+                  {
+                    getId: () => '$m1',
+                    getType: () => 'm.room.member',
+                    getStateKey: () => '@b:e',
+                    getSender: () => '@a:e',
+                    getContent: () => ({ membership: 'join', displayname: 'Bob', avatar_url: 'mxc://e/b' }),
+                    getTs: () => 1000
+                  }
+                ]
+              }
+            ]
+          }),
+          getMember: () => undefined
+        })
+      } as never)
+
+      expect(await service.getRecentMemberChanges('!r:e', 5)).toEqual({
+        status: 'ok',
+        changes: [
+          {
+            userId: '@b:e',
+            displayName: 'Bob',
+            avatarUrl: 'mxc://e/b',
+            membership: 'join',
+            eventId: '$m1',
+            sender: '@a:e',
+            timestamp: 1000
+          }
+        ]
+      })
     })
   })
 

@@ -252,6 +252,26 @@ class SpaceService extends BaseMatrixService {
     }
   }
 
+  /**
+   * 清除 SDK Space 成员缓存。
+   * SDK 的 kick / 改角色不经过 SpaceMemberManager，内部缓存不会自动失效；
+   * 同时清掉普通与 forceRefresh 两个 key，保证后续成员列表立即读到最新数据。
+   */
+  private invalidateSpaceMemberCache(spaceId: string): void {
+    try {
+      const member = this.getSpaceManager().member
+      const cache = Reflect.get(member, 'memberCache')
+      if (cache && typeof cache === 'object') {
+        const invalidate = Reflect.get(cache, 'invalidate')
+        if (typeof invalidate === 'function') {
+          invalidate.call(cache, [`members:${spaceId}`, `members:${spaceId}:fresh`])
+        }
+      }
+    } catch {
+      // 客户端未初始化或成员管理不可用时无需清缓存，保留主流程结果
+    }
+  }
+
   /** 邀请用户加入 Space；SpaceManager 失败时回退到客户端 invite 调用。 */
   async inviteToSpace(spaceId: string, userId: string): Promise<void> {
     try {
@@ -267,6 +287,7 @@ class SpaceService extends BaseMatrixService {
         throw fallbackErr
       }
     }
+    this.invalidateSpaceMemberCache(spaceId)
   }
 
   /** 空间成员展示数据：昵称 / 头像 / power level / 是否创建者 */
@@ -306,6 +327,7 @@ class SpaceService extends BaseMatrixService {
   /** 将成员移出空间（kick） */
   async removeFromSpace(spaceId: string, userId: string): Promise<void> {
     await matrixRoomActionFacade.kickUser(spaceId, userId)
+    this.invalidateSpaceMemberCache(spaceId)
     logger.info(`[Space] 已移除空间成员: ${userId} <- ${spaceId}`)
   }
 
@@ -313,6 +335,7 @@ class SpaceService extends BaseMatrixService {
   async setSpaceMemberRole(spaceId: string, userId: string, role: SpaceMemberRole): Promise<void> {
     const powerLevel = SPACE_ROLE_POWER_LEVELS[role]
     await matrixRoomMemberFacade.setMemberPowerLevel(spaceId, userId, powerLevel)
+    this.invalidateSpaceMemberCache(spaceId)
     logger.info(`[Space] 已更新空间成员角色: ${userId} -> ${role}(${powerLevel}) @ ${spaceId}`)
   }
 
@@ -325,6 +348,7 @@ class SpaceService extends BaseMatrixService {
       spaceId,
       viaServers
     )
+    this.invalidateSpaceMemberCache(spaceId)
   }
 
   /** 申请加入 knock 空间（joinRule = knock，成员需管理员审批后入群） */

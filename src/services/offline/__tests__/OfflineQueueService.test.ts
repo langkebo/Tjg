@@ -212,6 +212,31 @@ describe('OfflineQueueService', () => {
     expect(service.getQueue()[0].status).toBe('failed')
   })
 
+  it('传输错误不消耗重试次数并保持 pending，网络恢复后自动补发', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      service.setReplayFn(async () => {
+        calls++
+        if (calls === 1) throw new TypeError('Failed to fetch')
+      })
+      service.enqueue('message', '!room:test', { text: 'offline' })
+
+      const first = await service.replayAll()
+      expect(first).toEqual({ succeeded: 0, failed: 0 })
+      expect(service.getPendingCount()).toBe(1)
+      expect(service.getQueue()[0].status).toBe('pending')
+      expect(service.getQueue()[0].retryCount).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(calls).toBe(2)
+      expect(service.getPendingCount()).toBe(0)
+    } finally {
+      service.clearAll()
+      vi.useRealTimers()
+    }
+  })
+
   it('removes specific operations', () => {
     const id = service.enqueue('message', '!room:test', { text: 'hello' })
     service.removeOperation(id)

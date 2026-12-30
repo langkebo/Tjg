@@ -47,6 +47,14 @@
           :retry-text="t('common.retry')"
           @retry="loadMembers" />
 
+        <p
+          v-if="hasTransferCandidates"
+          class="rs-tab__owner-note"
+          role="note"
+          data-testid="members-transfer-owner-note">
+          {{ t('room.settings_drawer.transfer_owner_unsupported') }}
+        </p>
+
         <div v-if="!isEmptyMembers" class="rs-tab__member-list">
           <div
             v-for="member in sortedMembers"
@@ -235,6 +243,8 @@ const canTransferOwner = (member: MatrixRoomMember) => {
   if (member.userId === currentUserId) return false
   return !isOwnerMember(member)
 }
+
+const hasTransferCandidates = computed(() => sortedMembers.value.some(canTransferOwner))
 
 /** 禁言实现为把成员权限降到 -1（低于 events_default=0，无法再发送消息） */
 const isMuted = (member: MatrixRoomMember) => member.powerLevel < 0

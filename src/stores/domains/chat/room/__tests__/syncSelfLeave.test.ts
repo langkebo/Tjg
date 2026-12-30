@@ -9,6 +9,7 @@ const {
   onRoomMemberChangeMock,
   emitMock,
   clearRoomMessagesMock,
+  removeAllUsersMock,
   removeSessionMock,
   updateCurrentSessionRoomIdMock,
   removeRoomMock,
@@ -20,6 +21,7 @@ const {
   onRoomMemberChangeMock: vi.fn(),
   emitMock: vi.fn(),
   clearRoomMessagesMock: vi.fn(),
+  removeAllUsersMock: vi.fn(),
   removeSessionMock: vi.fn(),
   updateCurrentSessionRoomIdMock: vi.fn(),
   removeRoomMock: vi.fn(),
@@ -107,6 +109,12 @@ vi.mock('@/stores/domains/chat/chat/session', () => ({
   })
 }))
 
+vi.mock('@/stores/domains/chat/group', () => ({
+  useGroupStore: () => ({
+    removeAllUsers: removeAllUsersMock
+  })
+}))
+
 vi.mock('@/stores/domains/widget/global', () => ({
   useGlobalStore: () => ({
     currentSessionRoomId: globalState.currentSessionRoomId,
@@ -148,6 +156,7 @@ describe('room sync 当前用户离开房间处理', () => {
     expect(removeRoomMock).toHaveBeenCalledWith('!kicked:e')
     expect(rooms.has('!kicked:e')).toBe(false)
     expect(clearRoomMessagesMock).toHaveBeenCalledWith('!kicked:e')
+    expect(removeAllUsersMock).toHaveBeenCalledWith('!kicked:e')
     expect(removeSessionMock).toHaveBeenCalledWith('!kicked:e')
     expect(updateCurrentSessionRoomIdMock).toHaveBeenCalledWith('!next:e')
     expect(emitMock).toHaveBeenCalledWith(MittEnum.DELETE_SESSION, '!kicked:e')
@@ -166,6 +175,7 @@ describe('room sync 当前用户离开房间处理', () => {
     getMemberHandler()('!banned:e', { roomId: '!banned:e' })
 
     expect(roomMock.updateMyMembership).toHaveBeenCalledWith('ban')
+    expect(removeAllUsersMock).toHaveBeenCalledWith('!banned:e')
     expect(removeSessionMock).toHaveBeenCalledWith('!banned:e')
     expect(updateCurrentSessionRoomIdMock).not.toHaveBeenCalled()
     expect(emitMock).not.toHaveBeenCalled()

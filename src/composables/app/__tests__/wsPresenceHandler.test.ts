@@ -204,4 +204,46 @@ describe('wsPresenceHandler presence 单一管线', () => {
 
     handler.cleanup()
   })
+
+  it('群成员晚于联系人加载且关注用户集合未变时仍重新同步 presence', async () => {
+    subscribeToPresence.mockResolvedValue({ presences: [] })
+    getBatchPresence.mockResolvedValue([presence(ALICE)])
+
+    const contacts = shallowRef<Array<Record<string, unknown>>>([{ userId: ALICE }])
+    const members = shallowRef<Array<Record<string, unknown>>>([])
+    const updateUserPresence = vi.fn()
+    const stores = createStores()
+    const handler = createPresenceHandler({
+      ...stores,
+      contactStore: {
+        get contactsList() {
+          return contacts.value
+        },
+        updateContactPresence: vi.fn()
+      },
+      groupStore: {
+        get allUserInfo() {
+          return members.value
+        },
+        updateUserPresence,
+        getGroupUserList: vi.fn().mockResolvedValue([])
+      }
+    } as never)
+
+    handler.startPresenceWatch()
+    await flushPromises()
+    await nextTick()
+    const initialSyncs = getBatchPresence.mock.calls.length
+    expect(initialSyncs).toBe(1)
+
+    // 房间成员加载完成：跟踪的用户 ID 集合与联系人列表一致，但需要把已有 presence 写入新成员记录
+    members.value = [{ uid: ME }, { uid: ALICE }]
+    await nextTick()
+    await flushPromises()
+
+    expect(getBatchPresence.mock.calls.length).toBe(initialSyncs + 1)
+    expect(updateUserPresence).toHaveBeenCalledWith(ALICE, expect.objectContaining({ activeStatus: OnlineEnum.ONLINE }))
+
+    handler.cleanup()
+  })
 })

@@ -75,7 +75,11 @@ export function useMobileCreateDialogs(opts: CreateDialogsOptions) {
       const roomId = await matrixDirectMessageService.createDm(userId)
       showToast({ type: 'success', message: t('mobile_home.new_chat_success') })
       showNewChatDialog.value = false
-      await chatStore.getSessionList(true)
+      // 会话列表刷新走 single-flight，可能复用首屏尚未结束的慢请求；
+      // 不能让「创建中…」等到列表刷新完，先进入房间，列表后台刷新
+      void chatStore.getSessionList(true).catch((err) => {
+        logger.warn('Refresh session list after DM creation failed:', err)
+      })
       opts.goToChatRoom(roomId)
       return true
     } catch (e) {
@@ -137,7 +141,9 @@ export function useMobileCreateDialogs(opts: CreateDialogsOptions) {
       if (room?.roomId) {
         showToast({ type: 'success', message: t('mobile_home.create_group_success') })
         showCreateGroupDialog.value = false
-        await chatStore.getSessionList(true)
+        void chatStore.getSessionList(true).catch((err) => {
+          logger.warn('Refresh session list after group creation failed:', err)
+        })
         opts.goToChatRoom(room.roomId)
       }
       return true

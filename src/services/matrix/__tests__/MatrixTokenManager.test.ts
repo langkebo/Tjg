@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MatrixTokenManager } from '../MatrixTokenManager'
+import { MatrixTokenManager, resolveTokenExpiryMs } from '../MatrixTokenManager'
 
 const { persistRefreshedTokenMock, logoutExpiredSessionMock } = vi.hoisted(() => ({
   persistRefreshedTokenMock: vi.fn().mockResolvedValue(undefined),
@@ -156,6 +156,28 @@ describe('MatrixTokenManager', () => {
     await vi.advanceTimersByTimeAsync(29999)
     expect(refreshToken).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
+    expect(refreshToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolveTokenExpiryMs 将 synapse-rust 的 expires_in 秒转换为毫秒', () => {
+    expect(resolveTokenExpiryMs({ expires_in: 86400 })).toBe(86_400_000)
+    expect(resolveTokenExpiryMs({ expires_in_ms: 7200000, expires_in: 86400 })).toBe(7200000)
+    expect(resolveTokenExpiryMs({ expires_in: 0 })).toBe(0)
+    expect(resolveTokenExpiryMs(null)).toBe(0)
+  })
+
+  it('24h expires_in 会按到期前 60s 排期刷新', async () => {
+    const refreshToken = vi.fn().mockResolvedValue({
+      access_token: 'at-24h',
+      refresh_token: 'rt-24h',
+      expires_in: 86400
+    })
+    const client = createMockClient({ refreshToken, setAccessToken: vi.fn() })
+
+    manager.schedule(client, 'rt-24h', resolveTokenExpiryMs({ expires_in: 86400 }))
+    await vi.advanceTimersByTimeAsync(86_400_000 - 60_000 - 1)
+    expect(refreshToken).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2)
     expect(refreshToken).toHaveBeenCalledTimes(1)
   })
 

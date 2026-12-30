@@ -17,7 +17,9 @@
   "video": {
     "unknown_video": "Video file",
     "uploading": "Uploading video... {progress}%",
-    "opening": "Opening video..."
+    "opening": "Opening video...",
+    "decrypt_failed_title": "This video can't be decrypted",
+    "decrypt_failed_desc": "The decryption key is missing on this device, possibly from an old device or not synced yet. Retry or restore from key backup."
   },
   "file_upload": {
     "title": "Send files",
@@ -348,6 +350,16 @@
       "verification_violation": "The other party's verification was broken",
       "mismatched_sender": "Encrypted sender does not match the event sender"
     }
+  },
+  "system_message": {
+    "join": "{name} joined the group",
+    "join_by": "{sender} invited {name} to the group",
+    "invite": "{sender} invited {name} to the group",
+    "leave": "{name} left the group",
+    "remove": "{sender} removed {name} from the group",
+    "ban": "{sender} banned {name}",
+    "knock": "{name} requested to join the group",
+    "unknown": "{name}'s membership changed"
   },
   "event_receipts": {
     "title": "Read receipts",

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   updateSessionLastActiveTime: vi.fn(),
   sendStructuredMessage: vi.fn(),
   enqueue: vi.fn(),
+  replayAll: vi.fn().mockResolvedValue({ succeeded: 0, failed: 0 }),
   getConnectionState: vi.fn()
 }))
 
@@ -32,7 +33,8 @@ vi.mock('@/services/matrix/messaging/MatrixMessageService', () => ({
 
 vi.mock('@/services/offline/OfflineQueueService', () => ({
   offlineQueueService: {
-    enqueue: mocks.enqueue
+    enqueue: mocks.enqueue,
+    replayAll: mocks.replayAll
   }
 }))
 
@@ -54,6 +56,8 @@ describe('useMessageSender', () => {
     mocks.updateSessionLastActiveTime.mockReset()
     mocks.sendStructuredMessage.mockReset()
     mocks.enqueue.mockReset()
+    mocks.replayAll.mockReset()
+    mocks.replayAll.mockResolvedValue({ succeeded: 0, failed: 0 })
     mocks.getConnectionState.mockReset()
   })
 
@@ -117,5 +121,37 @@ describe('useMessageSender', () => {
 
     expect(mocks.updateMsg).toHaveBeenCalledWith({ msgId: 'temp-5', status: MessageStatusEnum.FAILED })
     expect(onError).toHaveBeenCalledWith('temp-5')
+  })
+
+  it('传输层网络失败时自动入队并保持 SENDING，不标记 FAILED', async () => {
+    mocks.getConnectionState.mockReturnValue('CONNECTED')
+    mocks.sendStructuredMessage.mockRejectedValue(new TypeError('Failed to fetch'))
+    const onError = vi.fn()
+
+    await useMessageSender().sendWithTracking({ tempMsgId: 'temp-6', payload, onError })
+
+    expect(mocks.enqueue).toHaveBeenCalledWith(
+      'message',
+      payload.roomId,
+      expect.objectContaining({ tempMsgId: 'temp-6', payload })
+    )
+    expect(mocks.updateMsg).toHaveBeenCalledWith({ msgId: 'temp-6', status: MessageStatusEnum.SENDING })
+    expect(mocks.replayAll).toHaveBeenCalledTimes(1)
+    expect(mocks.updateMsg).not.toHaveBeenCalledWith(expect.objectContaining({ status: MessageStatusEnum.FAILED }))
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('服务端拒绝（M_FORBIDDEN）仍标记 FAILED，不进入离线队列', async () => {
+    mocks.getConnectionState.mockReturnValue('CONNECTED')
+    mocks.sendStructuredMessage.mockRejectedValue(
+      Object.assign(new Error('Forbidden'), { errcode: 'M_FORBIDDEN', httpStatus: 403 })
+    )
+    const onError = vi.fn()
+
+    await useMessageSender().sendWithTracking({ tempMsgId: 'temp-7', payload, onError })
+
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+    expect(mocks.updateMsg).toHaveBeenCalledWith({ msgId: 'temp-7', status: MessageStatusEnum.FAILED })
+    expect(onError).toHaveBeenCalledWith('temp-7')
   })
 })
