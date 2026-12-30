@@ -202,12 +202,8 @@ export function createContactsList(ctx: ContactsListContext) {
   async function setFriendNote(userId: string, note: string): Promise<boolean> {
     try {
       await matrixFriendOperations.setFriendNote(userId, note)
-      const contact = contactsList.value.find((c) => c.userId === userId)
-      if (contact) {
-        // 只写 note：remark 是备注名，改笔记不该把它覆盖掉
-        contact.note = note
-        triggerRef(contactsList)
-      }
+      // 只写 note：remark 是备注名，改笔记不该把它覆盖掉
+      contactsList.value = contactsList.value.map((c) => (c.userId === userId ? { ...c, note } : c))
       logger.info(`[ContactStore] 设置好友备注成功: ${userId}`)
       return true
     } catch (err) {
@@ -219,11 +215,7 @@ export function createContactsList(ctx: ContactsListContext) {
   async function setFriendDisplayName(userId: string, displayName: string): Promise<boolean> {
     try {
       await matrixFriendOperations.setFriendDisplayName(userId, displayName)
-      const contact = contactsList.value.find((c) => c.userId === userId)
-      if (contact) {
-        contact.remark = displayName
-        triggerRef(contactsList)
-      }
+      contactsList.value = contactsList.value.map((c) => (c.userId === userId ? { ...c, remark: displayName } : c))
       logger.info(`[ContactStore] 设置好友显示名成功: ${userId}`)
       return true
     } catch (err) {

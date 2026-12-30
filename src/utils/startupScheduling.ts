@@ -12,14 +12,22 @@ const logger = createLogger('startupPerf')
  * 不支持时退化为 `setTimeout(0)`。
  */
 export function runAfterFirstPaint(task: () => Promise<void>): void {
+  let started = false
+  const run = () => {
+    if (started) return
+    started = true
+    void task()
+  }
   const schedule = () => {
     if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => void task(), { timeout: 1000 })
+      requestIdleCallback(run, { timeout: 1000 })
     } else {
-      setTimeout(() => void task(), 0)
+      setTimeout(run, 0)
     }
   }
   requestAnimationFrame(() => requestAnimationFrame(schedule))
+  // 非首窗口可能长期不产生绘制帧导致 rAF 不回调，兜底确保运行时仍能初始化
+  setTimeout(run, 1500)
 }
 
 /** 结束一次启动耗时打点（需先 `performance.mark('<name>-start')`），返回毫秒数，仅 DEV 打印。 */

@@ -408,8 +408,7 @@ onMounted(async () => {
           }
         })
       }
-      // 居中
-      await homeWindow.center()
+      // 几何位置由 tauri-plugin-window-state 按窗口 label 恢复，禁止在此覆盖
       await homeWindow.show()
     }
 

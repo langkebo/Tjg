@@ -25,6 +25,11 @@ export async function recoverColdStartSession(): Promise<void> {
       return 'error' as const
     })
     if (state === 'ready') {
+      // 独立新窗口的 sessionReady 终态不会触发登录 bootstrap，需要主动补齐房间列表
+      const { useRoomStore } = await import('@/stores/domains/chat/room')
+      await useRoomStore()
+        .loadRooms()
+        .catch((err) => logger.warn('Cold-start room list load failed:', err))
       if (attempt > 1) logger.info(`Cold-start session recovered on attempt ${attempt}`)
       return
     }

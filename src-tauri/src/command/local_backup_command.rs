@@ -272,7 +272,7 @@ mod tests {
     async fn setup_db() -> sea_orm::DatabaseConnection {
         let conn = Database::connect("sqlite::memory:").await.unwrap();
         for sql in [
-            "CREATE TABLE im_room (id TEXT NOT NULL, room_id TEXT NOT NULL, group_id TEXT, room_name TEXT NOT NULL, avatar TEXT, login_uid TEXT NOT NULL, remark TEXT, PRIMARY KEY (id, login_uid))",
+            "CREATE TABLE im_room (id TEXT NOT NULL, room_id TEXT NOT NULL, group_id TEXT, room_name TEXT NOT NULL, avatar TEXT, login_uid TEXT NOT NULL, PRIMARY KEY (id, login_uid))",
             "CREATE TABLE im_contact (id TEXT NOT NULL, detail_id TEXT NOT NULL, room_id TEXT NOT NULL, type INTEGER, hot_flag INTEGER, top BOOLEAN, account TEXT, operate INTEGER, remark TEXT, my_name TEXT, mute_notification INTEGER, active_time INTEGER, shield BOOLEAN, avatar TEXT, name TEXT, text TEXT, unread_count INTEGER, create_time INTEGER, update_time INTEGER, login_uid TEXT NOT NULL, PRIMARY KEY (id, login_uid))",
             "CREATE TABLE im_room_member (id TEXT NOT NULL, room_id TEXT, uid TEXT, account TEXT, my_name TEXT, active_status INTEGER, group_role INTEGER, loc_place TEXT, last_opt_time INTEGER NOT NULL, create_time INTEGER, name TEXT NOT NULL, avatar TEXT, user_state_id TEXT, login_uid TEXT NOT NULL, PRIMARY KEY (id, login_uid))",
             "CREATE TABLE im_message (id TEXT NOT NULL, uid TEXT NOT NULL, nickname TEXT, room_id TEXT NOT NULL, send_time INTEGER, message_type INTEGER, body TEXT, message_marks TEXT, create_time INTEGER, update_time INTEGER, login_uid TEXT NOT NULL, send_status TEXT NOT NULL DEFAULT 'pending', time_block INTEGER, PRIMARY KEY (id, login_uid))",

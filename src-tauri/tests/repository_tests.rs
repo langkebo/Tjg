@@ -392,13 +392,11 @@ async fn test_cursor_page_room_members_orders_desc_and_paginates() {
     assert_eq!(page3.cursor, "");
 }
 
-// =================== im_room（已知漂移，复现器） ===================
+// =================== im_room ===================
 
-/// 已知漂移复现器：`im_room` 实体声明了 `remark` 字段，但迁移未创建该列，
-/// 导致任何经由 `im_room::Entity` 的读写都报 `no such column: im_room.remark`。
-/// `save_room_batch` / `get_room_page` 目前在 Rust 侧无调用方；补齐迁移列后此测试应转绿。
+/// `im_room` 实体必须与迁移创建的列保持一致，否则任何经由 `im_room::Entity`
+/// 的读写都会报 `no such column: im_room.remark`（本地聊天备份导出曾因此失败）。
 #[tokio::test]
-#[ignore = "已知 schema 漂移：im_room 实体有 remark 字段但迁移未建该列"]
 async fn test_room_save_batch_and_page() {
     let db = setup_db().await;
 
@@ -411,7 +409,6 @@ async fn test_room_save_batch_and_page() {
             room_name: "Room One".to_string(),
             avatar: None,
             login_uid: UID.to_string(),
-            remark: None,
         }],
         UID,
     )

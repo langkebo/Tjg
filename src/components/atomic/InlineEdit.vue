@@ -107,6 +107,7 @@ const { t } = useI18n()
 
 const editing = ref(false)
 const draft = ref('')
+const baseValue = ref('')
 const inputRef = ref<HTMLInputElement>()
 const textareaRef = ref<HTMLTextAreaElement>()
 
@@ -121,6 +122,7 @@ const canConfirm = computed(() => {
 })
 
 const enterEdit = () => {
+  baseValue.value = props.value
   draft.value = props.value
   editing.value = true
   nextTick(() => {
@@ -152,11 +154,12 @@ const handleBlur = () => {
   }, 150)
 }
 
-// 监听 value 变化：父组件提交成功后 value 会刷新，此时自动退出编辑态
+// 提交成功时 value 可能先于 loading=false 到达，需要同时监听两者；失败时 value 不变则保留编辑态
 watch(
-  () => props.value,
-  (newVal) => {
-    if (editing.value && !props.loading && newVal !== draft.value) {
+  () => [props.value, props.loading] as const,
+  ([value, loading]) => {
+    if (!editing.value || loading) return
+    if (value !== baseValue.value) {
       editing.value = false
       draft.value = ''
     }

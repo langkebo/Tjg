@@ -110,6 +110,37 @@ describe('InlineEdit', () => {
     expect(wrapper.find('.inline-edit__value').text()).toBe('新备注')
   })
 
+  it('exits edit mode when saved value prop equals submitted draft', async () => {
+    const wrapper = mountComponent({ value: '原备注' })
+    await wrapper.find('.inline-edit__toggle').trigger('click')
+    await wrapper.find('.inline-edit__input').setValue('新备注')
+    await wrapper.find('.inline-edit__confirm').trigger('click')
+    await wrapper.setProps({ value: '新备注' })
+    expect(wrapper.find('.inline-edit__input').exists()).toBe(false)
+    expect(wrapper.find('.inline-edit__value').text()).toBe('新备注')
+  })
+
+  it('exits edit mode when value updates while loading and then loading finishes', async () => {
+    const wrapper = mountComponent({ value: '原备注' })
+    await wrapper.find('.inline-edit__toggle').trigger('click')
+    await wrapper.find('.inline-edit__input').setValue('新备注')
+    await wrapper.find('.inline-edit__confirm').trigger('click')
+    await wrapper.setProps({ value: '新备注', loading: true })
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('.inline-edit__input').exists()).toBe(false)
+    expect(wrapper.find('.inline-edit__value').text()).toBe('新备注')
+  })
+
+  it('keeps edit mode when loading finishes without value change', async () => {
+    const wrapper = mountComponent({ value: '原备注' })
+    await wrapper.find('.inline-edit__toggle').trigger('click')
+    await wrapper.find('.inline-edit__input').setValue('新备注')
+    await wrapper.find('.inline-edit__confirm').trigger('click')
+    await wrapper.setProps({ loading: true })
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('.inline-edit__input').exists()).toBe(true)
+  })
+
   it('Enter key triggers submit', async () => {
     const wrapper = mountComponent({ value: '原备注' })
     await wrapper.find('.inline-edit__toggle').trigger('click')

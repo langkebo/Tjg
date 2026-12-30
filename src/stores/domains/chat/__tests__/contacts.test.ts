@@ -67,6 +67,7 @@ vi.mock('@/services/matrix/friends/MatrixFriendService', () => ({
     cancelFriendRequest: vi.fn(),
     removeFriend: vi.fn(),
     setFriendNote: vi.fn(),
+    setFriendDisplayName: vi.fn(),
     setFriendStatus: vi.fn(),
     sendFriendRequest: vi.fn()
   }
@@ -515,11 +516,26 @@ describe('联系人「备注名 / 笔记」的字段归属（判据 1）', () =>
     const list = createList()
     list.contactsList.value = [{ ...baseContact, remark: '王总', note: '老王' }]
 
+    const before = list.contactsList.value[0]
     await list.setFriendNote('@bob:matrix.org', '新的笔记')
 
     const contact = list.contactsList.value[0]!
+    expect(contact).not.toBe(before)
     expect(contact.note).toBe('新的笔记')
     expect(contact.remark).toBe('王总')
+  })
+
+  it('setFriendDisplayName 以新对象替换联系人，确保详情 computed 刷新', async () => {
+    const list = createList()
+    list.contactsList.value = [{ ...baseContact, remark: '旧备注名', note: '老王' }]
+    const before = list.contactsList.value[0]
+
+    await list.setFriendDisplayName('@bob:matrix.org', '新备注名')
+
+    const contact = list.contactsList.value[0]!
+    expect(contact).not.toBe(before)
+    expect(contact.remark).toBe('新备注名')
+    expect(contact.note).toBe('老王')
   })
 })
 
