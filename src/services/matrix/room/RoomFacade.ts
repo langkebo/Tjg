@@ -177,7 +177,6 @@ interface MatrixRoomMemberFacade {
   setMemberPowerLevel(roomId: string, userId: string, powerLevel: number): Promise<void>
   setMemberAsAdmin(roomId: string, userId: string): Promise<void>
   removeMemberAsAdmin(roomId: string, userId: string): Promise<void>
-  transferOwnership(roomId: string, targetUserId: string): Promise<void>
 }
 
 export const matrixRoomMemberFacade: MatrixRoomMemberFacade = {
@@ -185,8 +184,7 @@ export const matrixRoomMemberFacade: MatrixRoomMemberFacade = {
   getMemberDisplayName: (roomId, userId) => roomOperations.getMemberDisplayName(roomId, userId),
   setMemberPowerLevel: (roomId, userId, powerLevel) => roomOperations.setMemberPowerLevel(roomId, userId, powerLevel),
   setMemberAsAdmin: (roomId, userId) => roomOperations.setMemberAsAdmin(roomId, userId),
-  removeMemberAsAdmin: (roomId, userId) => roomOperations.removeMemberAsAdmin(roomId, userId),
-  transferOwnership: (roomId, targetUserId) => roomOperations.transferOwnership(roomId, targetUserId)
+  removeMemberAsAdmin: (roomId, userId) => roomOperations.removeMemberAsAdmin(roomId, userId)
 }
 
 interface MatrixRoomQueryFacade {

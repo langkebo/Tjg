@@ -143,8 +143,6 @@ export type Messages = {
     "actions": "管理",
     "action_set_admin": "设为管理员",
     "action_revoke_admin": "撤销管理员",
-    "action_transfer_owner": "转让群主",
-    "transfer_owner_unsupported": "当前房间版本不支持转让群主：创建者由协议固化且不可降级",
     "action_remove": "移出群聊",
     "role_owner": "群主",
     "role_admin": "管理员",
@@ -152,14 +150,10 @@ export type Messages = {
     "confirm_set_admin": "确定将 {name} 设为管理员？",
     "confirm_revoke_admin_title": "撤销管理员",
     "confirm_revoke_admin": "确定撤销 {name} 的管理员身份？",
-    "confirm_transfer_owner_title": "转让群主",
-    "confirm_transfer_owner": "确定将群主转让给 {name}？转让后你将失去群主权限。",
     "set_admin_success": "已设为管理员",
     "set_admin_failed": "设置管理员失败",
     "revoke_admin_success": "已撤销管理员",
     "revoke_admin_failed": "撤销管理员失败",
-    "transfer_owner_success": "群主已转让",
-    "transfer_owner_failed": "转让群主失败",
     "remove_one_success": "已移出群聊"
   },
   "secret_chat": {
@@ -611,8 +605,6 @@ export type KeyPaths =
   | "home.manage_group_member.actions"
   | "home.manage_group_member.action_set_admin"
   | "home.manage_group_member.action_revoke_admin"
-  | "home.manage_group_member.action_transfer_owner"
-  | "home.manage_group_member.transfer_owner_unsupported"
   | "home.manage_group_member.action_remove"
   | "home.manage_group_member.role_owner"
   | "home.manage_group_member.role_admin"
@@ -620,14 +612,10 @@ export type KeyPaths =
   | "home.manage_group_member.confirm_set_admin"
   | "home.manage_group_member.confirm_revoke_admin_title"
   | "home.manage_group_member.confirm_revoke_admin"
-  | "home.manage_group_member.confirm_transfer_owner_title"
-  | "home.manage_group_member.confirm_transfer_owner"
   | "home.manage_group_member.set_admin_success"
   | "home.manage_group_member.set_admin_failed"
   | "home.manage_group_member.revoke_admin_success"
   | "home.manage_group_member.revoke_admin_failed"
-  | "home.manage_group_member.transfer_owner_success"
-  | "home.manage_group_member.transfer_owner_failed"
   | "home.manage_group_member.remove_one_success"
   | "home.secret_chat.title"
   | "home.secret_chat.no_password"

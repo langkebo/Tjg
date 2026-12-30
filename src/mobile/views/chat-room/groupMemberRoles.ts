@@ -11,8 +11,6 @@ export type MemberAction = 'set-admin' | 'revoke-admin' | 'remove'
 export interface MemberActionItem {
   name: string
   value?: MemberAction
-  disabled?: boolean
-  subname?: string
 }
 
 /** 是否为群主成员。 */
@@ -86,11 +84,6 @@ export const buildMemberActions = (
     } else {
       actions.push({ name: t('home.manage_group_member.action_set_admin'), value: 'set-admin' })
     }
-    actions.push({
-      name: t('home.manage_group_member.action_transfer_owner'),
-      disabled: true,
-      subname: t('home.manage_group_member.transfer_owner_unsupported')
-    })
   }
   if (canModerate(item)) {
     actions.push({ name: t('home.manage_group_member.action_remove'), value: 'remove' })

@@ -785,30 +785,6 @@ describe('RoomOperations', () => {
     })
   })
 
-  describe('transferOwnership', () => {
-    it('rejects unsupported ownership transfer without writing power levels', async () => {
-      const setPowerLevel = vi.fn()
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        setPowerLevel,
-        getUserId: () => '@me:e'
-      } as never)
-      await expect(ops.transferOwnership('!r:e', '@target:e')).rejects.toThrow(
-        '当前房间版本不支持转让群主：创建者由协议固化且不可降级'
-      )
-      expect(setPowerLevel).not.toHaveBeenCalled()
-    })
-
-    it('rejects transferring to self before calling server', async () => {
-      const setPowerLevel = vi.fn()
-      vi.mocked(matrixClientService.getClient).mockReturnValue({
-        setPowerLevel,
-        getUserId: () => '@me:e'
-      } as never)
-      await expect(ops.transferOwnership('!r:e', '@me:e')).rejects.toThrow('不能转让给自己')
-      expect(setPowerLevel).not.toHaveBeenCalled()
-    })
-  })
-
   describe('removeMemberAsAdmin', () => {
     it('sets power level to 0', async () => {
       const setPowerLevel = vi.fn().mockResolvedValue(undefined)

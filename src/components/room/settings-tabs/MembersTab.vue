@@ -47,14 +47,6 @@
           :retry-text="t('common.retry')"
           @retry="loadMembers" />
 
-        <p
-          v-if="hasTransferCandidates"
-          class="rs-tab__owner-note"
-          role="note"
-          data-testid="members-transfer-owner-note">
-          {{ t('room.settings_drawer.transfer_owner_unsupported') }}
-        </p>
-
         <div v-if="!isEmptyMembers" class="rs-tab__member-list">
           <div
             v-for="member in sortedMembers"
@@ -110,20 +102,6 @@
                 </template>
                 {{ t('room.settings_drawer.confirm_set_admin') }}
               </n-popconfirm>
-
-              <span
-                v-if="canTransferOwner(member)"
-                :title="t('room.settings_drawer.transfer_owner_unsupported')"
-                data-testid="members-transfer-owner-disabled">
-                <n-button
-                  size="small"
-                  quaternary
-                  type="warning"
-                  disabled
-                  :data-testid="`members-transfer-owner-${member.userId}`">
-                  {{ t('room.settings_drawer.action_transfer_owner') }}
-                </n-button>
-              </span>
 
               <n-popconfirm v-if="canMute(member)" @positive-click="handleToggleMute(member)">
                 <template #trigger>
@@ -237,14 +215,6 @@ const canManageAdmin = (member: MatrixRoomMember) => {
   if (member.userId === currentUserId) return false
   return !isOwnerMember(member)
 }
-
-const canTransferOwner = (member: MatrixRoomMember) => {
-  if (!currentUserId || !isOwner.value) return false
-  if (member.userId === currentUserId) return false
-  return !isOwnerMember(member)
-}
-
-const hasTransferCandidates = computed(() => sortedMembers.value.some(canTransferOwner))
 
 /** 禁言实现为把成员权限降到 -1（低于 events_default=0，无法再发送消息） */
 const isMuted = (member: MatrixRoomMember) => member.powerLevel < 0

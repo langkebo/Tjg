@@ -28,7 +28,8 @@
     "settings",
     "lockScreen",
     "multiMsg*",
-    "windowChat--*"
+    "windowChat--*",
+    "windowHome--*"
   ],
   "permissions": [
     "core:default",

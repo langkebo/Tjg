@@ -115,24 +115,6 @@ export function createGroupRoles(ctx: GroupRolesContext) {
     }
   }
 
-  async function transferOwnership(uid: string): Promise<void> {
-    const roomId = globalStore.currentSessionRoomId
-    if (!roomId) return
-    await matrixRoomMemberFacade.transferOwnership(roomId, uid)
-    const members = membersMap[roomId]
-    if (!members) return
-    const myUserId = matrixStore.userId
-    membersMap[roomId] = members.map((m) => {
-      if (m.userId === uid) {
-        return { ...m, powerLevel: 100, isCreator: true, isModerator: true, roleId: 0 }
-      }
-      if (myUserId && m.userId === myUserId) {
-        return { ...m, powerLevel: 0, isCreator: false, isModerator: false, roleId: 2 }
-      }
-      return m
-    })
-  }
-
   function updateAdminStatus(roomId: string, uids: string[], isAdmin: boolean): void {
     const members = membersMap[roomId]
     if (!members) return
@@ -163,7 +145,6 @@ export function createGroupRoles(ctx: GroupRolesContext) {
     getCurrentUser,
     addAdmin,
     revokeAdmin,
-    transferOwnership,
     updateAdminStatus
   }
 }

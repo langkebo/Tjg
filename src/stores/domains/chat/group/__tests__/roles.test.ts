@@ -8,8 +8,7 @@ const state = vi.hoisted(() => ({
 }))
 
 const facade = vi.hoisted(() => ({
-  setMemberPowerLevel: vi.fn(),
-  transferOwnership: vi.fn()
+  setMemberPowerLevel: vi.fn()
 }))
 
 vi.mock('@/services/matrix/room/RoomFacade', () => ({
@@ -79,7 +78,6 @@ describe('createGroupRoles 群主与管理员权限', () => {
     state.userId = '@me:e'
     state.roomId = '!r:e'
     facade.setMemberPowerLevel.mockResolvedValue(undefined)
-    facade.transferOwnership.mockResolvedValue(undefined)
   })
 
   it('群主优先识别权限 100 的成员，而不是陈旧的 m.room.create creator', () => {
@@ -113,27 +111,6 @@ describe('createGroupRoles 群主与管理员权限', () => {
       powerLevel: 0,
       isModerator: false,
       isCreator: false,
-      roleId: 2
-    })
-  })
-
-  it('transferOwnership 调用服务并在本地交换群主角色', async () => {
-    const { membersMap, roles } = createRoles([
-      member('@me:e', { displayName: 'me', powerLevel: 100, isCreator: true, isModerator: true, roleId: 0 }),
-      member('@target:e', { displayName: 'target' })
-    ])
-    await roles.transferOwnership('@target:e')
-    expect(facade.transferOwnership).toHaveBeenCalledWith('!r:e', '@target:e')
-    expect(membersMap['!r:e'].find((m) => m.userId === '@target:e')).toMatchObject({
-      powerLevel: 100,
-      isCreator: true,
-      isModerator: true,
-      roleId: 0
-    })
-    expect(membersMap['!r:e'].find((m) => m.userId === '@me:e')).toMatchObject({
-      powerLevel: 0,
-      isCreator: false,
-      isModerator: false,
       roleId: 2
     })
   })

@@ -79,7 +79,9 @@ export const MATRIX_WINDOW_LABELS = new Set([
   // 若要跳过，需整体迁入 NON_MATRIX_WINDOW_LABELS 并验证在窗口内核验。
   'about',
   // 动态：`windowChat--${roomId}`（useIndependentChatWindow.buildWindowChatLabel）
-  'windowChat--'
+  'windowChat--',
+  // 动态：`windowHome--${index}`（useDesktopWindowMenu.buildHomeWindowLabel）
+  'windowHome--'
 ])
 
 /**

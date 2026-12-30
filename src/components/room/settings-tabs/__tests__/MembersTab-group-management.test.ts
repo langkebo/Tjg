@@ -12,8 +12,7 @@ const { showFeedbackMock, actionFacade, memberFacade, groupStore, state } = vi.h
   },
   memberFacade: {
     setMemberAsAdmin: vi.fn(),
-    removeMemberAsAdmin: vi.fn(),
-    transferOwnership: vi.fn()
+    removeMemberAsAdmin: vi.fn()
   },
   groupStore: {
     loadRoomMembers: vi.fn(),
@@ -190,10 +189,9 @@ describe('MembersTab 群管理入口', () => {
     groupStore.loadGroupInfo.mockResolvedValue(undefined)
     memberFacade.setMemberAsAdmin.mockResolvedValue(undefined)
     memberFacade.removeMemberAsAdmin.mockResolvedValue(undefined)
-    memberFacade.transferOwnership.mockResolvedValue(undefined)
   })
 
-  it('群主可对普通成员设管理员并踢出，转让群主入口禁用并提示不支持', async () => {
+  it('群主可对普通成员设管理员并踢出，且不展示转让群主入口', async () => {
     state.members = [
       member('@me:hs', 100, { isCreator: true, displayName: '我' }),
       member('@bob:hs', 0, { displayName: 'Bob' })
@@ -203,17 +201,12 @@ describe('MembersTab 群管理入口', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="members-set-admin-@bob:hs"]').exists()).toBe(true)
-    const transferButton = wrapper.find('[data-testid="members-transfer-owner-@bob:hs"]')
-    expect(transferButton.exists()).toBe(true)
-    expect(transferButton.attributes('disabled')).toBeDefined()
-    expect(transferButton.element.parentElement?.getAttribute('title')).toBe(
-      'room.settings_drawer.transfer_owner_unsupported'
-    )
+    expect(wrapper.find('[data-testid="members-transfer-owner-note"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="members-transfer-owner-"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="members-kick-@bob:hs"]').exists()).toBe(true)
 
     await confirmAction(wrapper, 'members-set-admin-@bob:hs')
     expect(memberFacade.setMemberAsAdmin).toHaveBeenCalledWith('!r:hs', '@bob:hs')
-    expect(memberFacade.transferOwnership).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -232,7 +225,7 @@ describe('MembersTab 群管理入口', () => {
     wrapper.unmount()
   })
 
-  it('管理员只能管理普通成员，不能踢管理员/群主、不能设管理员或转让群主', async () => {
+  it('管理员只能管理普通成员，不能踢管理员/群主或设管理员', async () => {
     state.currentUserId = '@admin:hs'
     state.members = [
       member('@owner:hs', 100, { isCreator: true, displayName: 'Owner' }),
@@ -246,7 +239,6 @@ describe('MembersTab 群管理入口', () => {
     expect(wrapper.find('[data-testid="members-kick-@bob:hs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="members-kick-@owner:hs"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="members-set-admin-@bob:hs"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="members-transfer-owner-@bob:hs"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

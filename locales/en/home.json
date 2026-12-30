@@ -138,8 +138,6 @@
     "actions": "Manage",
     "action_set_admin": "Set as Admin",
     "action_revoke_admin": "Revoke Admin",
-    "action_transfer_owner": "Transfer Ownership",
-    "transfer_owner_unsupported": "Ownership transfer is not supported in this room version: creators are fixed by the protocol and cannot be demoted",
     "action_remove": "Remove from Group",
     "role_owner": "Owner",
     "role_admin": "Admin",
@@ -147,14 +145,10 @@
     "confirm_set_admin": "Set {name} as an admin?",
     "confirm_revoke_admin_title": "Revoke Admin",
     "confirm_revoke_admin": "Revoke {name}'s admin role?",
-    "confirm_transfer_owner_title": "Transfer Ownership",
-    "confirm_transfer_owner": "Transfer group ownership to {name}? You will lose owner permissions.",
     "set_admin_success": "Set as admin",
     "set_admin_failed": "Failed to set admin",
     "revoke_admin_success": "Admin role revoked",
     "revoke_admin_failed": "Failed to revoke admin",
-    "transfer_owner_success": "Ownership transferred",
-    "transfer_owner_failed": "Failed to transfer ownership",
     "remove_one_success": "Member removed from group"
   },
   "secret_chat": {
