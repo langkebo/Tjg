@@ -4,11 +4,14 @@
  * matrix-js-sdk 默认将各命名空间 logger 设为 debug，sync 期间会通过
  * console.debug 传入大型对象/数组。iOS 模拟器 WebKit 在 ScriptArguments
  * 转换为字符串时会展开超长 rope 字符串，触发 JSC SIGBUS 崩溃（D-36）。
- * 这里在 iOS 运行时把控制台参数收敛为有界字符串，避免原生控制台格式化
- * 巨型参数；同时保留原有日志语义。
+ * 这里在 iOS 运行时关闭 debug/log/trace 等高频详述通道，并把 info/warn/error
+ * 参数收敛为有界字符串，避免原生控制台格式化巨型参数；同时保留原有错误诊断语义。
  */
 
 type ConsoleMethod = 'debug' | 'log' | 'info' | 'warn' | 'error' | 'trace'
+
+const SILENCED_METHODS: ConsoleMethod[] = ['debug', 'log', 'trace']
+const FORWARDED_METHODS: ConsoleMethod[] = ['info', 'warn', 'error']
 
 type ConsoleLike = Pick<Console, ConsoleMethod>
 
@@ -118,8 +121,10 @@ export function installIosConsoleGuard(target: ConsoleLike = console): void {
   const guarded = target as ConsoleLike & { [GUARD_MARKER]?: boolean }
   if (guarded[GUARD_MARKER]) return
 
-  const methods: ConsoleMethod[] = ['debug', 'log', 'info', 'warn', 'error', 'trace']
-  for (const method of methods) {
+  for (const method of SILENCED_METHODS) {
+    target[method] = () => {}
+  }
+  for (const method of FORWARDED_METHODS) {
     const original = target[method].bind(target)
     target[method] = (...args: unknown[]) => {
       original(...formatConsoleArgs(args))
