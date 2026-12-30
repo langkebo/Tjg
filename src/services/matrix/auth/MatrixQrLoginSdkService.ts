@@ -14,6 +14,7 @@
  */
 
 import { matrixClientService } from '../MatrixClientService'
+import { PREFIX_UNSTABLE } from '../paths/prefixes'
 import { createTemporaryMatrixClient } from './authHelpers'
 import {
   base64ToBytes,
@@ -51,7 +52,7 @@ export type {
 } from './qrLoginTypes'
 
 /** MSC4108 rendezvous 接口路径（未登录时 SDK 不会自动拼接，需作为 fallbackRzServer 传入完整地址） */
-const MSC4108_RENDEZVOUS_PATH = '/_matrix/client/unstable/org.matrix.msc4108/rendezvous'
+const MSC4108_RENDEZVOUS_PATH = `${PREFIX_UNSTABLE}/org.matrix.msc4108/rendezvous`
 
 function resolveMsc4108RendezvousEndpoint(homeserverUrl: string): string {
   const base = homeserverUrl.replace(/\/+$/, '')
@@ -147,55 +148,7 @@ export class MatrixQrLoginSdkService {
     if (!this.channel || !this.session) {
       throw new Error('No active QR session — call generateQrCodeAsNewDevice() first')
     }
-
-    try {
-      await this.channel.connect()
-
-      const protocolsMsg = await this.channel.secureReceive<ProtocolsPayload>()
-      if (protocolsMsg?.type !== 'm.login.protocols') {
-        throw new Error('未收到协议协商消息')
-      }
-      if (!protocolsMsg.protocols?.includes(PROTOCOL_NAME)) {
-        await this.sendFailure('unsupported_protocol', 'Existing device does not offer m.login.token')
-        throw new Error('现有设备未提供 m.login.token 协议')
-      }
-
-      const newDeviceId = generateDeviceId()
-      await this.channel.secureSend<ProtocolPayload>({
-        type: 'm.login.protocol',
-        protocol: PROTOCOL_NAME,
-        device_id: newDeviceId
-      })
-
-      this.setStatus('waiting_confirm')
-
-      const secretsMsg = await this.channel.secureReceive<LoginTokenPayload>()
-      if (secretsMsg?.type !== 'm.login.secrets' || !secretsMsg.login_token) {
-        await this.sendFailure('login_failed', 'Did not receive login token')
-        throw new Error('未收到登录令牌')
-      }
-
-      const loginResult = await this.exchangeLoginToken(secretsMsg.login_token, newDeviceId, displayName)
-
-      await this.channel.secureSend<SuccessPayload>({
-        type: 'm.login.success',
-        user_id: loginResult.user_id,
-        device_id: loginResult.device_id
-      })
-
-      this.setStatus('success')
-      return {
-        ...loginResult,
-        homeserver_url: secretsMsg.homeserver_url ?? resolveMatrixRuntimeEndpointConfig().homeserverUrl
-      }
-    } catch (err) {
-      this.setStatus('failed')
-      const msg = err instanceof Error ? err.message : String(err)
-      logger.error('[MSC4108] waitForReciprocationAndLogin failed:', err)
-      throw new Error(`新设备登录失败: ${msg}`)
-    } finally {
-      await this.closeChannelSafely()
-    }
+    return this.performNewDeviceLogin('waitForReciprocationAndLogin', true, displayName)
   }
 
   // ── Existing device: generate QR ──
@@ -401,51 +354,7 @@ export class MatrixQrLoginSdkService {
     if (!this.channel || !this.session) {
       throw new Error('No active QR session — call scanQrCode() first')
     }
-
-    try {
-      const protocolsMsg = await this.channel.secureReceive<ProtocolsPayload>()
-      if (protocolsMsg?.type !== 'm.login.protocols') {
-        throw new Error('未收到协议协商消息')
-      }
-      if (!protocolsMsg.protocols?.includes(PROTOCOL_NAME)) {
-        await this.sendFailure('unsupported_protocol', 'Existing device does not offer m.login.token')
-        throw new Error('现有设备未提供 m.login.token 协议')
-      }
-
-      const newDeviceId = generateDeviceId()
-      await this.channel.secureSend<ProtocolPayload>({
-        type: 'm.login.protocol',
-        protocol: PROTOCOL_NAME,
-        device_id: newDeviceId
-      })
-
-      const secretsMsg = await this.channel.secureReceive<LoginTokenPayload>()
-      if (secretsMsg?.type !== 'm.login.secrets' || !secretsMsg.login_token) {
-        await this.sendFailure('login_failed', 'Did not receive login token')
-        throw new Error('未收到登录令牌')
-      }
-
-      const loginResult = await this.exchangeLoginToken(secretsMsg.login_token, newDeviceId, displayName)
-
-      await this.channel.secureSend<SuccessPayload>({
-        type: 'm.login.success',
-        user_id: loginResult.user_id,
-        device_id: loginResult.device_id
-      })
-
-      this.setStatus('success')
-      return {
-        ...loginResult,
-        homeserver_url: secretsMsg.homeserver_url ?? resolveMatrixRuntimeEndpointConfig().homeserverUrl
-      }
-    } catch (err) {
-      this.setStatus('failed')
-      const msg = err instanceof Error ? err.message : String(err)
-      logger.error('[MSC4108] completeNewDeviceLogin failed:', err)
-      throw new Error(`新设备登录失败: ${msg}`)
-    } finally {
-      await this.closeChannelSafely()
-    }
+    return this.performNewDeviceLogin('completeNewDeviceLogin', false, displayName)
   }
 
   // ── Cancellation / cleanup ──
@@ -472,6 +381,67 @@ export class MatrixQrLoginSdkService {
   }
 
   // ── Internal helpers ──
+
+  private async performNewDeviceLogin(
+    actionName: string,
+    connectFirst: boolean,
+    displayName?: string
+  ): Promise<NewDeviceLoginResult> {
+    if (!this.channel || !this.session) {
+      throw new Error('No active QR session')
+    }
+
+    try {
+      if (connectFirst) {
+        await this.channel.connect()
+      }
+
+      const protocolsMsg = await this.channel.secureReceive<ProtocolsPayload>()
+      if (protocolsMsg?.type !== 'm.login.protocols') {
+        throw new Error('未收到协议协商消息')
+      }
+      if (!protocolsMsg.protocols?.includes(PROTOCOL_NAME)) {
+        await this.sendFailure('unsupported_protocol', 'Existing device does not offer m.login.token')
+        throw new Error('现有设备未提供 m.login.token 协议')
+      }
+
+      const newDeviceId = generateDeviceId()
+      await this.channel.secureSend<ProtocolPayload>({
+        type: 'm.login.protocol',
+        protocol: PROTOCOL_NAME,
+        device_id: newDeviceId
+      })
+
+      this.setStatus('waiting_confirm')
+
+      const secretsMsg = await this.channel.secureReceive<LoginTokenPayload>()
+      if (secretsMsg?.type !== 'm.login.secrets' || !secretsMsg.login_token) {
+        await this.sendFailure('login_failed', 'Did not receive login token')
+        throw new Error('未收到登录令牌')
+      }
+
+      const loginResult = await this.exchangeLoginToken(secretsMsg.login_token, newDeviceId, displayName)
+
+      await this.channel.secureSend<SuccessPayload>({
+        type: 'm.login.success',
+        user_id: loginResult.user_id,
+        device_id: loginResult.device_id
+      })
+
+      this.setStatus('success')
+      return {
+        ...loginResult,
+        homeserver_url: secretsMsg.homeserver_url ?? resolveMatrixRuntimeEndpointConfig().homeserverUrl
+      }
+    } catch (err) {
+      this.setStatus('failed')
+      const msg = err instanceof Error ? err.message : String(err)
+      logger.error(`[MSC4108] ${actionName} failed:`, err)
+      throw new Error(`新设备登录失败: ${msg}`)
+    } finally {
+      await this.closeChannelSafely()
+    }
+  }
 
   private async exchangeLoginToken(
     loginToken: string,

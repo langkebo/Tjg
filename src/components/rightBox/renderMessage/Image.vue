@@ -84,6 +84,7 @@ import { extractFileName } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
 import { safeExistsPath } from '@/utils/PathUtil'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
+import { resolveImageDisplayStyle } from './imageDisplayStyle'
 
 const logger = createLogger('Image')
 
@@ -430,44 +431,14 @@ watch(
   }
 )
 
-const imageStyle = computed(() => {
-  // 如果有原始尺寸，使用原始尺寸计算
-  let width = props.body?.width
-  let height = props.body?.height
-
-  // 如果没有原始尺寸，使用默认尺寸
-  if (!width || !height) {
-    width = MAX_WIDTH
-    height = MAX_HEIGHT
-  }
-
-  const aspectRatio = width / height
-  let finalWidth = width
-  let finalHeight = height
-
-  // 如果图片太大,需要等比缩放
-  if (width > MAX_WIDTH || height > MAX_HEIGHT) {
-    if (width / height > MAX_WIDTH / MAX_HEIGHT) {
-      // 宽度超出更多,以最大宽度为基准缩放
-      finalWidth = MAX_WIDTH
-      finalHeight = MAX_WIDTH / aspectRatio
-    } else {
-      // 高度超出更多,以最大高度为基准缩放
-      finalHeight = MAX_HEIGHT
-      finalWidth = MAX_HEIGHT * aspectRatio
-    }
-  }
-
-  // 确保不小于最小尺寸
-  finalWidth = Math.max(finalWidth, MIN_WIDTH)
-  finalHeight = Math.max(finalHeight, MIN_HEIGHT)
-
-  // 向上取整避免小数导致的抖动
-  return {
-    width: `${Math.ceil(finalWidth)}px`,
-    height: `${Math.ceil(finalHeight)}px`
-  }
-})
+const imageStyle = computed(() =>
+  resolveImageDisplayStyle(props.body, {
+    maxWidth: MAX_WIDTH,
+    maxHeight: MAX_HEIGHT,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT
+  })
+)
 
 onMounted(() => {
   if (hasEncryptedFile.value) {

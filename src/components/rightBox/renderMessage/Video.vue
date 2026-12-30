@@ -155,17 +155,16 @@ import { useVideoViewer } from '@/composables/common/useVideoViewer'
 import { mobileOnlyAsyncComponent, useIsMobile } from '@/composables/usePlatform'
 import { MessageStatusEnum, TauriCommand } from '@/enums'
 import { MittEnum, MsgEnum } from '@/enums/index'
-import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import type { MsgType, VideoBody } from '@/services/types'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useFileDownloadStore } from '@/stores/domains/widget/fileDownload'
-import { useThumbnailCacheStore } from '@/stores/domains/widget/thumbnailCache'
 import { useVideoViewer as useVideoViewerStore } from '@/stores/domains/widget/videoViewer'
 import type { MatrixEncryptedAttachmentLike } from '@/types/matrix-services'
 import { extractFileName, formatVideoMeta } from '@/utils/Formatting.ts'
 import { createLogger } from '@/utils/Logger'
 import { safeExistsPath } from '@/utils/PathUtil'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
+import { useVideoThumbnail } from './useVideoThumbnail'
 import { resolveVideoImageSize } from './videoRenderSize'
 
 const logger = createLogger('Video')
@@ -230,7 +229,6 @@ const resolvedThumbnailFileName = computed(() => {
 })
 const uploadingTip = computed(() => t('message.video.uploading', { progress: currentUploadProgress.value }))
 const openingTip = computed(() => t('message.video.opening'))
-const thumbnailStore = useThumbnailCacheStore()
 const { observe: observeVideoVisibility, disconnect: disconnectVideoVisibility } = useIntersectionTaskQueue({
   threshold: 0.5
 })
@@ -250,15 +248,6 @@ const applyMobileVideoUrl = (path: string) => {
 
 const hasEncryptedFile = computed(() => {
   const encryptedFile = props.body?.encryptedFile
-  if (!encryptedFile || typeof encryptedFile !== 'object') {
-    return false
-  }
-
-  return typeof encryptedFile.url === 'string' && typeof encryptedFile.v === 'string'
-})
-
-const hasEncryptedThumbnailFile = computed(() => {
-  const encryptedFile = props.body?.thumbnailEncryptedFile
   if (!encryptedFile || typeof encryptedFile !== 'object') {
     return false
   }
@@ -294,7 +283,13 @@ const persistVideoThumbnailPath = async (absolutePath: string) => {
   if (!absolutePath) return
   await persistVideoBodyPatch({ thumbnailPath: absolutePath })
 }
-const localVideoThumbSrc = ref<string | null>(null)
+
+const { downloadKey, displayThumbSrc, requestVideoThumbnailDownload } = useVideoThumbnail({
+  body: () => props.body,
+  message: () => props.message,
+  resolvedThumbnailFileName: () => resolvedThumbnailFileName.value,
+  persistVideoThumbnailPath
+})
 
 // 视频缩略图实际加载的尺寸（用于 props 中没有宽高的情况）
 const loadedThumbWidth = ref(0)
@@ -322,84 +317,6 @@ const containerStyle = computed(() => {
   const style = imageStyle.value
   return `width: ${style.width}; height: ${style.height}; position: relative; border-radius: 8px; overflow: hidden; cursor: pointer;`
 })
-
-const rawRemoteThumb = computed(() => (hasEncryptedThumbnailFile.value ? '' : props.body?.thumbUrl || ''))
-const remoteThumbSrc = computed(() => {
-  const raw = rawRemoteThumb.value
-  if (!raw) return ''
-  if (!raw.startsWith('mxc://') && !/^https?:\/\//i.test(raw)) return raw
-  return matrixMediaService.getMediaDisplayUrl(raw) || ''
-})
-const downloadKey = computed(() => rawRemoteThumb.value || '')
-const displayThumbSrc = computed(() => localVideoThumbSrc.value || remoteThumbSrc.value || '')
-
-const requestVideoThumbnailDownload = () => {
-  if (!downloadKey.value || !props.message) return
-  void thumbnailStore
-    .enqueueThumbnail({ url: downloadKey.value, msgId: props.message.id, roomId: props.message.roomId, kind: 'video' })
-    .then((path) => {
-      if (!path) return
-      localVideoThumbSrc.value = convertFileSrc(path)
-    })
-}
-
-const ensureLocalVideoThumbnail = async () => {
-  const encryptedThumb = props.body?.thumbnailEncryptedFile
-  if (hasEncryptedThumbnailFile.value && encryptedThumb) {
-    try {
-      if (props.body.thumbnailPath) {
-        const existsFlag = await safeExistsPath(props.body.thumbnailPath)
-        if (existsFlag) {
-          localVideoThumbSrc.value = convertFileSrc(props.body.thumbnailPath)
-          return
-        }
-      }
-
-      const absolutePath = await fileDownloadStore.downloadEncryptedFile(
-        encryptedThumb.url,
-        resolvedThumbnailFileName.value,
-        encryptedThumb
-      )
-      if (absolutePath) {
-        localVideoThumbSrc.value = convertFileSrc(absolutePath)
-        await persistVideoThumbnailPath(absolutePath)
-      }
-      return
-    } catch (error) {
-      logger.error('Failed to download encrypted video thumbnail:', error)
-      localVideoThumbSrc.value = null
-      return
-    }
-  }
-
-  const localPath = props.body?.thumbnailPath
-  if (!localPath) {
-    localVideoThumbSrc.value = null
-    return
-  }
-
-  try {
-    const existsFlag = await safeExistsPath(localPath)
-    if (existsFlag) {
-      localVideoThumbSrc.value = convertFileSrc(localPath)
-      return
-    }
-  } catch (error) {
-    logger.warn('Failed to check thumbnail file:', error)
-  }
-
-  localVideoThumbSrc.value = null
-  thumbnailStore.invalidate(downloadKey.value)
-  requestVideoThumbnailDownload()
-}
-
-watch(
-  () => props.body?.thumbnailPath,
-  () => {
-    void ensureLocalVideoThumbnail()
-  },
-  { immediate: true }
-)
 
 watch(
   () => props.body?.localPath,

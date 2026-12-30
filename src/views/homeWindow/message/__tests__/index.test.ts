@@ -189,7 +189,8 @@ vi.mock('@/stores/domains/chat/chat', async (importOriginal) => {
           muteNotification: 0
         }
       ],
-      getSessionList: getSessionListMock
+      getSessionList: getSessionListMock,
+      getUnreadDetail: vi.fn(() => null)
     })
   }
 })

@@ -204,18 +204,17 @@
         <n-switch :value="uploadChunkEnabled" data-test="upload-chunk-switch" @update:value="updateChunkEnabled" />
       </div>
     </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { NButton, NDivider, NSelect, NSwitch, useDialog } from 'naive-ui'
+import { NButton, NDivider, NSelect, NSwitch } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import PartialStateBanner from '@/components/common/PartialStateBanner.vue'
+import { useClearLocalCache } from './storage/useClearLocalCache'
 import { useStorageSettings } from './storage/useStorageSettings'
 
 const { t } = useI18n()
-const dialog = useDialog()
 
 const {
   usage,
@@ -252,22 +251,7 @@ const {
   formatBytes
 } = useStorageSettings()
 
-function handleClearLocalCache(): void {
-  dialog.warning({
-    title: t('setting.storage.clear_local_cache_confirm_title'),
-    content: t('setting.storage.clear_local_cache_confirm_message'),
-    positiveText: t('common.confirm'),
-    negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      const cleared = await clearLocalCache()
-      if (cleared) {
-        dialog.success({ title: t('setting.storage.clear_local_cache_success') })
-      } else {
-        dialog.error({ title: t('setting.storage.clear_local_cache_failed') })
-      }
-    }
-  })
-}
+const { handleClearLocalCache } = useClearLocalCache(clearLocalCache)
 </script>
 
 <style scoped lang="scss">

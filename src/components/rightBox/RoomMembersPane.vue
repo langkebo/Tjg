@@ -131,18 +131,17 @@
 <script lang="ts" setup>
 import { useI18n } from 'vue-i18n'
 import UserIdentity from '@/components/common/UserIdentity.vue'
-import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import type { MatrixRoomMember } from '@/stores/domains/chat/group'
 import { useGroupStore } from '@/stores/domains/chat/group'
 import { AvatarUtils } from '@/utils/AvatarUtils'
 import RoomInviteForm from './RoomInviteForm.vue'
 import { useMemberListWindow } from './useMemberListWindow'
+import { useRoomMemberActions } from './useRoomMemberActions'
 
 defineOptions({ name: 'RoomMembersPane' })
 
 const { t } = useI18n()
-const { showFeedback } = useActionFeedback()
 const groupStore = useGroupStore()
 
 /**
@@ -193,66 +192,7 @@ watch(
   }
 )
 
-// 踢出成员（带确认弹窗）
-const handleKick = async (userId: string) => {
-  if (!userId) return
-  window.$dialog?.warning({
-    title: t('room.detail.kick_member'),
-    content: t('room.detail.kick_confirm'),
-    positiveText: t('common.confirm'),
-    negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      try {
-        const success = await groupStore.kickUser(props.roomId, userId)
-        if (success) {
-          showFeedback(t('room.detail.kick_success'), 'success')
-        } else {
-          showFeedback(t('room.detail.kick_failed'), 'error')
-        }
-      } catch {
-        showFeedback(t('room.detail.kick_failed'), 'error')
-      }
-    }
-  })
-}
-
-// 封禁成员（带确认弹窗）
-const handleBan = async (userId: string) => {
-  if (!userId) return
-  window.$dialog?.warning({
-    title: t('room.detail.ban_member'),
-    content: t('room.detail.ban_confirm'),
-    positiveText: t('common.confirm'),
-    negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      try {
-        const success = await groupStore.banUser(props.roomId, userId)
-        if (success) {
-          showFeedback(t('room.detail.ban_success'), 'success')
-        } else {
-          showFeedback(t('room.detail.ban_failed'), 'error')
-        }
-      } catch {
-        showFeedback(t('room.detail.ban_failed'), 'error')
-      }
-    }
-  })
-}
-
-// 解封成员（直接操作，无需确认）
-const handleUnban = async (userId: string) => {
-  if (!userId) return
-  try {
-    const success = await groupStore.unbanUser(props.roomId, userId)
-    if (success) {
-      showFeedback(t('room.detail.unban_success'), 'success')
-    } else {
-      showFeedback(t('room.detail.unban_failed'), 'error')
-    }
-  } catch {
-    showFeedback(t('room.detail.unban_failed'), 'error')
-  }
-}
+const { handleKick, handleBan, handleUnban } = useRoomMemberActions(() => props.roomId)
 </script>
 
 <style scoped lang="scss">

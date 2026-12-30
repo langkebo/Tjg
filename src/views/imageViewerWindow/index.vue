@@ -477,7 +477,7 @@ const saveImage = async () => {
     await writeFile(savePath.replace(/\\/g, '/'), bytes)
     showFeedback(t('utils.file_download_success'), 'success')
   } catch (error) {
-    logger.error('保存图片失败:', error)
+    logger.error('Failed to save image:', error)
     showFeedback(t('utils.file_save_failed'), 'error')
   }
 }

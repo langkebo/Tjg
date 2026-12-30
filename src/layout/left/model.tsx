@@ -180,8 +180,6 @@ export const CheckUpdate = defineComponent(() => {
   }
 
   /* 记录检测更新的版本 */
-  //let lastVersion: string | null = null
-
   const getCommitLog = async (url: string, isNew = false) => {
     HttpClient.get<{ created_at: string; body: string }>(url)
       .then(async (data) => {
@@ -395,9 +393,6 @@ export const CheckUpdate = defineComponent(() => {
                     {{
                       icon: () => (
                         <NIcon size={32}>
-                          {/*<svg>*/}
-                          {/*  <use href={`#${log.icon}`}></use>*/}
-                          {/*</svg>*/}
                           <img class="size-32px" src={`/emoji/${log.icon}.webp`} alt="" />
                         </NIcon>
                       )

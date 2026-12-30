@@ -139,29 +139,14 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
       }
 
       if (options.exists) {
-        logger.debug('匹配2')
         updateSuccess(absolutePath)
         return
       }
 
-      if (options.exists && !fileStatus?.isDownloaded) {
-        logger.debug('匹配3')
-        updateSuccess(absolutePath)
-        return
-      }
-
-      if (!options.exists && fileStatus?.isDownloaded) {
-        logger.debug('匹配4')
+      if (fileStatus?.isDownloaded) {
         resetStatus()
         return
       }
-
-      if (!options.exists && fileStatus?.isDownloaded) {
-        logger.debug('匹配5')
-        resetStatus()
-        return
-      }
-      logger.debug('匹配6')
 
       resetStatus()
       return

@@ -8,42 +8,22 @@ import type { FilesMeta } from '@/services/types'
 import { HttpClient } from '@/utils/HttpClient'
 import { createLogger } from '@/utils/Logger'
 import { invokeSilently, invokeWithErrorHandler } from '@/utils/TauriInvokeHandler'
+import { sanitizePathSegment } from './pathSanitizer'
+
+export { persistAiImageFile, resolveAiImagePath } from './aiMediaPath'
+export { sanitizeFileName, sanitizePathSegment } from './pathSanitizer'
 
 const logger = createLogger('PathUtil')
 
 // Tauri 资源目录下存放用户数据的根目录名
 const USER_DATA = 'userData'
 
-/**
- * 将 Matrix 标识（用户 ID / 房间 ID / 会话 ID）转换为跨平台安全的单级目录名。
- * Windows 禁止 `<>:"/\|?*` 与控制字符，例如 `@test1:matrix.top` 会触发 os error 123。
- */
-export const sanitizePathSegment = (value: string): string => {
-  const invalidChars = '<>:"/\\|?*'
-  const sanitized = Array.from(value)
-    .map((ch) => ((ch.codePointAt(0) ?? 0) < 32 || invalidChars.includes(ch) ? '_' : ch))
-    .join('')
-    .replace(/[. ]+$/g, '')
-  return sanitized || '_'
-}
-
-/**
- * 将服务端/消息中的附件文件名转换为 Windows/macOS/Linux 均可安全落盘的单级文件名。
- * 去除路径前缀、替换非法字符，并避开 Windows 保留设备名（CON、PRN、NUL、COM1 等）。
- */
-export const sanitizeFileName = (value: string): string => {
-  const leafName = value.replace(/^.*[\\/]/, '')
-  const sanitized = sanitizePathSegment(leafName)
-  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(sanitized) ? `_${sanitized}` : sanitized
-}
 // 统一存放三维模型的子目录名
 const MODELS_DIR = 'models'
 // 用户专属表情包目录名
 const EMOJIS_DIR = 'emojis'
 // 解密媒体缓存目录名（按账号隔离，登出时整目录回收）
 const ENCRYPTED_MEDIA_DIR = 'encrypted-media'
-// AI 生成资源目录名
-const AI_DIR = 'ai'
 
 /**
  * 用户文件下载/缓存使用的存储基目录。
@@ -247,78 +227,6 @@ const getUserEmojiDir = async (userUid: string): Promise<string> => {
 
 const getImageCache = (subFolder: string, userUid: string): string => {
   return 'cache/' + sanitizePathSegment(String(userUid)) + '/' + subFolder + '/'
-}
-
-// 确保 userData/ai 根目录存在，移动端使用 AppData，桌面使用 Resource
-const ensureAiDir = async (): Promise<string> => {
-  await ensureUserDataRoot()
-  const aiRoot = await join(USER_DATA, AI_DIR)
-  const baseDir = BaseDirectory.AppData
-  const hasAiDir = await exists(aiRoot, { baseDir })
-  if (!hasAiDir) {
-    await mkdir(aiRoot, {
-      baseDir,
-      recursive: true
-    })
-  }
-  return aiRoot
-}
-
-// 确保 AI 图片目录 userData/ai/{uid}/{conversationId} 存在，并返回相对路径
-const ensureAiConversationDir = async (userUid: string, conversationId: string): Promise<string> => {
-  const aiRoot = await ensureAiDir()
-  const aiConversationDir = await join(aiRoot, sanitizePathSegment(userUid), sanitizePathSegment(conversationId))
-  const baseDir = BaseDirectory.AppData
-  const hasConversationDir = await exists(aiConversationDir, { baseDir })
-  if (!hasConversationDir) {
-    await mkdir(aiConversationDir, {
-      baseDir,
-      recursive: true
-    })
-  }
-  return aiConversationDir
-}
-
-// 生成 AI 图片的相对/绝对路径以及对应的 BaseDirectory 配置
-const buildAiImagePaths = async (options: {
-  userUid: string
-  conversationId: string
-  fileName: string
-}): Promise<{
-  relativePath: string
-  absolutePath: string
-  baseDir: BaseDirectory
-}> => {
-  const { userUid, conversationId, fileName } = options
-  const aiDir = await ensureAiConversationDir(userUid, conversationId)
-  const relativePath = await join(aiDir, fileName)
-  const baseDir = BaseDirectory.AppData
-  const baseDirPath = await appDataDir()
-  const absolutePath = await join(baseDirPath, relativePath)
-  return { relativePath, absolutePath, baseDir }
-}
-
-// 检查 AI 图片是否已存在，返回存在状态和路径
-export const resolveAiImagePath = async (options: {
-  userUid: string
-  conversationId: string
-  fileName: string
-}): Promise<{ exists: boolean; relativePath: string; absolutePath: string }> => {
-  const { relativePath, absolutePath, baseDir } = await buildAiImagePaths(options)
-  const existsFlag = await exists(relativePath, { baseDir })
-  return { exists: existsFlag, relativePath, absolutePath }
-}
-
-// 将 AI 图片二进制内容写入 userData/ai/{uid}/{conversationId} 并返回路径
-export const persistAiImageFile = async (options: {
-  userUid: string
-  conversationId: string
-  fileName: string
-  data: Uint8Array
-}): Promise<{ relativePath: string; absolutePath: string }> => {
-  const { relativePath, absolutePath, baseDir } = await buildAiImagePaths(options)
-  await writeFile(relativePath, options.data, { baseDir })
-  return { relativePath, absolutePath }
 }
 
 /**

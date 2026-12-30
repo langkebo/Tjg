@@ -6,6 +6,7 @@ import { readErrcode } from '@/utils/matrixErrcode'
 import { unknownToObject } from '@/utils/typeGuard'
 import { forceDiscardRoomSession } from '../crypto/forceDiscardRoomSession'
 import { matrixClientService } from '../MatrixClientService'
+import { collectMembershipEventsFromTimeline, collectTimelineMembershipRecords } from './membershipTimeline'
 
 const logger = createLogger('MembershipService')
 
@@ -311,62 +312,6 @@ export class MatrixRoomMembershipService {
   }
 
   /**
-   * 从 SDK 已加载时间线收集 m.room.member 变更（服务端无历史记录时的回退数据源）。
-   * 结果按时间倒序去重，最多返回 limit 条。
-   */
-  private collectTimelineMembershipRecords(roomId: string, limit: number): RoomRecentMemberChange[] {
-    const client = matrixClientService.getClient()
-    const room = typeof client?.getRoom === 'function' ? client.getRoom(roomId) : undefined
-    if (!room) return []
-
-    type TimelineLike = { getEvents?: () => MatrixEvent[] }
-    type TimelineSetLike = { getTimelines?: () => TimelineLike[] }
-    const roomLike: { roomId: string; getUnfilteredTimelineSet?: () => TimelineSetLike } = room
-    const timelineSet = roomLike.getUnfilteredTimelineSet?.()
-    const timelines = timelineSet?.getTimelines?.() ?? []
-    const records = new Map<string, RoomRecentMemberChange>()
-
-    for (const timeline of timelines) {
-      for (const event of timeline.getEvents?.() ?? []) {
-        if (event.getType() !== 'm.room.member') continue
-        const eventId = event.getId() ?? ''
-        const userId = event.getStateKey() ?? ''
-        const content = unknownToObject(event.getContent())
-        const membership = content && typeof content.membership === 'string' ? content.membership : ''
-        if (!eventId || !userId || !membership || records.has(eventId)) continue
-
-        const member = typeof room.getMember === 'function' ? room.getMember(userId) : undefined
-        const displayName =
-          (content && typeof content.displayname === 'string' ? content.displayname : '') || member?.name || ''
-        const avatarUrl =
-          (content && typeof content.avatar_url === 'string' ? content.avatar_url : '') ||
-          (typeof member?.getMxcAvatarUrl === 'function' ? (member.getMxcAvatarUrl() ?? '') : '')
-        records.set(eventId, {
-          userId,
-          displayName,
-          avatarUrl,
-          membership,
-          eventId,
-          sender: event.getSender() ?? '',
-          timestamp: event.getTs() ?? 0
-        })
-      }
-    }
-
-    return [...records.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, limit)
-  }
-
-  private collectMembershipEventsFromTimeline(roomId: string, limit: number): RoomMembershipEvent[] {
-    return this.collectTimelineMembershipRecords(roomId, limit).map((item) => ({
-      eventId: item.eventId,
-      sender: item.sender,
-      userId: item.userId,
-      membership: item.membership,
-      timestamp: item.timestamp
-    }))
-  }
-
-  /**
    * 获取房间成员关系变更历史（ROOM-03，只读）。
    *
    * 走 SDK `RoomMemberManager.getMembershipEvents`（POST 端点），`limit` 收敛到
@@ -390,7 +335,7 @@ export class MatrixRoomMembershipService {
       if (events.length > 0) return { status: 'ok', events }
       // 服务端无历史表时返回空列表：回退到 SDK 已加载时间线中的 m.room.member 事件，
       // 让成员变更历史在既有同步数据上可用，不新增后端接口。
-      const fallback = this.collectMembershipEventsFromTimeline(roomId, safeLimit)
+      const fallback = collectMembershipEventsFromTimeline(roomId, safeLimit)
       return fallback.length > 0 ? { status: 'ok', events: fallback } : { status: 'empty' }
     } catch (err) {
       if (readErrcode(err) === 'M_UNRECOGNIZED') {
@@ -426,7 +371,7 @@ export class MatrixRoomMembershipService {
         .map(normalizeRecentMemberChange)
         .filter((item): item is RoomRecentMemberChange => item !== null)
       if (changes.length > 0) return { status: 'ok', changes }
-      const fallback = this.collectTimelineMembershipRecords(roomId, safeLimit)
+      const fallback = collectTimelineMembershipRecords(roomId, safeLimit)
       return fallback.length > 0 ? { status: 'ok', changes: fallback } : { status: 'empty' }
     } catch (err) {
       if (readErrcode(err) === 'M_UNRECOGNIZED') {

@@ -78,8 +78,8 @@
                 :size="200"
                 class="rounded-12px"
                 :value="qrCodeValue"
-                color="#000000"
-                background-color="#ffffff"
+                :color="QR_CODE_FOREGROUND"
+                :background-color="QR_CODE_BACKGROUND"
                 type="canvas"
                 icon-src="/logo.png"
                 :icon-size="36"
@@ -191,6 +191,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useRendezvous } from '@/composables/rendezvous'
 import type { RendezvousMessage } from '@/services/matrix/rendezvous/MatrixRendezvousService'
 import { createLogger } from '@/utils/Logger'
+import { QR_CODE_BACKGROUND, QR_CODE_FOREGROUND } from '@/utils/qrCodeColors'
 
 const logger = createLogger('RendezvousSession')
 
