@@ -12,9 +12,15 @@ import { getDownloadBaseDir, getDownloadBaseDirPath, safeExistsPath } from '@/ut
 
 const logger = createLogger('VideoViewer')
 
+export type VideoViewerPayload = {
+  list: string[]
+  index: number
+  currentVideoPath: string
+}
+
 /** 视频处理 */
 export const useVideoViewer = () => {
-  const { createWebviewWindow } = useWindow()
+  const { createWebviewWindow, sendWindowPayload } = useWindow()
   const { t } = useI18nGlobal()
   const VideoViewerStore = useVideoViewerStore()
   const userStore = useUserStore()
@@ -43,7 +49,10 @@ export const useVideoViewer = () => {
   const getPersistedLocalVideoPath = async (url: string): Promise<string | null> => {
     if (!url) return null
 
-    const message = Object.values(chatStore.currentMessageMap || {}).find((item) => item.message?.body?.url === url)
+    const message = Object.values(chatStore.currentMessageMap || {}).find((item) => {
+      const body = item.message?.body as { url?: string; encryptedFile?: { url?: string } } | undefined
+      return body?.url === url || body?.encryptedFile?.url === url
+    })
     const localPath = message?.message?.body?.localPath
     if (typeof localPath !== 'string' || !localPath) {
       return null
@@ -102,9 +111,11 @@ export const useVideoViewer = () => {
     const mediaUrls: string[] = []
     let currentIndex = -1
     messages.forEach((msg) => {
-      if (includeTypes.includes(msg.message?.type) && msg.message.body?.url) {
-        const isTarget = msg.message.body.url === url
-        mediaUrls.push(msg.message.body.url)
+      const body = msg.message?.body as { url?: string; encryptedFile?: { url?: string } } | undefined
+      const mediaUrl = body?.url || body?.encryptedFile?.url
+      if (includeTypes.includes(msg.message?.type) && mediaUrl) {
+        const isTarget = mediaUrl === url
+        mediaUrls.push(mediaUrl)
         // 在添加元素后判断是否目标URL
         if (isTarget) {
           currentIndex = mediaUrls.length - 1 // 使用数组最后一位索引
@@ -171,19 +182,25 @@ export const useVideoViewer = () => {
       currentVideoIndex: finalIndex
     })
 
+    const payload: VideoViewerPayload = {
+      list: processedList,
+      index: finalIndex,
+      currentVideoPath
+    }
+
     // 检查现有窗口
     const existingWindow = await WebviewWindow.getByLabel('videoViewer')
     if (existingWindow) {
-      await existingWindow.emit('video-updated', {
-        list: processedList,
-        index: finalIndex,
-        currentVideoPath
-      })
+      // 独立窗口与主窗口不共享 Pinia，先刷新载荷缓存再通知更新
+      await sendWindowPayload('videoViewer', payload)
+      await existingWindow.emit('video-updated', payload)
       await existingWindow.show()
       await existingWindow.setFocus()
       return
     }
 
+    // 新窗口在 onMounted 时读取载荷，必须先写入缓存再创建窗口
+    await sendWindowPayload('videoViewer', payload)
     await createWebviewWindow(t('common.window_titles.video_viewer'), 'videoViewer', 800, 600, '', true, 800, 600)
   }
 

@@ -137,6 +137,8 @@ import { useI18n } from 'vue-i18n'
 import ActionBar from '@/components/windows/ActionBar.vue'
 import { usePlatformClose } from '@/composables/common/usePlatformClose'
 import { useTauriListener } from '@/composables/common/useTauriListener'
+import type { VideoViewerPayload } from '@/composables/common/useVideoViewer'
+import { useWindow } from '@/composables/common/useWindow'
 import { useVideoViewer } from '@/stores/domains/widget/videoViewer'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
@@ -145,14 +147,9 @@ const { t } = useI18n()
 const logger = createLogger('VideoViewer')
 const { addListener } = useTauriListener()
 const { closeCurrentWindow } = usePlatformClose()
+const { getWindowPayload } = useWindow()
 const videoViewerStore = useVideoViewer()
 const appWindow = hasTauriRuntime() ? WebviewWindow.getCurrent() : null
-
-type VideoUpdatedPayload = {
-  list: string[]
-  index: number
-  currentVideoPath?: string
-}
 
 // 支持的视频文件扩展名
 const supportedVideoExtensions = ['.mp4', '.avi', '.mov', '.mkv', '.wmv', '.flv', '.webm', '.m4v']
@@ -480,10 +477,10 @@ onMounted(async () => {
   // 修改事件名称与发送端保持一致
   if (appWindow) {
     await addListener(
-      appWindow.listen<VideoUpdatedPayload>('video-updated', (event) => {
+      appWindow.listen<VideoViewerPayload>('video-updated', (event) => {
         const { list, index } = event.payload
         videoList.value = list
-        currentIndex.value = index
+        currentIndex.value = Math.min(Math.max(index, 0), Math.max(list.length - 1, 0))
         overridePath.value = null
         hasError.value = false
         nextTick(() => {
@@ -500,10 +497,12 @@ onMounted(async () => {
     )
   }
 
-  // 统一使用列表模式初始化
-  const validIndex = Math.min(Math.max(videoViewerStore.currentVideoIndex, 0), videoViewerStore.videoList.length - 1)
-  videoList.value = [...videoViewerStore.videoList]
-  currentIndex.value = validIndex
+  // 独立窗口不共享 Pinia，优先从窗口载荷恢复列表与索引
+  const payload = await getWindowPayload<VideoViewerPayload | null>('videoViewer', false)
+  const initialList = Array.isArray(payload?.list) ? payload.list : videoViewerStore.videoList
+  const initialIndex = typeof payload?.index === 'number' ? payload.index : videoViewerStore.currentVideoIndex
+  videoList.value = [...initialList]
+  currentIndex.value = Math.min(Math.max(initialIndex, 0), Math.max(initialList.length - 1, 0))
 
   document.addEventListener('keydown', handleKeydown)
 })
