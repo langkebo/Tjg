@@ -5,6 +5,7 @@ import type { ComponentPublicInstance } from 'vue'
 import KeyboardSettings from '../KeyboardSettings.vue'
 
 const messageSuccessMock = vi.fn()
+const dialogWarningMock = vi.fn()
 const setGlobalShortcutEnabledMock = vi.fn()
 const setScreenshotShortcutMock = vi.fn()
 const setOpenMainPanelShortcutMock = vi.fn()
@@ -21,6 +22,10 @@ const translationMap: Record<string, string> = {
   'setting.keyboard.open_main_panel_label': '打开主面板',
   'setting.keyboard.open_main_panel_desc': '设置打开主面板的快捷键',
   'setting.keyboard.reset': '恢复默认快捷键',
+  'setting.keyboard.reset_confirm_title': '恢复默认快捷键',
+  'setting.keyboard.reset_confirm_message': '确定要恢复所有自定义快捷键的默认设置吗？',
+  'common.confirm': '确认',
+  'common.cancel': '取消',
   'setting.keyboard.edit_title': '编辑快捷键',
   'setting.keyboard.edit_hint': '请按下新的快捷键组合...',
   'setting.keyboard.enabled': '已启用全局快捷键',
@@ -81,6 +86,7 @@ vi.mock('naive-ui', () => ({
     template: '<div><slot /><slot name="footer" /></div>',
     props: ['title']
   },
+  useDialog: () => ({ warning: dialogWarningMock }),
   useMessage: () => ({ success: messageSuccessMock })
 }))
 
@@ -249,13 +255,28 @@ describe('KeyboardSettings', () => {
     expect(vm.editingShortcut).toBe(false)
   })
 
-  it('resets shortcuts to defaults', () => {
+  it('asks for confirmation before resetting shortcuts', () => {
     const wrapper = mount(KeyboardSettings)
     const vm = getVm(wrapper)
 
     vm.shortcutsStore.screenshot = 'Ctrl+Shift+S'
     vm.shortcutsStore.openMainPanel = 'Ctrl+Shift+P'
     vm.resetShortcuts()
+
+    // 点击后仅弹确认框，不直接重置
+    expect(dialogWarningMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '恢复默认快捷键',
+        content: '确定要恢复所有自定义快捷键的默认设置吗？',
+        positiveText: '确认',
+        negativeText: '取消'
+      })
+    )
+    expect(resetGlobalShortcutsMock).not.toHaveBeenCalled()
+    expect(vm.shortcutsStore.screenshot).toBe('Ctrl+Shift+S')
+
+    const options = dialogWarningMock.mock.calls[0][0] as { onPositiveClick: () => void }
+    options.onPositiveClick()
 
     expect(vm.shortcutsStore.screenshot).toBe('Ctrl+Alt+H')
     expect(vm.shortcutsStore.openMainPanel).toBe('Ctrl+Alt+P')

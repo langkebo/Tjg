@@ -82,10 +82,13 @@ class MockChannel {
   cancelled = false
 }
 
+let rendezvousSessionArgs: Array<Record<string, unknown>> = []
+
 function mockSdk(opts: { channel?: Record<string, unknown>; session?: Record<string, unknown> } = {}): void {
   class S extends MockSession {
-    constructor(..._args: unknown[]) {
+    constructor(...args: unknown[]) {
       super()
+      rendezvousSessionArgs.push((args[0] ?? {}) as Record<string, unknown>)
       Object.assign(this, opts.session)
     }
   }
@@ -142,6 +145,7 @@ const svc = matrixQrLoginSdkService
 describe('MatrixQrLoginSdkService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    rendezvousSessionArgs = []
     mocks.getRuntimeAwareFetch.mockReturnValue(vi.fn())
     mocks.bytesToBase64.mockReturnValue('BASE64')
     mocks.base64ToBytes.mockReturnValue(new Uint8Array([1, 2, 3]))
@@ -198,6 +202,13 @@ describe('MatrixQrLoginSdkService', () => {
         rendezvousUrl: 'https://rz.example.com/s'
       })
       expect(svc.getStatus()).toBe('waiting_scan')
+    })
+
+    it('passes the full MSC4108 rendezvous endpoint as fallbackRzServer', async () => {
+      await svc.generateQrCodeAsNewDevice('https://hs.example.com/')
+      expect(rendezvousSessionArgs[0]?.fallbackRzServer).toBe(
+        'https://hs.example.com/_matrix/client/unstable/org.matrix.msc4108/rendezvous'
+      )
     })
 
     it('initializes rust-crypto wasm before creating the rendezvous channel', async () => {

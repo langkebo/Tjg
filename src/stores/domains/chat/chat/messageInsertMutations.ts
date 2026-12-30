@@ -207,7 +207,24 @@ export const createMessageInsertMutations = (deps: MessageMutationsDeps) => {
       msg.timeBlock = timeBlock
     }
     if (body) {
-      msg.message.body = body
+      const previousBody =
+        typeof msg.message.body === 'object' && msg.message.body !== null
+          ? (msg.message.body as Record<string, unknown>)
+          : undefined
+      if (previousBody && previousBody.url === body.url) {
+        // 发送成功回填或同步回显不含本机落盘字段，url 未变时保留缩略图/本地文件路径，
+        // 否则已显示的本地图片会被清掉并退回未鉴权的远端直连地址（表现为破图）
+        const nextBody = { ...body }
+        if (nextBody.thumbnailPath === undefined && previousBody.thumbnailPath !== undefined) {
+          nextBody.thumbnailPath = previousBody.thumbnailPath
+        }
+        if (nextBody.localPath === undefined && previousBody.localPath !== undefined) {
+          nextBody.localPath = previousBody.localPath
+        }
+        msg.message.body = nextBody
+      } else {
+        msg.message.body = body
+      }
     }
     // 解密成功回填：类型可能从 TEXT 变为图片/文件等真实类型，需同步更新
     if (type !== undefined) {

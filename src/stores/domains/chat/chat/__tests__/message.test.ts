@@ -616,6 +616,63 @@ describe('ChatMessageStore', () => {
     expect(store.chatMessageListByRoomId('room-2')[0]?.message.body.body).toBe('updated-from-index')
   })
 
+  it('should preserve local thumbnail and localPath when body url is unchanged', async () => {
+    const store = useChatStore()
+    const message = createMessage('10')
+    await store.pushMsg({
+      ...message,
+      message: {
+        ...message.message,
+        type: MsgEnum.IMAGE,
+        body: {
+          url: 'https://media.test/img.png',
+          thumbnailPath: '/cache/thumb.png',
+          localPath: '/cache/full.png',
+          width: 100,
+          height: 100
+        }
+      }
+    })
+
+    // 模拟发送成功回填 / 服务端回显：body 不含本机落盘字段
+    store.updateMsg({
+      msgId: '10',
+      status: MessageStatusEnum.SUCCESS,
+      body: { url: 'https://media.test/img.png', width: 100, height: 100 }
+    })
+
+    const body = store.chatMessageListByRoomId('room-1')[0]?.message.body as Record<string, unknown>
+    expect(body.thumbnailPath).toBe('/cache/thumb.png')
+    expect(body.localPath).toBe('/cache/full.png')
+  })
+
+  it('should drop stale local paths when media url changes', async () => {
+    const store = useChatStore()
+    const message = createMessage('11')
+    await store.pushMsg({
+      ...message,
+      message: {
+        ...message.message,
+        type: MsgEnum.IMAGE,
+        body: {
+          url: 'https://media.test/old.png',
+          thumbnailPath: '/cache/old-thumb.png',
+          localPath: '/cache/old-full.png'
+        }
+      }
+    })
+
+    store.updateMsg({
+      msgId: '11',
+      status: MessageStatusEnum.SUCCESS,
+      body: { url: 'https://media.test/new.png' }
+    })
+
+    const body = store.chatMessageListByRoomId('room-1')[0]?.message.body as Record<string, unknown>
+    expect(body.thumbnailPath).toBeUndefined()
+    expect(body.localPath).toBeUndefined()
+  })
+
   it('should update replied message preview when recalled message is in another room', async () => {
     const store = useChatStore()
     const replyMessage = createMessage('11', 'room-2')

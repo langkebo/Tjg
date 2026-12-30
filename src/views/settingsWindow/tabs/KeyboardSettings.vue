@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { NButton, NDivider, NDrawer, NDrawerContent, NInput, NSwitch } from 'naive-ui'
+import { NButton, NDivider, NDrawer, NDrawerContent, NInput, NSwitch, useDialog } from 'naive-ui'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { normalizeShortcut } from '@/composables/common/shortcutNormalizer'
@@ -87,6 +87,7 @@ defineOptions({
 
 const { showFeedback } = useActionFeedback()
 const { t } = useI18n()
+const dialog = useDialog()
 const settingStore = useSettingStore()
 
 const shortcutsStore = reactive({
@@ -225,10 +226,18 @@ function handleKeyDown(event: KeyboardEvent) {
 }
 
 function resetShortcuts() {
-  settingStore.resetGlobalShortcuts()
-  shortcutsStore.screenshot = settingStore.screenshotShortcut
-  shortcutsStore.openMainPanel = settingStore.openMainPanelShortcut
-  showFeedback(t('setting.keyboard.reset_success'), 'success')
+  dialog.warning({
+    title: t('setting.keyboard.reset_confirm_title'),
+    content: t('setting.keyboard.reset_confirm_message'),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => {
+      settingStore.resetGlobalShortcuts()
+      shortcutsStore.screenshot = settingStore.screenshotShortcut
+      shortcutsStore.openMainPanel = settingStore.openMainPanelShortcut
+      showFeedback(t('setting.keyboard.reset_success'), 'success')
+    }
+  })
 }
 
 onMounted(() => {

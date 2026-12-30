@@ -299,4 +299,31 @@ describe('renderMessage/Image', () => {
 
     expect(wrapper.find('img[data-test="NImage"]').exists()).toBe(false)
   })
+
+  it('本地预览 blob 地址直接展示且不触发缩略图下载', async () => {
+    enqueueThumbnailMock.mockResolvedValue('/cache/thumb.png')
+    const preview = 'blob:http://tauri.localhost/preview-1'
+    const wrapper = mountComponent({ url: preview, width: 100, height: 100 })
+    await flushPromises()
+
+    expect(enqueueThumbnailMock).not.toHaveBeenCalled()
+    expect(wrapper.find('img[data-test="NImage"]').attributes('src')).toBe(preview)
+  })
+
+  it('回填 body 丢失 thumbnailPath 后重新请求缩略图并恢复本地展示', async () => {
+    const url = 'mxc://server/sent-img'
+    enqueueThumbnailMock.mockResolvedValue('/cache/thumb.png')
+    safeExistsPathMock.mockResolvedValue(true)
+    const wrapper = mountComponent({ url, thumbnailPath: '/local/thumb.png', width: 100, height: 100 })
+    await flushPromises()
+
+    expect(enqueueThumbnailMock).not.toHaveBeenCalled()
+    expect(wrapper.find('img[data-test="NImage"]').attributes('src')).toMatch(/^blob:/)
+
+    await wrapper.setProps({ body: { url, width: 100, height: 100, size: 1024 } })
+    await flushPromises()
+
+    expect(enqueueThumbnailMock).toHaveBeenCalledWith(expect.objectContaining({ url }))
+    expect(wrapper.find('img[data-test="NImage"]').attributes('src')).toMatch(/^blob:/)
+  })
 })

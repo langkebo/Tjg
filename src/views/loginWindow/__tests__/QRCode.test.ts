@@ -203,6 +203,18 @@ describe('QRCode', () => {
     )
   })
 
+  it('renders qr code with concrete canvas colors', async () => {
+    const wrapper = shallowMount(QRCode)
+
+    await flushPromises()
+    await flushPromises()
+
+    const qrCode = wrapper.findComponent({ name: 'NQrCode' })
+    expect(qrCode.props('value')).toBe('base64-qr-data')
+    expect(qrCode.props('color')).toBe('#000000')
+    expect(qrCode.props('backgroundColor')).toBe('#ffffff')
+  })
+
   it('registers a status listener for UI updates', async () => {
     shallowMount(QRCode)
 

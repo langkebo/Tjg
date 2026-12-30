@@ -128,6 +128,23 @@ export function useStorageSettings() {
     }
   }
 
+  /** 本地媒体缓存（缩略图 + 表情）真实占用；清理后可直接观察到归零 */
+  const localCacheBytes = ref<number | null>(null)
+  const localCacheFiles = ref(0)
+  const localCacheStatsFailed = ref(false)
+
+  async function loadLocalCacheStats(): Promise<void> {
+    try {
+      const stats = await useThumbnailCacheStore().getMediaCacheStats()
+      localCacheBytes.value = stats.bytes
+      localCacheFiles.value = stats.files
+      localCacheStatsFailed.value = false
+    } catch (error) {
+      logger.warn('Failed to load local cache stats', error)
+      localCacheStatsFailed.value = true
+    }
+  }
+
   async function loadQuota(): Promise<void> {
     quotaState.value = 'loading'
     quotaStatsFailed.value = false
@@ -196,7 +213,7 @@ export function useStorageSettings() {
 
   /**
    * 清理本地可安全重建的缓存：搜索索引 DB + 缩略图/表情等本地媒体缓存。
-   * 不删除服务端媒体；完成后刷新浏览器存储用量。
+   * 不删除服务端媒体；完成后同步刷新浏览器存储用量与本地缓存占用。
    */
   async function clearLocalCache(): Promise<boolean> {
     if (clearingLocalCache.value) return false
@@ -205,7 +222,10 @@ export function useStorageSettings() {
       await clearSearchIndex()
       await useThumbnailCacheStore().clearMediaCache()
       // 用量刷新失败不影响「清理成功」的结论
-      await loadStats().catch((error) => logger.warn('Failed to refresh storage usage', error))
+      await Promise.all([
+        loadStats().catch((error) => logger.warn('Failed to refresh storage usage', error)),
+        loadLocalCacheStats()
+      ])
       return true
     } catch (error) {
       logger.error('Failed to clear local cache', error)
@@ -217,6 +237,7 @@ export function useStorageSettings() {
 
   onMounted(() => {
     void loadStats()
+    void loadLocalCacheStats()
     void loadQuota()
     void loadMediaConfig()
   })
@@ -224,6 +245,9 @@ export function useStorageSettings() {
   return {
     usage,
     quota,
+    localCacheBytes,
+    localCacheFiles,
+    localCacheStatsFailed,
     quotaState,
     quotaUsed,
     quotaLimit,

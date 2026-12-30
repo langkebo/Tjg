@@ -27,18 +27,21 @@
           <span class="stat-value">{{ formatBytes(quota) }}</span>
         </div>
       </div>
-    </div>
-    <n-divider />
 
-    <!-- 服务端媒体配额 -->
-    <div class="settings-section">
-      <h3 class="section-title">{{ t('setting.storage.media_quota') }}</h3>
-      <p class="section-desc">{{ t('setting.storage.media_quota_desc') }}</p>
-
-      <div class="setting-row">
+      <div class="setting-row local-cache-row">
         <div class="setting-info">
           <span class="setting-label">{{ t('setting.storage.local_cache_title') }}</span>
           <span class="setting-desc">{{ t('setting.storage.local_cache_desc') }}</span>
+          <span class="setting-desc" data-test="local-cache-usage">
+            {{
+              localCacheStatsFailed
+                ? '—'
+                : t('setting.storage.local_cache_usage', {
+                    size: formatBytes(localCacheBytes ?? 0),
+                    count: localCacheFiles
+                  })
+            }}
+          </span>
         </div>
         <n-button
           size="small"
@@ -48,6 +51,13 @@
           {{ t('setting.storage.clear_local_cache') }}
         </n-button>
       </div>
+    </div>
+    <n-divider />
+
+    <!-- 服务端媒体配额 -->
+    <div class="settings-section">
+      <h3 class="section-title">{{ t('setting.storage.media_quota') }}</h3>
+      <p class="section-desc">{{ t('setting.storage.media_quota_desc') }}</p>
 
       <div v-if="quotaState === 'loading'" data-test="quota-loading" class="quota-hint">
         {{ t('setting.storage.quota_loading') }}
@@ -251,6 +261,9 @@ const importingBackup = ref(false)
 const {
   usage,
   quota,
+  localCacheBytes,
+  localCacheFiles,
+  localCacheStatsFailed,
   quotaState,
   quotaUsed,
   quotaLimit,
@@ -409,6 +422,10 @@ function handleClearLocalCache(): void {
 
 .quality-select {
   width: 160px;
+}
+
+.local-cache-row {
+  margin-top: 12px;
 }
 
 .stats-grid {

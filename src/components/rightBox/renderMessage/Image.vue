@@ -367,6 +367,8 @@ watch(displayImageSrc, () => {
 const requestThumbnailDownload = () => {
   if (hasEncryptedFile.value) return
   if (!downloadKey.value || !props.message) return
+  // 本地预览 blob URL 仅用于即时展示，不能进入网络下载/缓存流程
+  if (downloadKey.value.startsWith('blob:')) return
   void thumbnailStore
     .enqueueThumbnail({
       url: downloadKey.value,
@@ -407,8 +409,13 @@ const ensureLocalThumbnail = async () => {
 }
 
 watch(
-  () => [props.body?.thumbnailPath, props.body?.localPath, props.body?.url, hasEncryptedFile.value],
-  () => {
+  () => [props.body?.thumbnailPath, props.body?.localPath, props.body?.url, hasEncryptedFile.value] as const,
+  ([thumbnailPath, , url], previous) => {
+    // 发送成功回填或同步回显替换 body 时会丢掉本地缩略图路径：
+    // 地址未变则重新走缩略图缓存（命中后立即恢复本地地址），避免直接退回未鉴权的远端破图
+    if (thumbnailPath === undefined && previous?.[0] !== undefined && url === previous?.[2]) {
+      requestThumbnailDownload()
+    }
     void ensureLocalThumbnail()
   },
   { immediate: true }

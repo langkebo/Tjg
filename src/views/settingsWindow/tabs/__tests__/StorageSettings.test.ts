@@ -12,14 +12,20 @@ const {
   getQuotaAlertsMock,
   getMediaConfigMock,
   getAuthenticatedMediaConfigMock,
-  applyMediaUploadPreferencesMock
+  applyMediaUploadPreferencesMock,
+  getMediaCacheStatsMock,
+  clearMediaCacheMock,
+  clearAllSearchDataMock
 } = vi.hoisted(() => ({
   checkQuotaMock: vi.fn(),
   getQuotaStatsMock: vi.fn(),
   getQuotaAlertsMock: vi.fn(),
   getMediaConfigMock: vi.fn(),
   getAuthenticatedMediaConfigMock: vi.fn(),
-  applyMediaUploadPreferencesMock: vi.fn()
+  applyMediaUploadPreferencesMock: vi.fn(),
+  getMediaCacheStatsMock: vi.fn(),
+  clearMediaCacheMock: vi.fn(),
+  clearAllSearchDataMock: vi.fn()
 }))
 
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
@@ -34,6 +40,21 @@ vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
 
 vi.mock('@/services/matrix/media/mediaUploadPreferences', () => ({
   applyMediaUploadPreferences: applyMediaUploadPreferencesMock
+}))
+
+vi.mock('@/stores/domains/widget/thumbnailCache', () => ({
+  useThumbnailCacheStore: () => ({
+    getMediaCacheStats: getMediaCacheStatsMock,
+    clearMediaCache: clearMediaCacheMock
+  })
+}))
+
+vi.mock('@/services/matrix/MatrixWorkerHost', () => ({
+  matrixWorkerHost: { isStarted: false, resetSearchIndex: vi.fn() }
+}))
+
+vi.mock('@/workers/searchIndexDb', () => ({
+  clearAllSearchData: clearAllSearchDataMock
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -84,6 +105,9 @@ describe('StorageSettings 媒体配额', () => {
     getQuotaAlertsMock.mockResolvedValue({ ok: true, alerts: [] })
     getMediaConfigMock.mockResolvedValue({ 'm.upload.size': 2048 })
     getAuthenticatedMediaConfigMock.mockResolvedValue({ authenticated_media: false })
+    getMediaCacheStatsMock.mockResolvedValue({ bytes: 0, files: 0 })
+    clearMediaCacheMock.mockResolvedValue(undefined)
+    clearAllSearchDataMock.mockResolvedValue(undefined)
   })
 
   it('配额读取完成前展示 loading 三态', async () => {
@@ -167,6 +191,36 @@ describe('StorageSettings 媒体配额', () => {
     expect(wrapper.find('[data-test="clear-local-cache"]').exists()).toBe(true)
   })
 
+  it('展示本地缓存占用，确认清理后立即刷新为新的统计', async () => {
+    getMediaCacheStatsMock.mockResolvedValueOnce({ bytes: 2048, files: 3 })
+    const wrapper = mountTab()
+    await flush()
+
+    const usageText = wrapper.find('[data-test="local-cache-usage"]').text()
+    expect(usageText).toContain('setting.storage.local_cache_usage')
+    expect(usageText).toContain('2 KB')
+    expect(usageText).toContain('"count":3')
+
+    getMediaCacheStatsMock.mockResolvedValueOnce({ bytes: 0, files: 0 })
+    await wrapper.find('[data-test="clear-local-cache"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const confirmButton = Array.from(document.body.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'common.confirm'
+    )
+    expect(confirmButton).toBeTruthy()
+    confirmButton?.click()
+    await flush()
+    await wrapper.vm.$nextTick()
+
+    expect(clearAllSearchDataMock).toHaveBeenCalled()
+    expect(clearMediaCacheMock).toHaveBeenCalled()
+    expect(getMediaCacheStatsMock).toHaveBeenCalledTimes(2)
+    const updatedText = wrapper.find('[data-test="local-cache-usage"]').text()
+    expect(updatedText).toContain('0 B')
+    expect(updatedText).toContain('"count":0')
+  })
+
   it('剩余为 0 时展示超限提示', async () => {
     checkQuotaMock.mockResolvedValue(usageOf(1024, 1024))
 
@@ -232,6 +286,9 @@ describe('StorageSettings 媒体服务配置与上传策略', () => {
     getQuotaAlertsMock.mockResolvedValue({ ok: true, alerts: [] })
     getMediaConfigMock.mockResolvedValue({ 'm.upload.size': 2048 })
     getAuthenticatedMediaConfigMock.mockResolvedValue({ authenticated_media: false })
+    getMediaCacheStatsMock.mockResolvedValue({ bytes: 0, files: 0 })
+    clearMediaCacheMock.mockResolvedValue(undefined)
+    clearAllSearchDataMock.mockResolvedValue(undefined)
   })
 
   it('展示服务端上传上限与认证媒体状态', async () => {
@@ -284,6 +341,9 @@ describe('StorageSettings — partial 态', () => {
     getQuotaAlertsMock.mockResolvedValue({ ok: true, alerts: [] })
     getMediaConfigMock.mockResolvedValue({ 'm.upload.size': 2048 })
     getAuthenticatedMediaConfigMock.mockResolvedValue({ authenticated_media: false })
+    getMediaCacheStatsMock.mockResolvedValue({ bytes: 0, files: 0 })
+    clearMediaCacheMock.mockResolvedValue(undefined)
+    clearAllSearchDataMock.mockResolvedValue(undefined)
   })
 
   it('配额统计与告警读取失败时展示 partial 态', async () => {

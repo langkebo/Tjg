@@ -31,7 +31,7 @@
             :class="{ blur: scanStatus.show || refreshing }"
             :value="qrCodeValue"
             :color="qrCodeColor"
-            :bg-color="qrCodeBgColor"
+            :background-color="qrCodeBgColor"
             :type="qrCodeType"
             :icon-src="qrCodeIcon"
             :icon-size="36"
@@ -161,8 +161,9 @@ const loadText = computed(() => t(`login.qr.load_text.${loadTextKey.value}`))
 const loading = ref(true)
 const refreshing = ref(false) // 是否正在刷新
 const qrCodeValue = ref('')
-const qrCodeColor = ref('var(--tjg-text-primary)')
-const qrCodeBgColor = ref('var(--tjg-surface-panel)')
+// canvas 绘制不接受 CSS 变量，二维码固定使用高对比度的黑白色值
+const qrCodeColor = ref('#000000')
+const qrCodeBgColor = ref('#ffffff')
 const qrCodeType = ref('canvas' as const)
 const qrCodeIcon = ref('/logo.png')
 const qrErrorCorrectionLevel = ref('H' as const)

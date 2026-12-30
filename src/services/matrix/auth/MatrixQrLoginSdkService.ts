@@ -50,6 +50,14 @@ export type {
   ScannedSessionInfo
 } from './qrLoginTypes'
 
+/** MSC4108 rendezvous 接口路径（未登录时 SDK 不会自动拼接，需作为 fallbackRzServer 传入完整地址） */
+const MSC4108_RENDEZVOUS_PATH = '/_matrix/client/unstable/org.matrix.msc4108/rendezvous'
+
+function resolveMsc4108RendezvousEndpoint(homeserverUrl: string): string {
+  const base = homeserverUrl.replace(/\/+$/, '')
+  return base.endsWith(MSC4108_RENDEZVOUS_PATH) ? base : `${base}${MSC4108_RENDEZVOUS_PATH}`
+}
+
 export class MatrixQrLoginSdkService {
   private status: QrLoginStatus = 'idle'
   private listeners = new Set<StatusListener>()
@@ -102,7 +110,7 @@ export class MatrixQrLoginSdkService {
       const onFailure = (reason: unknown) => this.handleFailure(String(reason))
 
       const session = new MSC4108RendezvousSession({
-        fallbackRzServer: homeserverUrl,
+        fallbackRzServer: resolveMsc4108RendezvousEndpoint(homeserverUrl),
         fetchFn: getRuntimeAwareFetch(),
         onFailure
       })
