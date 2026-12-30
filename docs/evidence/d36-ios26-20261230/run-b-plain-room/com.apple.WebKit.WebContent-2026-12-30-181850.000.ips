@@ -1,0 +1,122 @@
+{"app_name":"com.apple.WebKit.WebContent","timestamp":"2026-12-30 18:18:50.00 +0800","app_version":"","slice_uuid":"3261adc5-33de-39c8-8365-7bdf2a7637e2","build_version":"8623.2.7.10.4","platform":7,"bundleID":"com.apple.WebKit.WebContent","share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"macOS 27.2.1 (26B131)","roots_installed":0,"name":"com.apple.WebKit.WebContent","incident_id":"77A7C4DE-8C6C-4F5C-9D51-98B17381098F"}
+{
+  "uptime" : 1500000,
+  "procRole" : "Default",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "Mac16,10",
+  "coalitionID" : 316465,
+  "osVersion" : {
+    "train" : "macOS 27.2.1",
+    "build" : "26B131",
+    "releaseType" : "User"
+  },
+  "captureTime" : "2026-12-30 18:18:50.1612 +0800",
+  "codeSigningMonitor" : 2,
+  "incident" : "77A7C4DE-8C6C-4F5C-9D51-98B17381098F",
+  "pid" : 76946,
+  "translated" : false,
+  "cpuType" : "ARM-64",
+  "procLaunch" : "2026-12-30 18:18:49.9942 +0800",
+  "procStartAbsTime" : 37489057178500,
+  "procExitAbsTime" : 37489059631693,
+  "procName" : "com.apple.WebKit.WebContent",
+  "procPath" : "\/Volumes\/VOLUME\/*\/com.apple.WebKit.WebContent",
+  "bundleInfo" : {"CFBundleVersion":"8623.2.7.10.4","CFBundleIdentifier":"com.apple.WebKit.WebContent"},
+  "parentProc" : "launchd_sim",
+  "parentPid" : 72656,
+  "coalitionName" : "com.apple.CoreSimulator.SimDevice.6286DFE8-F551-4BBA-AA1B-35D176D3743A",
+  "crashReporterKey" : "F97BDBC1-3137-E902-FA74-78B4256F6B7E",
+  "chargingStatus" : {"externalSourceConnected":true},
+  "developerMode" : 1,
+  "responsiblePid" : 16601,
+  "responsibleProc" : "SimulatorTrampoline",
+  "codeSigningID" : "com.apple.WebKit.WebContent",
+  "codeSigningTeamID" : "",
+  "codeSigningFlags" : 570442241,
+  "codeSigningValidationCategory" : 1,
+  "codeSigningTrustLevel" : 4294967295,
+  "codeSigningAuxiliaryInfo" : 0,
+  "instructionByteStream" : {"beforePC":"QQAAVMADX9b9e7+p\/QMAkQABAPAAeDGRAQCA0gB4\/5cBAIDS\/nf\/Fw==","atPC":"AIDFPCAAgD3AA1\/WCBBAuR81BnFiAABUAACAUsADX9YAjEG5wANf1g=="},
+  "bootSessionUUID" : "801845F0-F9C6-475B-8A09-8B72FAB485D6",
+  "sip" : "enabled",
+  "vmRegionInfo" : "0x180000058 is in 0x180000000-0xfc0000000;  bytes after start: 88  bytes before end: 61203283879\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      Stack                       16ca44000-16d240000    [ 8176K] rw-\/rwx SM=COW  thread 0\n      GAP OF 0x12dc0000 BYTES\n--->  commpage (reserved)         180000000-fc0000000    [ 57.0G] ---\/--- SM=NUL  reserved VM address space (unallocated)\n      Guard                       fc0000000-1000000000   [  1.0G] ---\/--- SM=NUL  ",
+  "exception" : {"codes":"0x0000000000000002, 0x0000000180000058","rawCodes":[2,6442451032],"type":"EXC_BAD_ACCESS","signal":"SIGBUS","subtype":"KERN_PROTECTION_FAILURE at 0x0000000180000058"},
+  "termination" : {"flags":1024,"code":10,"namespace":"SIGNAL","indicator":"Bus error: 10","byProc":"exc handler","byPid":76946},
+  "vmregioninfo" : "0x180000058 is in 0x180000000-0xfc0000000;  bytes after start: 88  bytes before end: 61203283879\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      Stack                       16ca44000-16d240000    [ 8176K] rw-\/rwx SM=COW  thread 0\n      GAP OF 0x12dc0000 BYTES\n--->  commpage (reserved)         180000000-fc0000000    [ 57.0G] ---\/--- SM=NUL  reserved VM address space (unallocated)\n      Guard                       fc0000000-1000000000   [  1.0G] ---\/--- SM=NUL  ",
+  "extMods" : {"caller":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"system":{"thread_create":0,"thread_set_state":0,"task_for_pid":18},"targeted":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"warnings":0},
+  "faultingThread" : 0,
+  "threads" : [{"triggered":true,"id":56079302,"threadState":{"x":[{"value":6442450944},{"value":6126028344},{"value":5},{"value":262162},{"value":4},{"value":0},{"value":4343927696,"symbolLocation":0,"symbol":"mmap"},{"value":0},{"value":6766716738329968640},{"value":6766716738329968640},{"value":5},{"value":5},{"value":18},{"value":6125948400},{"value":32},{"value":96},{"value":6},{"value":1},{"value":0},{"value":6126028408},{"value":4342481176,"symbolLocation":0,"symbol":"dyld4::sSyscallDelegate"},{"value":4342484080,"symbolLocation":1184,"symbol":"lsl::sPoolBytes"},{"value":1},{"value":4342484400,"symbolLocation":1504,"symbol":"lsl::sPoolBytes"},{"value":4342484368,"symbolLocation":1472,"symbol":"lsl::sPoolBytes"},{"value":4342484488,"symbolLocation":1592,"symbol":"lsl::sPoolBytes"},{"value":6126028408},{"value":1},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":4342224076},"cpsr":{"value":1610612736},"fp":{"value":6126028384},"sp":{"value":6126028304},"esr":{"value":2449473542,"description":"(Data Abort) byte read Translation fault"},"pc":{"value":4342278680,"matchesCrashFrame":1},"far":{"value":6442451032}},"frames":[{"imageOffset":158232,"symbol":"DyldSharedCache::getUUID(unsigned char*) const","symbolLocation":0,"imageIndex":1},{"imageOffset":103628,"symbol":"dyld4::SyscallDelegate::getDyldCache(dyld3::SharedCacheOptions const&, dyld3::SharedCacheLoadInfo&) const","symbolLocation":112,"imageIndex":1},{"imageOffset":17824,"symbol":"dyld4::ProcessConfig::DyldCache::DyldCache(dyld4::ProcessConfig::Process&, dyld4::ProcessConfig::Security const&, dyld4::ProcessConfig::Logging const&, dyld4::SyscallDelegate&, lsl::Allocator&, dyld4::ProcessConfig const&)","symbolLocation":536,"imageIndex":1},{"imageOffset":10712,"symbol":"dyld4::ProcessConfig::ProcessConfig(dyld4::KernelArgs const*, dyld4::SyscallDelegate&, lsl::Allocator&)","symbolLocation":124,"imageIndex":1},{"imageOffset":4852,"symbol":"_dyld_sim_prepare","symbolLocation":756,"imageIndex":1},{"imageOffset":215336,"symbol":"dyld4::prepareSim(dyld4::RuntimeState&, char const*)","symbolLocation":1380,"imageIndex":2},{"imageOffset":207504,"symbol":"dyld4::prepare(dyld4::APIs&, mach_o::UnsafeHeader const*)","symbolLocation":352,"imageIndex":2},{"imageOffset":207124,"symbol":"dyld4::start(dyld4::KernelArgs*, void*, void*, unsigned long long)::$_1::operator()() const","symbolLocation":320,"imageIndex":2},{"imageOffset":204508,"symbol":"start","symbolLocation":7004,"imageIndex":2}]}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4340842496,
+    "CFBundleIdentifier" : "com.apple.WebKit.WebContent",
+    "size" : 32768,
+    "uuid" : "3261adc5-33de-39c8-8365-7bdf2a7637e2",
+    "path" : "\/Volumes\/VOLUME\/*\/com.apple.WebKit.WebContent",
+    "name" : "com.apple.WebKit.WebContent",
+    "CFBundleVersion" : "8623.2.7.10.4"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4342120448,
+    "size" : 327680,
+    "uuid" : "86541d4d-f56f-3ec9-9358-583e723a7068",
+    "path" : "\/Volumes\/VOLUME\/*\/dyld_sim",
+    "name" : "dyld_sim"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 4343906304,
+    "size" : 786432,
+    "uuid" : "d8104ed6-185e-3a2f-ad71-b91eddbe2598",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  },
+  {
+    "size" : 0,
+    "source" : "A",
+    "base" : 0,
+    "uuid" : "00000000-0000-0000-0000-000000000000"
+  }
+],
+  "vmSummary" : "ReadOnly portion of Libraries: Total=1840K resident=0K(0%) swapped_out_or_unallocated=1840K(100%)\nWritable regions: Total=8368K written=64K(1%) resident=64K(1%) swapped_out=0K(0%) unallocated=8304K(99%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nGuard                            385.0G        1 \nStack                             8176K        1 \nStack Guard                       56.0M        1 \nUntagged                           528K        2 \n__AUTH_CONST                        32K        1 \n__DATA                             176K        4 \n__DATA_CONST                        64K        3 \n__DATA_DIRTY                        32K        2 \n__LINKEDIT                         720K        3 \n__TEXT                            1120K        3 \n__TPRO_CONST                       160K        2 \npage table in kernel                64K        1 \n===========                     =======  ======= \nTOTAL                            385.1G       24 \n",
+  "legacyInfo" : {
+  "threadTriggered" : {
+
+  }
+},
+  "logWritingSignature" : "ff1d8fd763365859cfdb52835766f86689d8e251",
+  "bug_type" : "309",
+  "roots_installed" : 0,
+  "trmStatus" : 8192,
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "652eff3d1bce5442b8d753c9",
+      "factorPackIds" : [
+
+      ],
+      "deploymentId" : 240000009
+    },
+    {
+      "rolloutId" : "64c025b28b7f0e739e4fbe58",
+      "factorPackIds" : [
+
+      ],
+      "deploymentId" : 240000044
+    }
+  ],
+  "experiments" : [
+
+  ]
+},
+  "reportNotes" : [
+  "dyld_process_snapshot_get_shared_cache failed"
+]
+}
