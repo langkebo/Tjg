@@ -73,17 +73,10 @@
           </div>
         </template>
 
-        <!-- 第 3 步：最终确认 + 是否抹除数据 -->
+        <!-- 第 3 步：最终确认（服务端不支持注销时抹除数据，不提供该选项） -->
         <template v-else>
           <van-cell-group inset :title="t('mobile_deactivate.final.title')">
             <van-cell :title="t('mobile_deactivate.final.warning')" :label="currentUserId" />
-            <van-cell data-testid="deactivate-erase">
-              <template #title>
-                <van-checkbox v-model="eraseData" data-testid="deactivate-erase-box">
-                  {{ t('mobile_deactivate.final.erase') }}
-                </van-checkbox>
-              </template>
-            </van-cell>
           </van-cell-group>
 
           <div class="flex flex-col gap-8px px-4px">
@@ -131,7 +124,6 @@ const step = ref<Step>('consequences')
 const acknowledged = ref(false)
 const confirmationInput = ref('')
 const passwordInput = ref('')
-const eraseData = ref(false)
 const submitting = ref(false)
 
 const currentUserId = computed(() => matrixStore.userId ?? '')
@@ -202,7 +194,7 @@ async function handleFinalConfirm() {
   // 密码校验与注销请求统一走平台无关流程，与桌面端共用同一套判定与错误码
   submitting.value = true
   try {
-    await deactivateWithPassword(currentUserId.value, password, eraseData.value)
+    await deactivateWithPassword(currentUserId.value, password)
     passwordInput.value = ''
     showToast({ type: 'success', message: t('setting.account.deactivate_success') })
     await logout()

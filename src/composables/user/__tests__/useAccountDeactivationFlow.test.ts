@@ -36,7 +36,7 @@ describe('useAccountDeactivationFlow', () => {
     deactivateAccountMock.mockResolvedValue(undefined)
 
     const { deactivateWithPassword } = useAccountDeactivationFlow()
-    await deactivateWithPassword('@user:example.com', 'secret', true)
+    await deactivateWithPassword('@user:example.com', 'secret')
 
     expect(verifyPasswordMock).toHaveBeenCalledWith('secret')
     expect(deactivateAccountMock).toHaveBeenCalledWith(
@@ -45,7 +45,7 @@ describe('useAccountDeactivationFlow', () => {
         identifier: { type: 'm.id.user', user: '@user:example.com' },
         password: 'secret'
       },
-      true
+      false
     )
   })
 

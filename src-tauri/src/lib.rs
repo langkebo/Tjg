@@ -139,7 +139,6 @@ use crate::command::device_identity_command::{
 use crate::command::file_manager_command::debug_message_stats;
 use crate::command::file_manager_command::get_navigation_items;
 use crate::command::file_manager_command::query_files;
-use crate::command::local_backup_command::{export_local_chat_backup, import_local_chat_backup};
 use crate::command::message_command::delete_message;
 use crate::command::message_command::delete_messages;
 use crate::command::message_command::delete_room_messages;
@@ -869,9 +868,6 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         save_message_mark,
         // 聊天历史相关命令
         query_chat_history,
-        // 本地聊天数据备份命令
-        export_local_chat_backup,
-        import_local_chat_backup,
         // 文件管理相关命令
         query_files,
         get_navigation_items,

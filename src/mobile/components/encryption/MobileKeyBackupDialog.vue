@@ -51,15 +51,6 @@
         </van-button>
       </div>
 
-      <!-- SETUP: verify - auto-verifying -->
-      <div
-        v-else-if="isSetup && step === 'verify'"
-        class="flex flex-col items-center gap-3 py-4"
-        data-test="setup-verify">
-        <van-loading />
-        <span>{{ t('encryption.backup.verify_backup') }}</span>
-      </div>
-
       <!-- RESTORE: recovery key input -->
       <div
         v-else-if="!isSetup && (step === 'intro' || step === 'restore')"
@@ -114,7 +105,6 @@ const {
   isFinished,
   createBackup,
   confirmKeySaved,
-  verifyBackup,
   importFromRecoveryKey,
   reset
 } = useKeyBackupFlow({ mode: props.mode })
@@ -150,7 +140,6 @@ async function handleGenerate() {
 
 async function handleConfirmKeySaved() {
   await confirmKeySaved()
-  await verifyBackup()
   if (step.value === 'success') {
     emit('complete')
   }

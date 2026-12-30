@@ -31,10 +31,6 @@ export enum TauriCommand {
   REMOVE_TOKENS = 'remove_tokens',
   /** 查询聊天历史记录 */
   QUERY_CHAT_HISTORY = 'query_chat_history',
-  /** 导出本地聊天数据备份 */
-  EXPORT_LOCAL_CHAT_BACKUP = 'export_local_chat_backup',
-  /** 导入本地聊天数据备份 */
-  IMPORT_LOCAL_CHAT_BACKUP = 'import_local_chat_backup',
   /** AI 消息流式发送 */
   /** 生成 MinIO 预签名 URL */
   /** 通过 Rust 端 PUT 上传本地文件 */

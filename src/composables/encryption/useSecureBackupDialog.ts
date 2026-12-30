@@ -3,8 +3,6 @@ import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useEncryption } from '@/composables/encryption'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
-import type { VerifyResult } from '@/services/matrix/crypto/MatrixKeyBackupService'
-import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import type { GeneratedSecretStorageKey } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
@@ -60,9 +58,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
   const restoreRecoveryKey = ref('')
   const restoreResult = ref<{ success: boolean; imported: number } | null>(null)
 
-  // Verify result
-  const verifyResult = ref<VerifyResult | null>(null)
-
   const dialogTitle = computed(() => {
     switch (activeTab.value) {
       case 'create':
@@ -108,7 +103,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
     generatedRecoveryKey.value = null
     restoreRecoveryKey.value = ''
     restoreResult.value = null
-    verifyResult.value = null
     loading.value = false
     restoreLoading.value = false
     statusLoadFailed.value = false
@@ -207,42 +201,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
     }
   }
 
-  async function handleVerify() {
-    if (!backupData.value.id) {
-      showFeedback(t('encryption.secure_backup.no_backup_id'), 'warning')
-      return
-    }
-
-    loading.value = true
-    try {
-      const result = await matrixKeyBackupService.verifyBackup(backupData.value.id)
-      verifyResult.value = {
-        valid: result.valid,
-        algorithm: result.algorithm || backupData.value.algorithm,
-        // auth_data 契约随备份算法变化；这里保留空对象兜底，运行时行为与旧实现一致
-        auth_data: result.auth_data || ({} as VerifyResult['auth_data']),
-        key_count: backupData.value.keyCount ?? 0,
-        signatures: result.signatures || {}
-      }
-      if (result.valid) {
-        showFeedback(t('encryption.secure_backup.verify_valid'), 'success')
-      } else {
-        showFeedback(t('encryption.secure_backup.verify_invalid'), 'warning')
-      }
-    } catch (err) {
-      logger.error('Failed to verify secure backup:', err)
-      showFeedback(t('encryption.secure_backup.verify_failed'), 'error')
-    } finally {
-      loading.value = false
-    }
-  }
-
-  async function handleAddKeys() {
-    showFeedback(t('encryption.secure_backup.add_keys_failed'), 'warning')
-    // We no longer manually add keys to secure backup in the new rust-crypto high level API
-    // It's handled automatically by the Rust Crypto machine
-  }
-
   async function handleDelete() {
     if (!backupData.value.id) {
       showFeedback(t('encryption.secure_backup.no_backup_id'), 'warning')
@@ -254,7 +212,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
       await encryption.deleteKeyBackup()
       backupExists.value = false
       backupData.value = { id: '', algorithm: '', keyCount: null }
-      verifyResult.value = null
       showFeedback(t('encryption.secure_backup.delete_success'), 'success')
       await loadBackupStatus()
     } catch (err) {
@@ -311,7 +268,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
     currentPassword,
     restoreRecoveryKey,
     restoreResult,
-    verifyResult,
     dialogTitle,
     loadBackupStatus,
     resetState,
@@ -321,8 +277,6 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
     copyKey,
     downloadKey,
     handleRestore,
-    handleVerify,
-    handleAddKeys,
     handleDelete
   }
 }

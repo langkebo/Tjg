@@ -19,8 +19,7 @@ import type {
   KeyBackupTrustStatus,
   RecoveryProgress,
   RestoreBackupResult,
-  RoomKeyBackup,
-  VerifyResult
+  RoomKeyBackup
 } from './keyBackupTypes'
 import { isKeyBackupNotFoundError } from './keyBackupTypes'
 import { extractRoomKeys } from './ssssKeyDescription'
@@ -29,8 +28,7 @@ export type {
   BackupVersionInfo,
   ImportResult,
   KeyBackupTrustLevel,
-  KeyBackupTrustStatus,
-  VerifyResult
+  KeyBackupTrustStatus
 } from './keyBackupTypes'
 
 const logger = createLogger('MatrixKeyBackupService')
@@ -236,20 +234,6 @@ class MatrixKeyBackupService extends BaseMatrixService {
       return result
     } catch (err) {
       logger.error(`[KeyBackup] 获取恢复进度失败: ${version}, ${err}`)
-      throw err
-    }
-  }
-
-  /** 验证指定备份版本的完整性并返回校验结果。 */
-  async verifyBackup(version: string): Promise<VerifyResult> {
-    try {
-      const keyBackupManager = this.getKeyBackupManager()
-      if (!keyBackupManager) throw new Error('[KeyBackup] KeyBackupManager 不可用')
-      const result = await keyBackupManager.verifyBackup(version)
-      logger.info(`[KeyBackup] 验证备份成功: ${version}`)
-      return result
-    } catch (err) {
-      logger.error(`[KeyBackup] 验证备份失败: ${version}, ${err}`)
       throw err
     }
   }

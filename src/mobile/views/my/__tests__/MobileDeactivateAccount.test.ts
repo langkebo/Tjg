@@ -11,7 +11,7 @@ import MobileDeactivateAccount from '../MobileDeactivateAccount.vue'
  * 三步设计（每步都能独立取消）：
  * 1. 后果说明 + 勾选「我已了解」
  * 2. 输入自己的 MXID 原文 + 当前账号密码（密码经 matrixAccountService 校验）
- * 3. 最终确认对话框，并选择是否同时抹除数据（erase）
+ * 3. 最终确认对话框（服务端不支持注销时抹除数据，界面不提供 erase 选项）
  */
 
 const {
@@ -223,11 +223,18 @@ describe('MobileDeactivateAccount', () => {
     expect(deactivateAccountMock).toHaveBeenCalled()
   })
 
-  it('passes the password auth data and erase choice to the service', async () => {
+  it('does not expose the unsupported erase-data option on the final step', async () => {
     const wrapper = mountPage()
     const vm = wrapper.vm as any
     await goToFinalStep(vm)
-    vm.eraseData = true
+    expect(wrapper.find('[data-testid="deactivate-erase"]').exists()).toBe(false)
+    expect('eraseData' in vm).toBe(false)
+  })
+
+  it('always passes erase=false with the password auth data', async () => {
+    const wrapper = mountPage()
+    const vm = wrapper.vm as any
+    await goToFinalStep(vm)
     await vm.handleFinalConfirm()
     expect(deactivateAccountMock).toHaveBeenCalledWith(
       {
@@ -235,16 +242,8 @@ describe('MobileDeactivateAccount', () => {
         identifier: { type: 'm.id.user', user: CURRENT_USER_ID },
         password: VALID_PASSWORD
       },
-      true
+      false
     )
-  })
-
-  it('defaults eraseData to false', async () => {
-    const wrapper = mountPage()
-    const vm = wrapper.vm as any
-    await goToFinalStep(vm)
-    await vm.handleFinalConfirm()
-    expect(deactivateAccountMock).toHaveBeenCalledWith(expect.objectContaining({ password: VALID_PASSWORD }), false)
   })
 
   it('does nothing when the final dialog is cancelled', async () => {

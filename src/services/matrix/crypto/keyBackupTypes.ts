@@ -5,7 +5,6 @@ import type {
   KeyBackupImportResult,
   KeyBackupRecoveryProgress,
   KeyBackupRoomKeyBackup,
-  KeyBackupVerifyResult,
   KeyBackupVersionInfo
 } from '@/services/matrix/sdk'
 
@@ -34,9 +33,6 @@ export type ExportResult = KeyBackupExportResult
 
 /** 导入结果 */
 export type ImportResult = KeyBackupImportResult
-
-/** 校验结果（auth_data 为算法联合，signatures 为设备签名映射） */
-export type VerifyResult = KeyBackupVerifyResult
 
 /** 恢复结果汇总：备份条目总数与实际导入条数 */
 export interface RestoreBackupResult {

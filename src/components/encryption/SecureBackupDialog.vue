@@ -7,14 +7,10 @@
         :status-load-failed="statusLoadFailed"
         :backup-exists="backupExists"
         :backup-data="backupData"
-        :verify-result="verifyResult"
         @retry="loadBackupStatus"
         @create="activeTab = 'create'"
         @restore="activeTab = 'restore'"
-        @verify="handleVerify"
-        @add-keys="handleAddKeys"
-        @delete="handleDelete"
-        @clear-verify="verifyResult = null" />
+        @delete="handleDelete" />
 
       <SecureBackupCreateTab
         v-else-if="activeTab === 'create'"
@@ -80,7 +76,6 @@ const {
   currentPassword,
   restoreRecoveryKey,
   restoreResult,
-  verifyResult,
   dialogTitle,
   loadBackupStatus,
   handleBackToStatus,
@@ -89,8 +84,6 @@ const {
   copyKey,
   downloadKey,
   handleRestore,
-  handleVerify,
-  handleAddKeys,
   handleDelete
 } = useSecureBackupDialog({
   isOpen: () => props.show,

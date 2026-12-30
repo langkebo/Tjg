@@ -16,7 +16,6 @@ pub mod device_identity_command;
 pub mod external_url_command;
 pub mod file_manager_command;
 pub mod geolocation_command;
-pub mod local_backup_command;
 pub mod markdown_command;
 pub mod message_command;
 pub mod message_mark_command;

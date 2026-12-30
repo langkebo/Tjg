@@ -19,7 +19,9 @@ export const baseVitestConfig: UserConfig = {
     __TJG_MOBILE_BUILD__: 'false'
   },
   plugins: [
-    vue(),
+    // 测试环境不把 /public 下的绝对路径（如 /tjg.png）转换为模块导入，
+    // 与 dev server 行为保持一致，避免 Vitest 在 Windows 上把 file:///tjg.png 当模块加载失败。
+    vue({ template: { transformAssetUrls: { includeAbsolute: false } } }),
     vueJsx(),
     AutoImport({
       imports: [

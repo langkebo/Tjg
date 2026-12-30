@@ -46,7 +46,11 @@ vi.mock('naive-ui', () => {
     NButton: stub('NButton'),
     NButtonGroup: stub('NButtonGroup'),
     NSkeleton: stub('NSkeleton'),
-    NQrCode: stub('NQrCode'),
+    NQrCode: {
+      name: 'NQrCode',
+      props: ['value', 'color', 'backgroundColor'],
+      template: '<div><slot /></div>'
+    },
     NSpin: stub('NSpin')
   }
 })
@@ -204,7 +208,7 @@ describe('QRCode', () => {
   })
 
   it('renders qr code with concrete canvas colors', async () => {
-    const wrapper = shallowMount(QRCode)
+    const wrapper = shallowMount(QRCode, { global: { renderStubDefaultSlot: true } })
 
     await flushPromises()
     await flushPromises()

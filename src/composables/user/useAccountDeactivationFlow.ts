@@ -44,9 +44,10 @@ export function useAccountDeactivationFlow() {
     }
   }
 
-  async function deactivate(authData?: AccountDeactivationAuthData, eraseData = false): Promise<void> {
+  async function deactivate(authData?: AccountDeactivationAuthData): Promise<void> {
     try {
-      await matrixAccountService.deactivateAccount(authData, eraseData)
+      // 后端不支持注销时抹除数据，前端固定传 false，避免误触发 501
+      await matrixAccountService.deactivateAccount(authData, false)
     } catch (error) {
       logger.error('注销账户失败:', error)
       throw new AccountDeactivationError('failed')
@@ -54,23 +55,20 @@ export function useAccountDeactivationFlow() {
   }
 
   /** 先校验密码，通过后再以该密码执行注销；校验失败不发送注销请求 */
-  async function deactivateWithPassword(userId: string, password: string, eraseData = false): Promise<void> {
+  async function deactivateWithPassword(userId: string, password: string): Promise<void> {
     const verified = await verifyPassword(password)
     if (!verified) {
       throw new AccountDeactivationError('password_invalid')
     }
 
-    await deactivate(
-      {
-        type: 'm.login.password',
-        identifier: {
-          type: 'm.id.user',
-          user: userId
-        },
-        password
+    await deactivate({
+      type: 'm.login.password',
+      identifier: {
+        type: 'm.id.user',
+        user: userId
       },
-      eraseData
-    )
+      password
+    })
   }
 
   return { verifyPassword, deactivate, deactivateWithPassword }

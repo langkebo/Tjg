@@ -11,7 +11,6 @@ const mockErrorMessage = ref<string | null>(null)
 const mockPassphrase = ref('')
 const mockCreateBackup = vi.fn()
 const mockConfirmKeySaved = vi.fn()
-const mockVerifyBackup = vi.fn()
 const mockImportFromRecoveryKey = vi.fn()
 const mockReset = vi.fn()
 
@@ -27,7 +26,6 @@ vi.mock('@/composables/encryption/useKeyBackupFlow', () => ({
     isFinished: ref(false),
     createBackup: mockCreateBackup,
     confirmKeySaved: mockConfirmKeySaved,
-    verifyBackup: mockVerifyBackup,
     importFromRecoveryKey: mockImportFromRecoveryKey,
     reset: mockReset
   })
@@ -122,11 +120,11 @@ describe('MobileKeyBackupDialog', () => {
     expect(wrapper.find('[data-testid="key-backup-recovery-key"]').text()).toContain('WARDEN-EXAMPLE-RECOVERY-KEY')
   })
 
-  it('shows loading spinner in verify step', () => {
+  it('does not render the unsupported verify-backup step', () => {
     mockStep.value = 'verify'
     const wrapper = createWrapper({ mode: 'setup' })
-    expect(wrapper.find('.van-loading-stub').exists()).toBe(true)
-    expect(wrapper.text()).toContain('encryption.backup.verify_backup')
+    expect(wrapper.find('[data-test="setup-verify"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('encryption.backup.verify_backup')
   })
 
   it('shows success state with done button', () => {
@@ -157,16 +155,15 @@ describe('MobileKeyBackupDialog', () => {
     expect(mockCreateBackup).toHaveBeenCalledTimes(1)
   })
 
-  it('calls confirmKeySaved and verifyBackup when confirm saved is clicked', async () => {
+  it('calls confirmKeySaved when confirm saved is clicked', async () => {
     mockStep.value = 'showKey'
-    mockVerifyBackup.mockResolvedValue(true)
+    mockConfirmKeySaved.mockResolvedValue(true)
     const wrapper = createWrapper({ mode: 'setup' })
     const buttons = wrapper.findAll('.van-button-stub')
     // The last primary button is the "I've saved it" button
     const confirmButton = buttons[buttons.length - 1]
     await confirmButton.trigger('click')
     expect(mockConfirmKeySaved).toHaveBeenCalledTimes(1)
-    expect(mockVerifyBackup).toHaveBeenCalledTimes(1)
   })
 
   it('calls importFromRecoveryKey when restore button is clicked', async () => {
@@ -180,8 +177,7 @@ describe('MobileKeyBackupDialog', () => {
 
   it('emits complete on successful setup', async () => {
     mockStep.value = 'showKey'
-    mockConfirmKeySaved.mockResolvedValue(undefined)
-    mockVerifyBackup.mockImplementation(() => {
+    mockConfirmKeySaved.mockImplementation(() => {
       mockStep.value = 'success'
       return Promise.resolve(true)
     })

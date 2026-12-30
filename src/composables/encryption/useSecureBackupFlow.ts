@@ -121,31 +121,6 @@ export function useSecureBackupFlow() {
     }
   }
 
-  const verifyBackup = async (): Promise<boolean> => {
-    if (loading.value) return false
-    loading.value = true
-    try {
-      const version = cryptoStatus.value.keyBackupVersion
-      if (!version) {
-        showFeedback(t('mobile_security.secure_backup.verify_failed'), 'error')
-        return false
-      }
-      const result = await matrixKeyBackupService.verifyBackup(version)
-      if (result?.valid) {
-        showFeedback(t('mobile_security.secure_backup.verify_success'), 'success')
-        return true
-      }
-      showFeedback(t('mobile_security.secure_backup.verify_failed'), 'error')
-      return false
-    } catch (err) {
-      logger.error('verifyBackup failed', err)
-      showFeedback(t('mobile_security.secure_backup.verify_failed'), 'error')
-      return false
-    } finally {
-      loading.value = false
-    }
-  }
-
   const deleteSecureBackup = async (): Promise<boolean> => {
     if (loading.value) return false
     loading.value = true
@@ -191,7 +166,6 @@ export function useSecureBackupFlow() {
     refreshStatus,
     createSecureBackup,
     restoreFromSecureBackup,
-    verifyBackup,
     deleteSecureBackup,
     reset
   }

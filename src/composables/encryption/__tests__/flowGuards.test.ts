@@ -8,7 +8,6 @@ const { cryptoMock, keyBackupMock, verificationMock } = vi.hoisted(() => ({
   },
   keyBackupMock: {
     checkKeyBackup: vi.fn().mockResolvedValue(null),
-    verifyBackup: vi.fn(),
     restoreKeyBackup: vi.fn(),
     importKeys: vi.fn(),
     deleteKeyBackupVersion: vi.fn()

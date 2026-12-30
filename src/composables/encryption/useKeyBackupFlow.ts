@@ -4,13 +4,13 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useBackupDeleteWithUia } from '@/composables/encryption/useBackupDeleteWithUia'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import matrixCryptoService from '@/services/matrix/crypto/MatrixCryptoService'
-import type { BackupVersionInfo, ImportResult, VerifyResult } from '@/services/matrix/crypto/MatrixKeyBackupService'
+import type { BackupVersionInfo, ImportResult } from '@/services/matrix/crypto/MatrixKeyBackupService'
 import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
 import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('useKeyBackupFlow')
 
-type KeyBackupStep = 'intro' | 'create' | 'showKey' | 'verify' | 'restore' | 'success' | 'error'
+type KeyBackupStep = 'intro' | 'create' | 'showKey' | 'restore' | 'success' | 'error'
 type KeyBackupMode = 'setup' | 'restore'
 
 interface BackupInfoLike {
@@ -28,7 +28,6 @@ interface UseKeyBackupFlowOptions {
  * 跨端密钥备份流程 composable
  * - setup: 经 CryptoService.setupKeyBackup(passphrase) 启用备份
  * - restore: 经 KeyBackupService.restoreKeyBackup(version) 按 version 恢复
- * - verify: 经 KeyBackupService.verifyBackup(version) 校验
  * 复用 PC KeyBackupSetupDialog/KeyBackupRestoreDialog 与移动端 EncryptionSettings 流程
  */
 export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
@@ -45,7 +44,6 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
   const backupInfo = ref<BackupInfoLike | null>(null)
   const backupVersions = ref<BackupVersionInfo[]>([])
   const lastImportResult = ref<ImportResult | null>(null)
-  const lastVerifyResult = ref<VerifyResult | null>(null)
   const errorMessage = ref<string | null>(null)
 
   const hasBackup = computed(() => !!backupInfo.value?.version)
@@ -89,36 +87,11 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     if (!hasBackup.value) {
       return false
     }
-    step.value = 'verify'
+    // 后端不支持校验备份接口，用户确认已保存恢复密钥后直接完成
+    step.value = 'success'
+    showFeedback(t('encryption.backup.create_success'), 'success')
+    await refreshStatus()
     return true
-  }
-
-  const verifyBackup = async (): Promise<boolean> => {
-    if (!currentVersion.value) {
-      errorMessage.value = t('encryption.backup.verify_failed')
-      return false
-    }
-    if (loading.value) return false
-    loading.value = true
-    try {
-      const result = await matrixKeyBackupService.verifyBackup(currentVersion.value)
-      lastVerifyResult.value = result
-      if (result?.valid) {
-        step.value = 'success'
-        showFeedback(t('encryption.backup.create_success'), 'success')
-        await refreshStatus()
-        return true
-      }
-      errorMessage.value = t('encryption.backup.verify_failed')
-      return false
-    } catch (err) {
-      logger.error('verifyBackup failed', err)
-      errorMessage.value = t('encryption.backup.verify_failed')
-      showFeedback(errorMessage.value, 'error')
-      return false
-    } finally {
-      loading.value = false
-    }
   }
 
   const restoreFromBackup = async (version?: string): Promise<boolean> => {
@@ -223,7 +196,6 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     backupInfo,
     backupVersions,
     lastImportResult,
-    lastVerifyResult,
     errorMessage,
     // getters
     hasBackup,
@@ -232,7 +204,6 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     refreshStatus,
     createBackup,
     confirmKeySaved,
-    verifyBackup,
     restoreFromBackup,
     importFromRecoveryKey,
     deleteBackupVersion,

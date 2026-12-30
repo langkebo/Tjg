@@ -35,14 +35,6 @@
             <template #icon><Icon icon="mdi:restore" :width="16" /></template>
             {{ t('encryption.secure_backup.restore_action') }}
           </n-button>
-          <n-button size="small" @click="emit('verify')">
-            <template #icon><Icon icon="mdi:shield-check" :width="16" /></template>
-            {{ t('encryption.secure_backup.verify_action') }}
-          </n-button>
-          <n-button size="small" @click="emit('add-keys')">
-            <template #icon><Icon icon="mdi:key-plus" :width="16" /></template>
-            {{ t('encryption.secure_backup.add_keys_action') }}
-          </n-button>
         </div>
 
         <n-divider class="my-12px" />
@@ -75,49 +67,26 @@
         </n-button>
       </div>
     </template>
-
-    <!-- Verify result -->
-    <n-alert
-      v-if="verifyResult"
-      :type="verifyResult.valid ? 'success' : 'warning'"
-      :title="
-        verifyResult.valid ? t('encryption.secure_backup.verify_valid') : t('encryption.secure_backup.verify_invalid')
-      "
-      closable
-      @close="emit('clear-verify')"
-      class="mt-12px">
-      <template v-if="verifyResult.valid">
-        {{ t('encryption.secure_backup.verify_valid_desc', { keyCount: verifyResult.key_count }) }}
-      </template>
-      <template v-else>
-        {{ t('encryption.secure_backup.verify_invalid_desc') }}
-      </template>
-    </n-alert>
   </div>
 </template>
 
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { NAlert, NButton, NDescriptions, NDescriptionsItem, NDivider, NPopconfirm, NSpin, NTag } from 'naive-ui'
+import { NButton, NDescriptions, NDescriptionsItem, NDivider, NPopconfirm, NSpin, NTag } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import type { VerifyResult } from '@/services/matrix/crypto/MatrixKeyBackupService'
 
 defineProps<{
   statusLoading: boolean
   statusLoadFailed: boolean
   backupExists: boolean
   backupData: { id: string; algorithm: string; keyCount: number | null }
-  verifyResult: VerifyResult | null
 }>()
 
 const emit = defineEmits<{
   (e: 'retry'): void
   (e: 'create'): void
   (e: 'restore'): void
-  (e: 'verify'): void
-  (e: 'add-keys'): void
   (e: 'delete'): void
-  (e: 'clear-verify'): void
 }>()
 
 const { t } = useI18n()

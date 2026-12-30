@@ -205,58 +205,17 @@
       </div>
     </div>
 
-    <n-divider />
-
-    <!-- 本地聊天数据备份 -->
-    <div class="settings-section">
-      <h3 class="section-title">{{ t('setting.storage.chat_backup_title') }}</h3>
-      <p class="section-desc">{{ t('setting.storage.chat_backup_desc') }}</p>
-
-      <div class="setting-row">
-        <div class="setting-info">
-          <span class="setting-label">{{ t('setting.storage.export_backup_title') }}</span>
-          <span class="setting-desc">{{ t('setting.storage.export_backup_desc') }}</span>
-        </div>
-        <n-button size="small" :loading="exportingBackup" data-test="export-local-backup" @click="handleExportBackup">
-          {{ t('setting.storage.export_backup_button') }}
-        </n-button>
-      </div>
-
-      <div class="setting-row">
-        <div class="setting-info">
-          <span class="setting-label">{{ t('setting.storage.import_backup_title') }}</span>
-          <span class="setting-desc">{{ t('setting.storage.import_backup_desc') }}</span>
-        </div>
-        <n-button size="small" :loading="importingBackup" data-test="import-local-backup" @click="handleImportBackup">
-          {{ t('setting.storage.import_backup_button') }}
-        </n-button>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { open, save } from '@tauri-apps/plugin-dialog'
 import { NButton, NDivider, NSelect, NSwitch, useDialog } from 'naive-ui'
-import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PartialStateBanner from '@/components/common/PartialStateBanner.vue'
-import { TauriCommand } from '@/enums'
-import { invokeWithResult } from '@/utils/TauriInvokeHandler'
 import { useStorageSettings } from './storage/useStorageSettings'
-
-interface BackupSummary {
-  messages: number
-  rooms: number
-  contacts: number
-  roomMembers: number
-  filePath: string
-}
 
 const { t } = useI18n()
 const dialog = useDialog()
-const exportingBackup = ref(false)
-const importingBackup = ref(false)
 
 const {
   usage,
@@ -292,84 +251,6 @@ const {
   clearLocalCache,
   formatBytes
 } = useStorageSettings()
-
-async function handleExportBackup(): Promise<void> {
-  if (exportingBackup.value) return
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const filePath = await save({
-    defaultPath: `tjg-backup-${stamp}.json`,
-    filters: [{ name: 'TJG Backup', extensions: ['json'] }]
-  }).catch(() => null)
-  if (!filePath) return
-
-  exportingBackup.value = true
-  try {
-    const result = await invokeWithResult<BackupSummary>(TauriCommand.EXPORT_LOCAL_CHAT_BACKUP, {
-      destPath: filePath
-    })
-    if (result.isOk()) {
-      const summary = result.value
-      dialog.success({
-        title: t('setting.storage.export_backup_success_title'),
-        content: t('setting.storage.export_backup_success_message', {
-          messages: summary.messages,
-          rooms: summary.rooms,
-          contacts: summary.contacts
-        })
-      })
-    } else {
-      dialog.error({
-        title: t('setting.storage.export_backup_failed_title'),
-        content: result.error.message
-      })
-    }
-  } finally {
-    exportingBackup.value = false
-  }
-}
-
-function handleImportBackup(): void {
-  if (importingBackup.value) return
-  dialog.warning({
-    title: t('setting.storage.import_backup_confirm_title'),
-    content: t('setting.storage.import_backup_confirm_message'),
-    positiveText: t('common.confirm'),
-    negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'TJG Backup', extensions: ['json'] }]
-      }).catch(() => null)
-      const filePath = Array.isArray(selected) ? selected[0] : selected
-      if (!filePath) return
-
-      importingBackup.value = true
-      try {
-        const result = await invokeWithResult<BackupSummary>(TauriCommand.IMPORT_LOCAL_CHAT_BACKUP, {
-          sourcePath: filePath
-        })
-        if (result.isOk()) {
-          const summary = result.value
-          dialog.success({
-            title: t('setting.storage.import_backup_success_title'),
-            content: t('setting.storage.import_backup_success_message', {
-              messages: summary.messages,
-              rooms: summary.rooms,
-              contacts: summary.contacts
-            })
-          })
-        } else {
-          dialog.error({
-            title: t('setting.storage.import_backup_failed_title'),
-            content: result.error.message
-          })
-        }
-      } finally {
-        importingBackup.value = false
-      }
-    }
-  })
-}
 
 function handleClearLocalCache(): void {
   dialog.warning({

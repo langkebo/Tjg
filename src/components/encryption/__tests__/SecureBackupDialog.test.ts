@@ -10,8 +10,7 @@ const {
   restoreFromBackupMock,
   deleteKeyBackupMock,
   waitForClientReadyMock,
-  createRecoveryKeyFromPassphraseMock,
-  verifyBackupMock
+  createRecoveryKeyFromPassphraseMock
 } = vi.hoisted(() => ({
   showFeedbackMock: vi.fn(),
   getKeyBackupInfoMock: vi.fn(),
@@ -19,8 +18,7 @@ const {
   restoreFromBackupMock: vi.fn(),
   deleteKeyBackupMock: vi.fn(),
   waitForClientReadyMock: vi.fn(),
-  createRecoveryKeyFromPassphraseMock: vi.fn(),
-  verifyBackupMock: vi.fn()
+  createRecoveryKeyFromPassphraseMock: vi.fn()
 }))
 
 vi.mock('@iconify/vue', () => ({
@@ -64,12 +62,6 @@ vi.mock('@/services/matrix/crypto/MatrixCryptoService', () => ({
   },
   default: {
     createRecoveryKeyFromPassphrase: createRecoveryKeyFromPassphraseMock
-  }
-}))
-
-vi.mock('@/services/matrix/crypto/MatrixKeyBackupService', () => ({
-  matrixKeyBackupService: {
-    verifyBackup: verifyBackupMock
   }
 }))
 
@@ -129,12 +121,6 @@ describe('SecureBackupDialog', () => {
         mac: 'mac'
       }
     })
-    verifyBackupMock.mockResolvedValue({
-      valid: true,
-      algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2',
-      auth_data: {},
-      signatures: { ed25519: 'sig' }
-    })
   })
 
   it('在首次打开时立即加载备份状态', async () => {
@@ -188,29 +174,31 @@ describe('SecureBackupDialog', () => {
     expect(showFeedbackMock).toHaveBeenCalledWith('encryption.secure_backup.create_success', 'success')
   })
 
-  it('恢复、校验和删除都走统一服务链路', async () => {
+  it('恢复和删除走统一服务链路，且不暴露后端不支持的校验入口', async () => {
     const wrapper = mountComponent(true)
     const vm = wrapper.vm as unknown as {
       backupData: { id: string; algorithm: string; keyCount: number | null }
       restoreRecoveryKey: string
       restoreResult: { success: boolean; imported: number } | null
-      verifyResult: { valid: boolean } | null
       backupExists: boolean
       handleRestore: () => Promise<void>
-      handleVerify: () => Promise<void>
       handleDelete: () => Promise<void>
     }
 
     await flushPromises()
+
+    expect('handleVerify' in vm).toBe(false)
+    expect('verifyResult' in vm).toBe(false)
+    expect('handleAddKeys' in vm).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('encryption.secure_backup.verify_action')
+    expect(wrapper.text()).not.toContain('encryption.secure_backup.add_keys_action')
 
     vm.restoreRecoveryKey = 'RECOVERY-KEY-123'
     await vm.handleRestore()
     expect(restoreFromBackupMock).toHaveBeenCalledWith('RECOVERY-KEY-123')
     expect(vm.restoreResult).toEqual({ success: true, imported: 3 })
 
-    await vm.handleVerify()
-    expect(verifyBackupMock).toHaveBeenCalledWith('backup-version-1')
-    expect(vm.verifyResult?.valid).toBe(true)
     // Delete
     // After deletion, the next status load should find no backup
     getKeyBackupInfoMock.mockResolvedValue(null)
