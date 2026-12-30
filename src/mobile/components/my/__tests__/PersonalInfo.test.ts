@@ -17,6 +17,9 @@ const {
   onDeleteFriendMock,
   showDialogMock,
   showFeedbackMock,
+  createDirectChatMock,
+  preloadChatRoomMock,
+  pushMock,
   groupState,
   contactStoreState
 } = vi.hoisted(() => ({
@@ -25,6 +28,9 @@ const {
   onDeleteFriendMock: vi.fn(),
   showDialogMock: vi.fn(),
   showFeedbackMock: vi.fn(),
+  createDirectChatMock: vi.fn(),
+  preloadChatRoomMock: vi.fn(),
+  pushMock: vi.fn(),
   groupState: { allUserInfo: [] as Array<Record<string, unknown>> },
   contactStoreState: {
     listRef: null as null | { value: Array<Record<string, unknown>> }
@@ -47,7 +53,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { uid: '@bob:matrix.test' } }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() })
+  useRouter: () => ({ push: pushMock, replace: vi.fn(), back: vi.fn() })
 }))
 
 vi.mock('@/composables/common/useActionFeedback', () => ({
@@ -55,11 +61,11 @@ vi.mock('@/composables/common/useActionFeedback', () => ({
 }))
 
 vi.mock('@/composables/chat/useCreateDirectChat', () => ({
-  useCreateDirectChat: () => ({ createDirectChat: vi.fn() })
+  useCreateDirectChat: () => ({ createDirectChat: createDirectChatMock })
 }))
 
 vi.mock('@/composables/chat/useMessage', () => ({
-  useMessage: () => ({ preloadChatRoom: vi.fn() })
+  useMessage: () => ({ preloadChatRoom: preloadChatRoomMock })
 }))
 
 vi.mock('@/services/matrix/auth/MatrixSessionService', () => ({
@@ -132,9 +138,9 @@ const PersonalInfoHeaderStub = defineComponent({
 const PersonalInfoActionsStub = defineComponent({
   name: 'PersonalInfoActions',
   props: ['displayResume', 'isMyFriendState', 'loading', 'isBot', 'isMyPage'],
-  emits: ['delete-friend'],
+  emits: ['delete-friend', 'open-private-chat'],
   template:
-    '<div data-test="actions">{{ displayResume }}|{{ isMyFriendState ? "friend" : "stranger" }}<button data-test="delete" @click="$emit(\'delete-friend\')">del</button></div>'
+    '<div data-test="actions">{{ displayResume }}|{{ isMyFriendState ? "friend" : "stranger" }}<button data-test="delete" @click="$emit(\'delete-friend\')">del</button><button data-test="private-chat" @click="$emit(\'open-private-chat\')">private</button></div>'
 })
 
 const mountInfo = () =>
@@ -158,6 +164,10 @@ describe('PersonalInfo 好友详情冷启动与简介展示（D-14 / D-15）', (
     getExtendedProfileMock.mockResolvedValue({})
     onDeleteFriendMock.mockResolvedValue(true)
     showDialogMock.mockResolvedValue(undefined)
+    createDirectChatMock.mockReset()
+    createDirectChatMock.mockResolvedValue('!private:matrix.test')
+    preloadChatRoomMock.mockReset()
+    pushMock.mockReset()
   })
 
   it('联系人列表为空时主动加载，加载后既有好友显示好友态而非「+ 添加好友」', async () => {
@@ -225,5 +235,40 @@ describe('PersonalInfo 好友详情冷启动与简介展示（D-14 / D-15）', (
 
     expect(onDeleteFriendMock).toHaveBeenCalledWith('@bob:matrix.test')
     expect(wrapper.get('[data-test="actions"]').text()).toContain('|stranger')
+  })
+
+  it('C-08 好友详情私密聊天入口走加密建聊并进入会话', async () => {
+    contactStoreState.listRef = shallowRef([bobContact])
+
+    const wrapper = mountInfo()
+    await flushPromises()
+    await wrapper.get('[data-test="private-chat"]').trigger('click')
+    await flushPromises()
+
+    expect(createDirectChatMock).toHaveBeenCalledWith('@bob:matrix.test', {
+      isPrivate: true,
+      isFriend: true
+    })
+    expect(preloadChatRoomMock).toHaveBeenCalledWith('!private:matrix.test')
+    expect(pushMock).toHaveBeenCalledWith({
+      name: 'mobileChatMain',
+      params: { roomId: '!private:matrix.test' }
+    })
+  })
+
+  it('C-08 私密聊天创建失败时不降级跳转普通会话', async () => {
+    contactStoreState.listRef = shallowRef([bobContact])
+    createDirectChatMock.mockResolvedValue(null)
+
+    const wrapper = mountInfo()
+    await flushPromises()
+    await wrapper.get('[data-test="private-chat"]').trigger('click')
+    await flushPromises()
+
+    expect(createDirectChatMock).toHaveBeenCalledWith('@bob:matrix.test', {
+      isPrivate: true,
+      isFriend: true
+    })
+    expect(pushMock).not.toHaveBeenCalled()
   })
 })

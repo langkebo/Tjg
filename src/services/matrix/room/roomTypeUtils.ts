@@ -18,7 +18,9 @@ function hasDirectRoom(content: unknown, roomId: string): boolean {
   if (!content || typeof content !== 'object') return false
   return Object.values(content as Record<string, unknown>).some((rooms) => {
     if (!Array.isArray(rooms)) return false
-    return rooms.some((r) => (typeof r === 'string' ? r === roomId : (r as { room_id?: string } | null)?.room_id === roomId))
+    return rooms.some((r) =>
+      typeof r === 'string' ? r === roomId : (r as { room_id?: string } | null)?.room_id === roomId
+    )
   })
 }
 
