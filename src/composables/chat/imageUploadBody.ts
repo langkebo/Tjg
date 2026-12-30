@@ -21,7 +21,7 @@ import {
 } from '@/utils/FileType'
 import { getImageDimensions } from '@/utils/ImageUtils'
 import { createLogger } from '@/utils/Logger'
-import { generateVideoThumbnail } from '@/utils/VideoThumbnail'
+import { generateVideoThumbnailFromPath, generateVideoThumbnailWithMetadata } from '@/utils/VideoThumbnail'
 
 const logger = createLogger('MediaUploadBody')
 
@@ -101,25 +101,28 @@ export function isVideoUpload(file: UploadFile): boolean {
 /**
  * 推导 m.video 所需字段并尝试截取首帧缩略图。
  *
- * 缩略图生成失败不阻塞发送（按无缩略图发送）；路径型附件为避免把大视频整块读入内存，
- * 跳过缩略图生成。
+ * 缩略图/时长生成失败不阻塞发送（按无缩略图/0 时长发送）；路径型附件由 Rust
+ * 直接读取原始本地路径，避免把大视频整块读入内存。
  */
 export async function buildVideoUploadInfo(file: UploadFile): Promise<VideoUploadInfo> {
   const mimetype = file.type?.startsWith('video/') ? file.type : getVideoMimeType(file.name)
   let thumbnail: File | null = null
-  if (!isPathUploadFile(file)) {
-    try {
-      thumbnail = await generateVideoThumbnail(file)
-    } catch (error) {
-      logger.warn('生成视频缩略图失败，按无缩略图发送:', error)
-    }
+  let duration = 0
+  try {
+    const result = isPathUploadFile(file)
+      ? await generateVideoThumbnailFromPath(file.path)
+      : await generateVideoThumbnailWithMetadata(file)
+    thumbnail = result.thumbnail
+    duration = Number.isFinite(result.durationMs) ? Math.round(result.durationMs) : 0
+  } catch (error) {
+    logger.warn('生成视频缩略图/时长失败，按无缩略图发送:', error)
   }
   return {
     thumbnail,
     fileName: file.name,
     mimetype,
     size: file.size,
-    duration: 0,
+    duration,
     thumbWidth: VIDEO_THUMB_WIDTH,
     thumbHeight: VIDEO_THUMB_HEIGHT
   }

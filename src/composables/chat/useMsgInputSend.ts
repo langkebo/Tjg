@@ -313,6 +313,9 @@ export function useMsgInputSend(options: UseMsgInputSendOptions) {
     tempMsgId: string
   ): Promise<boolean> {
     const voiceBody = messageBody as VoiceBody
+    if (typeof msg.localPath === 'string' && msg.localPath) {
+      voiceBody.localPath = msg.localPath
+    }
     const uploadResult = await uploadVoiceToMatrix(
       targetRoomId,
       msg.localPath as string,

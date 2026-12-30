@@ -1,9 +1,11 @@
+import { exists } from '@tauri-apps/plugin-fs'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 import type { useWaveformRenderer } from '@/composables/chat/useWaveformRenderer'
 import { useAudioFileManager } from '@/composables/common/useAudioFileManager'
 import type { useAudioPlayback } from '@/composables/common/useAudioPlayback'
 import { useIntersectionTaskQueue } from '@/composables/common/useIntersectionTaskQueue'
+import { fetchMediaArrayBuffer } from '@/services/matrix/media/authMediaCache'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
 import { matrixVoiceService } from '@/services/matrix/media/MatrixVoiceService'
 import type { VoiceBody } from '@/services/types'
@@ -12,7 +14,7 @@ import { useFileDownloadStore } from '@/stores/domains/widget/fileDownload'
 import type { MatrixEncryptedAttachmentLike } from '@/types/matrix-services'
 import { extractFileName } from '@/utils/Formatting'
 import { createLogger } from '@/utils/Logger'
-import { safeExistsPath } from '@/utils/PathUtil'
+import { getCacheBaseDir, safeExistsPath } from '@/utils/PathUtil'
 
 const logger = createLogger('VoiceAudioLoader')
 
@@ -86,9 +88,21 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
   let sourceTask: Promise<string> | null = null
   let playerTask: Promise<boolean> | null = null
 
-  const audioId = () => body().mxcUrl || body().url
-  const rawAudioUrl = () => body().mxcUrl || body().url
-  const fallbackUrl = () => matrixVoiceService.getPlayableUrl(body().mxcUrl, body().url)
+  const audioId = () => body().localPath || body().mxcUrl || body().url || body().encryptedFile?.url || ''
+  const rawAudioUrl = () => body().mxcUrl || body().url || body().encryptedFile?.url || ''
+  const fallbackUrl = () =>
+    matrixVoiceService.getPlayableUrl(body().mxcUrl, body().url || body().encryptedFile?.url || body().localPath)
+
+  const isAbsoluteAudioPath = (path: string) => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
+
+  const isLocalAudioSource = (source: string) => source === body().localPath || isAbsoluteAudioPath(source)
+
+  const localVoiceFileExists = async (localPath: string) => {
+    if (isAbsoluteAudioPath(localPath)) {
+      return safeExistsPath(localPath)
+    }
+    return exists(localPath, { baseDir: getCacheBaseDir() })
+  }
 
   const hasEncryptedFile = () => {
     const encryptedFile = body().encryptedFile
@@ -112,8 +126,19 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
     }
 
     const task = (async () => {
-      if (!hasEncryptedFile() || !rawAudioUrl()) {
-        const raw = body().mxcUrl || body().url
+      const localPath = body().localPath
+      if (localPath) {
+        try {
+          if (await localVoiceFileExists(localPath)) {
+            return localPath
+          }
+        } catch (error) {
+          logger.warn('Failed to check local voice file:', error)
+        }
+      }
+
+      if (!hasEncryptedFile()) {
+        const raw = rawAudioUrl()
         if (!raw) return fallbackUrl()
         // Proof 模式下音频也必须经认证媒体缓存（runtimeFetch → blob URL），不能直接把直链交给 Audio
         const resolved = await matrixMediaService.ensureMediaDisplayUrl(raw)
@@ -123,19 +148,12 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
         return resolved
       }
 
-      const localPath = body().localPath
-      if (localPath) {
-        try {
-          if (await safeExistsPath(localPath)) {
-            return localPath
-          }
-        } catch (error) {
-          logger.warn('Failed to check encrypted voice local file:', error)
-        }
+      const downloadUrl = rawAudioUrl()
+      if (!downloadUrl) {
+        throw new Error('Failed to resolve encrypted voice URL')
       }
-
       const downloaded = await fileDownloadStore.downloadEncryptedFile(
-        rawAudioUrl(),
+        downloadUrl,
         resolveVoiceFileName(),
         body().encryptedFile as MatrixEncryptedAttachmentLike
       )
@@ -151,6 +169,35 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
       sourceTask = null
     })
     return task
+  }
+
+  const loadWaveformBuffer = async (): Promise<ArrayBuffer | Uint8Array | SharedArrayBuffer> => {
+    const localPath = body().localPath
+    if (localPath) {
+      try {
+        if (await localVoiceFileExists(localPath)) {
+          return await fileManager.loadAudioWaveform(localPath)
+        }
+      } catch (error) {
+        logger.warn('Failed to check local voice file:', error)
+      }
+    }
+
+    if (!hasEncryptedFile()) {
+      const raw = rawAudioUrl()
+      if (!raw) {
+        return await fileManager.loadAudioWaveform(fallbackUrl())
+      }
+      const resolved = await matrixMediaService.ensureMediaDisplayUrl(raw)
+      if (resolved && !resolved.startsWith('blob:')) {
+        return await fileManager.loadAudioWaveform(resolved)
+      }
+      const { buffer } = await fetchMediaArrayBuffer(raw)
+      return buffer
+    }
+
+    const source = await resolveSource()
+    return await fileManager.loadAudioWaveform(source)
   }
 
   const loadWaveform = async (): Promise<number[] | null> => {
@@ -176,8 +223,7 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
 
     const task = (async (): Promise<number[] | null> => {
       try {
-        const source = await resolveSource()
-        const audioBuffer = await fileManager.loadAudioWaveform(source)
+        const audioBuffer = await loadWaveformBuffer()
         await renderer.generateWaveformData(audioBuffer)
         const waveform = renderer.waveformData.value
         return waveform.length > 0 ? waveform : null
@@ -213,7 +259,7 @@ export const useVoiceAudioLoader = ({ body, duration, renderer, playback }: Voic
       try {
         await loadWaveform()
         const source = await resolveSource()
-        const playable = hasEncryptedFile() ? await fileManager.getAudioUrl(source) : source
+        const playable = isLocalAudioSource(source) ? await fileManager.getAudioUrl(source) : source
         await playback.createAudioElement(playable, duration.value)
         return true
       } catch (error) {

@@ -11,6 +11,8 @@ const {
   uploadFileMock,
   uploadEncryptedFileMock,
   generateVideoThumbnailMock,
+  generateVideoThumbnailWithMetadataMock,
+  generateVideoThumbnailFromPathMock,
   encryptionState,
   getImageDimensionsMock,
   initQueueMock,
@@ -28,6 +30,8 @@ const {
     .mockResolvedValue({ contentUri: 'mxc://example.com/blob', size: 100, mimetype: 'text/plain' }),
   uploadEncryptedFileMock: vi.fn(),
   generateVideoThumbnailMock: vi.fn(),
+  generateVideoThumbnailWithMetadataMock: vi.fn(),
+  generateVideoThumbnailFromPathMock: vi.fn(),
   encryptionState: { encrypted: false },
   getImageDimensionsMock: vi.fn(),
   initQueueMock: vi.fn((files: File[]) => {
@@ -107,7 +111,9 @@ vi.mock('@/utils/ImageUtils', () => ({
 }))
 
 vi.mock('@/utils/VideoThumbnail', () => ({
-  generateVideoThumbnail: generateVideoThumbnailMock
+  generateVideoThumbnail: generateVideoThumbnailMock,
+  generateVideoThumbnailWithMetadata: generateVideoThumbnailWithMetadataMock,
+  generateVideoThumbnailFromPath: generateVideoThumbnailFromPathMock
 }))
 
 vi.mock('p-limit', () => ({
@@ -115,6 +121,7 @@ vi.mock('p-limit', () => ({
 }))
 
 const createStrategy = () => ({
+  msgType: MsgEnum.FILE,
   buildMessageType: vi.fn((id: string) => ({
     fromUser: { uid: '@me:example.com', username: 'Me', avatar: '' },
     message: {
@@ -463,7 +470,10 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
     vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrameMock)
     queueState.items = []
     checkQuotaMock.mockResolvedValue(null)
+    const thumbnailResult = () => ({ thumbnail: makeThumbnailFile(), durationMs: 2000 })
     generateVideoThumbnailMock.mockResolvedValue(makeThumbnailFile())
+    generateVideoThumbnailWithMetadataMock.mockResolvedValue(thumbnailResult())
+    generateVideoThumbnailFromPathMock.mockResolvedValue(thumbnailResult())
     uploadFileMock.mockImplementation(async (file: File) => ({
       contentUri: file.type.startsWith('image/') ? 'mxc://example.com/thumb' : 'mxc://example.com/video',
       size: file.size,
@@ -512,7 +522,7 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
       fileName: 'clip.mp4',
       mimetype: 'video/mp4',
       size: 4096,
-      duration: 0,
+      duration: 2000,
       thumbWidth: 300,
       thumbHeight: 150,
       thumbSize: 321,
@@ -527,6 +537,8 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
   it('缩略图生成失败时仍按 VIDEO 发送，仅缺省缩略图字段', async () => {
     createVideoStrategy()
     generateVideoThumbnailMock.mockRejectedValue(new Error('decode failed'))
+    generateVideoThumbnailWithMetadataMock.mockRejectedValue(new Error('decode failed'))
+    generateVideoThumbnailFromPathMock.mockRejectedValue(new Error('decode failed'))
     const { uploader, ctx } = createUploader()
 
     await uploader.sendFilesDirect([makeVideoFile('clip.mp4', 4096)])
@@ -538,6 +550,7 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
     expect(payload.msgType).toBe(MsgEnum.VIDEO)
     expect(payload.body).toMatchObject({
       url: 'mxc://example.com/video',
+      duration: 0,
       thumbSize: 0,
       thumbUrl: ''
     })
@@ -567,6 +580,66 @@ describe('useMsgInputFileUpload 视频走 m.video (D-20)', () => {
       thumbnailEncryptedFile: { v: 'v2', url: 'mxc://example.com/enc-thumb' }
     })
     expect(payload.body.encryptedFile).toMatchObject({ v: 'v2', url: 'mxc://example.com/enc-video' })
+    expect(payload.body.thumbUrl).toBeUndefined()
+  })
+
+  it('路径型视频仍生成缩略图与时长，并上传缩略图（桌面发送文件）', async () => {
+    const strategy = createVideoStrategy()
+    const { uploader, ctx } = createUploader()
+    const pathFile = {
+      kind: 'path' as const,
+      path: '/Users/test/clip.mp4',
+      name: 'clip.mp4',
+      size: 4096,
+      type: 'video/mp4'
+    }
+
+    await uploader.processGenericPathFile(pathFile, 'temp-path-video', strategy, '!room:example.com', ctx)
+
+    expect(generateVideoThumbnailFromPathMock).toHaveBeenCalledWith('/Users/test/clip.mp4')
+    expect(generateVideoThumbnailWithMetadataMock).not.toHaveBeenCalled()
+    expect(uploadFileMock).toHaveBeenCalledTimes(1)
+    expect(uploadFileMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'thumbnail.jpg' }))
+    const payload = ctx.sendWithTracking.mock.calls.at(-1)?.[0]?.payload as {
+      msgType: MsgEnum
+      body: Record<string, unknown>
+    }
+    expect(payload.msgType).toBe(MsgEnum.VIDEO)
+    expect(payload.body).toMatchObject({
+      duration: 2000,
+      thumbWidth: 300,
+      thumbHeight: 150,
+      thumbSize: 321,
+      thumbUrl: 'mxc://example.com/thumb'
+    })
+  })
+
+  it('路径型加密视频的缩略图也走加密上传并写入 thumbnailEncryptedFile', async () => {
+    const strategy = createVideoStrategy()
+    encryptionState.encrypted = true
+    const { uploader, ctx } = createUploader()
+    const pathFile = {
+      kind: 'path' as const,
+      path: '/Users/test/clip.mp4',
+      name: 'clip.mp4',
+      size: 4096,
+      type: 'video/mp4'
+    }
+
+    await uploader.processGenericPathFile(pathFile, 'temp-path-enc-video', strategy, '!room:example.com', ctx)
+
+    expect(uploadEncryptedFileMock).toHaveBeenCalledTimes(2)
+    expect(uploadFileMock).not.toHaveBeenCalled()
+    const payload = ctx.sendWithTracking.mock.calls.at(-1)?.[0]?.payload as {
+      msgType: MsgEnum
+      body: Record<string, unknown>
+    }
+    expect(payload.msgType).toBe(MsgEnum.VIDEO)
+    expect(payload.body).toMatchObject({
+      duration: 2000,
+      thumbSize: 321,
+      thumbnailEncryptedFile: { v: 'v2', url: 'mxc://example.com/enc-thumb' }
+    })
     expect(payload.body.thumbUrl).toBeUndefined()
   })
 })

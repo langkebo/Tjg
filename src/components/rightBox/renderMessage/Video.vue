@@ -114,7 +114,7 @@
       <!-- 视频信息 -->
       <div class="video-info">
         <div class="video-filename">{{ resolvedVideoFileName || fallbackVideoName }}</div>
-        <div class="video-filesize">{{ formatBytes(body?.size) }}</div>
+        <div class="video-filesize">{{ formatVideoMeta(body?.size, body?.duration) }}</div>
       </div>
 
       <!-- 加载提示 -->
@@ -162,7 +162,7 @@ import { useFileDownloadStore } from '@/stores/domains/widget/fileDownload'
 import { useThumbnailCacheStore } from '@/stores/domains/widget/thumbnailCache'
 import { useVideoViewer as useVideoViewerStore } from '@/stores/domains/widget/videoViewer'
 import type { MatrixEncryptedAttachmentLike } from '@/types/matrix-services'
-import { extractFileName, formatBytes } from '@/utils/Formatting.ts'
+import { extractFileName, formatVideoMeta } from '@/utils/Formatting.ts'
 import { createLogger } from '@/utils/Logger'
 import { safeExistsPath } from '@/utils/PathUtil'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'

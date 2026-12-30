@@ -5,6 +5,7 @@ import {
   formatBottomText,
   formatBytes,
   formatDuration,
+  formatVideoMeta,
   getFileSuffix,
   getMimeTypeFromExtension,
   removeTag
@@ -148,6 +149,18 @@ describe('Formatting', () => {
       expect(formatDuration(-1)).toBe('0:00')
       expect(formatDuration(Infinity)).toBe('0:00')
       expect(formatDuration(NaN, { padMinutes: true })).toBe('00:00')
+    })
+  })
+
+  describe('formatVideoMeta', () => {
+    it('拼接文件大小与时长', () => {
+      expect(formatVideoMeta(1536, 62000)).toBe('1.5 KB · 1:02')
+    })
+
+    it('时长缺失或非正数时只显示文件大小', () => {
+      expect(formatVideoMeta(1024)).toBe('1 KB')
+      expect(formatVideoMeta(1024, 0)).toBe('1 KB')
+      expect(formatVideoMeta(1024, -1)).toBe('1 KB')
     })
   })
 

@@ -109,7 +109,17 @@ vi.mock('@/utils/Formatting', () => ({
     const segment = url.split('/').pop() || ''
     return segment.includes('.') ? segment : 'file'
   },
-  formatBytes: (size?: number) => (size ? `${size} B` : '')
+  formatBytes: (size?: number) => (size ? `${size} B` : ''),
+  formatDuration: (seconds: number) =>
+    `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`,
+  formatVideoMeta: (size?: number, durationMs?: number) => {
+    const parts = [size ? `${size} B` : '']
+    if (durationMs && durationMs > 0) {
+      const seconds = durationMs / 1000
+      parts.push(`${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`)
+    }
+    return parts.filter(Boolean).join(' · ')
+  }
 }))
 
 vi.mock('@/utils/Logger', () => ({
@@ -191,6 +201,18 @@ describe('renderMessage/Video', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('demo.mp4')
     expect(wrapper.text()).toContain('100 B')
+  })
+
+  it('存在有效时长时在信息区展示格式化时长', async () => {
+    const wrapper = mountComponent({ body: { ...baseBody, duration: 62000 } })
+    await flushPromises()
+    expect(wrapper.find('.video-filesize').text()).toContain('1:02')
+  })
+
+  it('时长为 0 时不展示时长文案', async () => {
+    const wrapper = mountComponent({ body: { ...baseBody, duration: 0 } })
+    await flushPromises()
+    expect(wrapper.find('.video-filesize').text()).toBe('100 B')
   })
 
   it('存在播放/下载控制按钮', async () => {

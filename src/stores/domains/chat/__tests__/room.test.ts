@@ -1143,6 +1143,76 @@ describe('RoomStore', () => {
       expect(mockChatStore.notifyMessage).not.toHaveBeenCalled()
     })
 
+    it('should render realtime beacon_info events as beacon bubbles', () => {
+      const callbacks: Record<string, (...args: any[]) => void> = {}
+
+      ;(mockRealtimeService.onTimelineEvent as any).mockImplementation((cb: (...args: any[]) => void) => {
+        callbacks.timeline = cb
+      })
+
+      const store = useRoomStore()
+      store.rooms.set('!room:id', {
+        roomId: '!room:id',
+        name: 'Room',
+        avatarUrl: null,
+        isDirect: false,
+        isEncrypted: false,
+        unreadCount: 0,
+        highlightCount: 0,
+        notificationCount: 0,
+        lastMessage: null,
+        lastMessageTime: null,
+        members: []
+      })
+
+      store.setupEventListeners()
+      mockChatStore.checkMsgExist.mockReturnValue(false)
+
+      callbacks.timeline?.({
+        roomId: '!room:id',
+        eventType: 'm.beacon_info',
+        roomInfo: {
+          roomId: '!room:id',
+          name: 'Room',
+          avatarUrl: null,
+          isDirect: false,
+          isEncrypted: false,
+          unreadCount: 0,
+          highlightCount: 0,
+          notificationCount: 0,
+          lastMessage: '[位置共享]',
+          lastMessageTime: 3000,
+          members: []
+        },
+        message: {
+          fromUser: { uid: '@user:server', username: '@user:server', avatar: '' },
+          message: {
+            id: '$beacon_realtime',
+            roomId: '!room:id',
+            type: MsgEnum.BEACON,
+            body: {
+              description: '共享位置',
+              timeout: 60000,
+              live: true
+            },
+            sendTime: 3000,
+            messageMarks: {},
+            status: 'success'
+          },
+          sendTime: 3000
+        }
+      })
+
+      expect(mockChatStore.pushMsg).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({
+            id: '$beacon_realtime',
+            type: MsgEnum.BEACON
+          })
+        })
+      )
+    })
+
     it('should update existing encrypted placeholder when the same event arrives as decrypted room message', () => {
       const callbacks: Record<string, (...args: any[]) => void> = {}
 

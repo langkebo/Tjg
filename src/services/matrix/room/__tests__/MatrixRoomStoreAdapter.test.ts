@@ -233,6 +233,16 @@ describe('MatrixRoomStoreAdapter', () => {
     ).toBe(true)
     expect(
       matrixRoomStoreAdapter.isDisplayableMessageEvent(
+        createEventLike({ type: 'm.beacon_info' }) as unknown as MatrixEvent
+      )
+    ).toBe(true)
+    expect(
+      matrixRoomStoreAdapter.isDisplayableMessageEvent(
+        createEventLike({ type: 'org.matrix.msc3672.beacon_info' }) as unknown as MatrixEvent
+      )
+    ).toBe(true)
+    expect(
+      matrixRoomStoreAdapter.isDisplayableMessageEvent(
         createEventLike({ type: 'm.room.topic' }) as unknown as MatrixEvent
       )
     ).toBe(false)

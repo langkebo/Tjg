@@ -8,6 +8,7 @@ import {
   downloadEncryptedFileBytes,
   downloadFileBytes,
   downloadSignedMediaBytes,
+  formatDownloadErrorMessage,
   parseSignedMediaUrl,
   resolveDownloadUrl
 } from '../mediaDownloadHelpers'
@@ -345,5 +346,20 @@ describe('downloadEncryptedFileBytes', () => {
     )
     expect(downloadRaw).not.toHaveBeenCalled()
     expect(decryptAttachment).not.toHaveBeenCalled()
+  })
+})
+
+describe('formatDownloadErrorMessage', () => {
+  it('将桌面原生通道断网映射的 M_UNKNOWN 502 转为可读文案', () => {
+    const error = Object.assign(new Error('M_UNKNOWN (HTTP 502 Bad Gateway)'), {
+      errcode: 'M_UNKNOWN',
+      httpStatus: 502
+    })
+
+    expect(formatDownloadErrorMessage(error)).toBe('网关错误，请稍后重试')
+  })
+
+  it('保留已本地化的业务错误文案', () => {
+    expect(formatDownloadErrorMessage(new Error('签名媒体链接已过期'))).toBe('签名媒体链接已过期')
   })
 })

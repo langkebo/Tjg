@@ -12,14 +12,16 @@ describe('VoiceMessageStrategyImpl', () => {
   it('buildMessageBody rounds duration to second', () => {
     const body = strategy.buildMessageBody({
       type: MsgEnum.VOICE,
-      url: 'asset:///tmp/v.mp3',
+      localPath: '/tmp/v.mp3',
+      url: '',
       size: 12345,
       duration: 3.7,
       filename: 'v.mp3',
       mimeType: 'audio/mpeg'
     })
     expect(body).toEqual({
-      url: 'asset:///tmp/v.mp3',
+      url: '',
+      localPath: '/tmp/v.mp3',
       size: 12345,
       second: 4,
       fileName: 'v.mp3',
@@ -53,7 +55,7 @@ describe('VoiceMessageStrategyImpl', () => {
     const msg = strategy.getMsg() as Record<string, unknown>
     expect(msg.type).toBe(MsgEnum.VOICE)
     expect(msg.localPath).toBe('/tmp/v.mp3')
-    expect(msg.url).toBe('asset:///tmp/v.mp3')
+    expect(msg.url).toBe('')
     expect(msg.size).toBe(2048)
     expect(msg.duration).toBeCloseTo(6.2)
     expect(msg.filename).toBe('voice.mp3')
@@ -68,7 +70,7 @@ describe('VoiceMessageStrategyImpl', () => {
     document.body.appendChild(div)
     const msg = strategy.getMsg() as Record<string, unknown>
     expect(msg.localPath).toBe('')
-    expect(msg.url).toBe('asset://')
+    expect(msg.url).toBe('')
     expect(msg.size).toBe(0)
     expect(msg.duration).toBe(0)
     expect(msg.filename).toBe('voice.mp3')

@@ -1,4 +1,3 @@
-import { convertFileSrc } from '@tauri-apps/api/core'
 import { join } from '@tauri-apps/api/path'
 import { create, exists, mkdir, readFile } from '@tauri-apps/plugin-fs'
 import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
@@ -88,6 +87,34 @@ export const useAudioFileManager = (userId: string): AudioFileManagerReturn => {
 
   const isAbsoluteLocalPath = (path: string) => {
     return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
+  }
+
+  const isCacheRelativeLocalPath = (path: string) => {
+    return path.length > 0 && !isAbsoluteLocalPath(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path)
+  }
+
+  const isLocalAudioPath = (path: string) => isAbsoluteLocalPath(path) || isCacheRelativeLocalPath(path)
+
+  const isBlobUrl = (url: string) => url.startsWith('blob:')
+
+  const readLocalAudioBuffer = async (path: string) => {
+    const fileBuffer = isAbsoluteLocalPath(path)
+      ? await readFile(path)
+      : await readFile(path, { baseDir: getCacheBaseDir() })
+    return normalizeToArrayBuffer(fileBuffer)
+  }
+
+  const getLocalAudioMimeType = (path: string) => {
+    const extension = path.split('.').pop()?.toLowerCase()
+    const mimeTypes: Record<string, string> = {
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      webm: 'audio/webm',
+      aac: 'audio/aac'
+    }
+    return (extension && mimeTypes[extension]) || 'audio/mpeg'
   }
 
   const normalizeToArrayBuffer = (fileBuffer: ArrayBuffer | Uint8Array) => {
@@ -208,8 +235,17 @@ export const useAudioFileManager = (userId: string): AudioFileManagerReturn => {
    * @returns 可播放的URL（本地或远程）
    */
   const getAudioUrl = async (originalUrl: string): Promise<string> => {
-    if (isAbsoluteLocalPath(originalUrl)) {
-      return convertFileSrc(originalUrl)
+    if (isBlobUrl(originalUrl)) {
+      return originalUrl
+    }
+
+    if (isLocalAudioPath(originalUrl)) {
+      const arrayBuffer = await readLocalAudioBuffer(originalUrl)
+      const mimeType = getLocalAudioMimeType(originalUrl)
+      if (!checkAudioSupport(mimeType) && isMacOS) {
+        logger.warn(`Mac系统可能不支持此音频格式: ${mimeType}`)
+      }
+      return rememberObjectUrl(URL.createObjectURL(new Blob([new Uint8Array(arrayBuffer)], { type: mimeType })))
     }
 
     const existsData = await existsAudioFile(originalUrl)
@@ -258,9 +294,8 @@ export const useAudioFileManager = (userId: string): AudioFileManagerReturn => {
    */
   const loadAudioWaveform = async (url: string): Promise<ArrayBuffer | Uint8Array | SharedArrayBuffer> => {
     try {
-      if (isAbsoluteLocalPath(url)) {
-        const fileBuffer = await readFile(url)
-        const arrayBuffer = normalizeToArrayBuffer(fileBuffer)
+      if (isLocalAudioPath(url)) {
+        const arrayBuffer = await readLocalAudioBuffer(url)
         audioBuffer.value = arrayBuffer
         isFileReady.value = true
         return arrayBuffer

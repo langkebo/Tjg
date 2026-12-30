@@ -15,12 +15,11 @@ export class VoiceMessageStrategyImpl extends AbstractMessageStrategy {
     const lastVoiceDiv = voiceMessageDivs[voiceMessageDivs.length - 1] as HTMLElement
 
     const localPath = lastVoiceDiv.dataset.url || ''
-    const assetUrl = `asset://${localPath}`
 
     return {
       type: MsgEnum.VOICE,
       localPath,
-      url: assetUrl,
+      url: '',
       size: parseInt(lastVoiceDiv.dataset.size || '0', 10),
       duration: parseFloat(lastVoiceDiv.dataset.duration || '0'),
       filename: lastVoiceDiv.dataset.filename || 'voice.mp3',
@@ -31,6 +30,7 @@ export class VoiceMessageStrategyImpl extends AbstractMessageStrategy {
   buildMessageBody(msg: Record<string, unknown>): Record<string, unknown> {
     return {
       url: msg.url,
+      localPath: msg.localPath,
       size: msg.size,
       second: Math.round(msg.duration as number),
       fileName: msg.filename,
@@ -52,6 +52,7 @@ export class VoiceMessageStrategyImpl extends AbstractMessageStrategy {
         type: MsgEnum.VOICE,
         body: {
           url: messageBody.url as string,
+          localPath: messageBody.localPath as string,
           size: messageBody.size as number,
           second: messageBody.second as number,
           fileName: messageBody.fileName as string,

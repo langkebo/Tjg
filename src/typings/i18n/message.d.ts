@@ -157,7 +157,8 @@ export type Messages = {
   "lock_screen": {
     "title": "锁定屏幕",
     "password_label": "锁屏密码",
-    "password_placeholder": "请输入锁屏密码",
+    "password_notice": "此密码仅用于本机锁屏，不是账号登录密码",
+    "password_placeholder": "设置本机锁屏密码",
     "confirm_button": "确定",
     "unlock_button": "解锁",
     "validation_required": "请输入锁屏密码",
@@ -510,6 +511,7 @@ export type KeyPaths =
   | "message.screenshot.save_failed"
   | "message.lock_screen.title"
   | "message.lock_screen.password_label"
+  | "message.lock_screen.password_notice"
   | "message.lock_screen.password_placeholder"
   | "message.lock_screen.confirm_button"
   | "message.lock_screen.unlock_button"

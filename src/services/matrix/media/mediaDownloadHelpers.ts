@@ -12,6 +12,7 @@
  * 鉴权与错误归一化复用 `MatrixHttpClient`。
  */
 
+import { resolveErrorMessage } from '@/locales/errors'
 import {
   type MatrixEncryptedAttachmentLike,
   matrixAttachmentDecryptionService
@@ -26,6 +27,46 @@ function isNotFoundError(error: unknown): boolean {
 
 /** i18n 翻译函数签名；`params` 仅承载文案插值标量。 */
 type MediaTranslate = (key: string, params?: Record<string, string | number>) => string
+
+interface TransportErrorLike extends Error {
+  errcode?: string
+  httpStatus?: number
+}
+
+const HTTP_STATUS_ERRCODE: Record<number, string> = {
+  401: 'UNAUTHORIZED',
+  403: 'FORBIDDEN',
+  404: 'M_NOT_FOUND',
+  429: 'M_LIMIT_EXCEEDED'
+}
+
+/**
+ * 将下载失败异常转为面向用户的提示文案。
+ *
+ * 传输层异常携带的 errcode/httpStatus 不能直接作为 toast 文案（桌面端断网会被 Tauri
+ * 原生通道包成 `M_UNKNOWN (HTTP 502 Bad Gateway)`）；这里统一映射到集中文案表，
+ * 已本地化的业务错误（如签名链接过期）保持原样。
+ */
+export function formatDownloadErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return '未知错误'
+  const transport = error as TransportErrorLike
+  const errcode = typeof transport.errcode === 'string' ? transport.errcode : undefined
+  const httpStatus = typeof transport.httpStatus === 'number' ? transport.httpStatus : undefined
+  if (!errcode && httpStatus === undefined) {
+    return error.message || '未知错误'
+  }
+  if (httpStatus !== undefined) {
+    if (httpStatus >= 500) {
+      return resolveErrorMessage(`HTTP_${httpStatus}`, 'zh', resolveErrorMessage('HTTP_500'))
+    }
+    const statusKey = HTTP_STATUS_ERRCODE[httpStatus]
+    if (statusKey) return resolveErrorMessage(statusKey)
+  }
+  if (errcode && errcode !== 'M_UNKNOWN') {
+    return resolveErrorMessage(errcode, 'zh', error.message)
+  }
+  return resolveErrorMessage('UNKNOWN')
+}
 
 /** 后端签名媒体下载参数（`expires` 为 Unix 秒，与 `media_link_signer.rs` 一致） */
 export interface SignedMediaDownloadParams {

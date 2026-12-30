@@ -35,6 +35,8 @@ const {
   downloadEncryptedFileMock,
   safeExistsPathMock,
   getPlayableUrlMock,
+  ensureMediaDisplayUrlMock,
+  fetchMediaArrayBufferMock,
   audioState,
   dragState,
   waveformState
@@ -49,6 +51,8 @@ const {
   downloadEncryptedFileMock: vi.fn(),
   safeExistsPathMock: vi.fn(),
   getPlayableUrlMock: vi.fn((mxc?: string, url?: string) => mxc || url || ''),
+  ensureMediaDisplayUrlMock: vi.fn(async (url: string) => url),
+  fetchMediaArrayBufferMock: vi.fn(),
   audioState: {
     isPlaying: false,
     loading: false,
@@ -127,8 +131,12 @@ vi.mock('@/services/matrix/media/MatrixVoiceService', () => ({
 
 vi.mock('@/services/matrix/media/MatrixMediaService', () => ({
   matrixMediaService: {
-    ensureMediaDisplayUrl: (url: string) => Promise.resolve(url)
+    ensureMediaDisplayUrl: ensureMediaDisplayUrlMock
   }
+}))
+
+vi.mock('@/services/matrix/media/authMediaCache', () => ({
+  fetchMediaArrayBuffer: fetchMediaArrayBufferMock
 }))
 
 vi.mock('@/stores/domains/settings/setting', () => ({
@@ -199,6 +207,11 @@ describe('renderMessage/Voice', () => {
     safeExistsPathMock.mockResolvedValue(false)
     downloadEncryptedFileMock.mockResolvedValue('/local/voice.webm')
     getPlayableUrlMock.mockImplementation((mxc?: string, url?: string) => mxc || url || '')
+    ensureMediaDisplayUrlMock.mockImplementation(async (url: string) => url)
+    fetchMediaArrayBufferMock.mockResolvedValue({
+      buffer: new Uint8Array([1, 2, 3]).buffer,
+      contentType: 'audio/mpeg'
+    })
   })
 
   const mountComponent = (body: Record<string, unknown> = {}, fromUserUid = '@other:server.test') =>
@@ -218,6 +231,17 @@ describe('renderMessage/Voice', () => {
 
     expect(loadAudioWaveformMock).toHaveBeenCalledWith(url)
     expect(createAudioElementMock).not.toHaveBeenCalled()
+  })
+
+  it('认证媒体缓存返回 blob URL 时用鉴权字节生成波形，不对 blob URL 再发 fetch', async () => {
+    const raw = nextVoiceUrl()
+    ensureMediaDisplayUrlMock.mockResolvedValue('blob:media-cache')
+    const wrapper = mountComponent({ mxcUrl: raw })
+    await flushPromises()
+
+    expect(fetchMediaArrayBufferMock).toHaveBeenCalledWith(raw)
+    expect(loadAudioWaveformMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('点击容器时按需创建音频元素并开始播放', async () => {

@@ -95,7 +95,13 @@ function applySlidingSyncUnreadCounts<
  */
 function isDisplayableMessageEvent(event: MatrixEvent): boolean {
   const eventType = event.getType()
-  return eventType === 'm.room.message' || eventType === 'm.room.encrypted' || eventType === 'm.room.member'
+  return (
+    eventType === 'm.room.message' ||
+    eventType === 'm.room.encrypted' ||
+    eventType === 'm.room.member' ||
+    eventType === 'm.beacon_info' ||
+    eventType === 'org.matrix.msc3672.beacon_info'
+  )
 }
 
 /**

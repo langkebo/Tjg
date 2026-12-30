@@ -43,6 +43,12 @@ export const formatDuration = (seconds: number, options: FormatDurationOptions =
   return `${minutesText}:${padZero(remainingSeconds)}`
 }
 
+/** 视频元信息文本（文件大小 + 时长） */
+export const formatVideoMeta = (size?: number, durationMs?: number): string => {
+  const duration = Number(durationMs)
+  return [formatBytes(size ?? 0), duration > 0 ? formatDuration(duration / 1000) : ''].filter(Boolean).join(' · ')
+}
+
 /** 文件图标映射关系表 */
 const fileSuffixMap: Record<string, string> = {
   jpg: 'jpg',

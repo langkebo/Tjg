@@ -236,6 +236,27 @@ describe('fileDownload store', () => {
     })
   })
 
+  it('下载失败 toast 不直接暴露 M_UNKNOWN 502 原始错误', async () => {
+    const transportError = Object.assign(new Error('M_UNKNOWN (HTTP 502 Bad Gateway)'), {
+      errcode: 'M_UNKNOWN',
+      httpStatus: 502
+    })
+    downloadFileBytesMock.mockRejectedValueOnce(transportError).mockResolvedValueOnce(new ArrayBuffer(4))
+    const store = useFileDownloadStore()
+
+    const failed = await store.downloadFile('https://media.test/e.bin', 'e.bin')
+
+    expect(failed).toBeNull()
+    expect(showFeedbackMock).toHaveBeenCalledWith('文件下载失败: 网关错误，请稍后重试', 'error')
+    expect(store.getFileStatus('https://media.test/e.bin')).toMatchObject({
+      status: 'failed',
+      error: '网关错误，请稍后重试'
+    })
+
+    const retried = await store.downloadFile('https://media.test/e.bin', 'e.bin')
+    expect(retried).toBe('/abs/chat-files/e.bin')
+  })
+
   it('签名媒体下载失败时标记 failed 并允许重试', async () => {
     downloadSignedBytesMock
       .mockRejectedValueOnce(new Error('signed expired'))

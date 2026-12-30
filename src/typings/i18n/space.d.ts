@@ -33,6 +33,11 @@ export type Messages = {
   "engagement_all": "全部",
   "engagement_unread": "未读",
   "engagement_mention": "提及",
+  "engagement_invite": "邀请",
+  "active_filter_search": "搜索：{keyword}",
+  "active_filter_type": "类型：{label}",
+  "active_filter_engagement": "互动：{label}",
+  "clear_filters": "清除筛选",
   "type_group": "群聊",
   "type_single": "单人",
   "details_empty_description": "从左侧列表选择空间后，这里会显示空间的详细信息和操作。",
@@ -215,6 +220,11 @@ export type KeyPaths =
   | "space.engagement_all"
   | "space.engagement_unread"
   | "space.engagement_mention"
+  | "space.engagement_invite"
+  | "space.active_filter_search"
+  | "space.active_filter_type"
+  | "space.active_filter_engagement"
+  | "space.clear_filters"
   | "space.type_group"
   | "space.type_single"
   | "space.details_empty_description"

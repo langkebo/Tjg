@@ -72,7 +72,7 @@ export function useMsgInputDirectSend(ctx: DirectSendContext) {
     try {
       const msg = {
         type: MsgEnum.VOICE,
-        url: `asset://${voiceData.localPath}`,
+        url: '',
         size: voiceData.size,
         duration: voiceData.duration,
         filename: voiceData.filename,
@@ -81,7 +81,8 @@ export function useMsgInputDirectSend(ctx: DirectSendContext) {
       const tempMsgId = 'T' + Date.now().toString()
 
       const messageBody: VoiceBody = {
-        url: msg.url,
+        url: '',
+        localPath: voiceData.localPath,
         size: msg.size,
         second: Math.round(msg.duration),
         fileName: msg.filename,

@@ -71,17 +71,32 @@ async fn generate_thumbnail_macos(
         )));
     }
 
-    // 使用 macOS 系统的 qlmanage 工具生成缩略图
+    // 每次生成使用独立的临时输出目录，避免同名视频或并发上传命中旧缩略图
     let temp_dir = std::env::temp_dir();
+    let unique_seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let output_dir = temp_dir.join(format!(
+        "tjg-video-thumb-{}-{}",
+        std::process::id(),
+        unique_seed
+    ));
+    fs::create_dir_all(&output_dir).map_err(|e| {
+        tauri::Error::Io(std::io::Error::other(format!(
+            "failed to create thumbnail output dir: {}",
+            e
+        )))
+    })?;
 
     // 使用 qlmanage 生成缩略图
-    let output = Command::new("qlmanage")
+    let output = Command::new("/usr/bin/qlmanage")
         .args([
             "-t",
             "-s",
             "300", // 缩略图大小
             "-o",
-            temp_dir.to_str().ok_or_else(|| {
+            output_dir.to_str().ok_or_else(|| {
                 tauri::Error::Io(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "Invalid temp directory path",
@@ -98,6 +113,7 @@ async fn generate_thumbnail_macos(
         })?;
 
     if !output.status.success() {
+        let _ = fs::remove_dir_all(&output_dir);
         return Err(tauri::Error::Io(std::io::Error::other(format!(
             "qlmanage failed: {}",
             String::from_utf8_lossy(&output.stderr)
@@ -110,13 +126,11 @@ async fn generate_thumbnail_macos(
         .and_then(|s| s.to_str())
         .unwrap_or("video");
 
-    // 列出临时目录中的所有文件来找缩略图
     let mut generated_thumbnail = None;
-    if let Ok(entries) = fs::read_dir(&temp_dir) {
+    if let Ok(entries) = fs::read_dir(&output_dir) {
         for entry in entries {
             if let Ok(entry) = entry
                 && let Some(name) = entry.file_name().to_str()
-                && name.contains(video_file_stem)
                 && name.ends_with(".png")
             {
                 generated_thumbnail = Some(entry.path());
@@ -129,10 +143,11 @@ async fn generate_thumbnail_macos(
         path
     } else {
         // 如果没找到，尝试默认路径
-        let default_path = temp_dir.join(format!("{}.png", video_file_stem));
+        let default_path = output_dir.join(format!("{}.png", video_file_stem));
         if default_path.exists() {
             default_path
         } else {
+            let _ = fs::remove_dir_all(&output_dir);
             return Err(tauri::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 format!(
@@ -187,10 +202,11 @@ async fn generate_thumbnail_macos(
     // 转换为 base64
     let base64_string = general_purpose::STANDARD.encode(&jpeg_data);
 
-    // 清理临时文件
+    // 清理临时文件与输出目录
     let _ = tokio::fs::remove_file(&thumbnail_path).await;
+    let _ = tokio::fs::remove_dir_all(&output_dir).await;
 
-    // 获取视频时长（使用 mdls 命令）
+    // 获取视频时长（优先 avmediainfo，失败回退 mdls）
     let duration = get_video_duration_macos(video_path).await.unwrap_or(0.0);
 
     Ok(VideoThumbnailInfo {
@@ -203,22 +219,81 @@ async fn generate_thumbnail_macos(
 }
 
 #[cfg(target_os = "macos")]
+fn parse_avmediainfo_duration(output: &str) -> Option<f64> {
+    for line in output.lines() {
+        let Some(rest) = line.trim().strip_prefix("Duration:") else {
+            continue;
+        };
+        let token = rest.split_whitespace().next()?;
+        let duration = token.parse::<f64>().ok()?;
+        if duration.is_finite() && duration > 0.0 {
+            return Some(duration);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn parse_mdls_duration(output: &str) -> Option<f64> {
+    let duration_str = output.split('=').nth(1)?.trim();
+    let duration = duration_str.parse::<f64>().ok()?;
+    if duration.is_finite() && duration > 0.0 {
+        Some(duration)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
 async fn get_video_duration_macos(video_path: &str) -> Option<f64> {
-    let output = Command::new("mdls")
+    // avmediainfo 直接读取文件头，不依赖 Spotlight 索引，适用于缓存目录与临时文件
+    if let Ok(output) = Command::new("/usr/bin/avmediainfo")
+        .arg(video_path)
+        .output()
+        && output.status.success()
+        && let Some(duration) = parse_avmediainfo_duration(&String::from_utf8_lossy(&output.stdout))
+    {
+        return Some(duration);
+    }
+
+    let output = Command::new("/usr/bin/mdls")
         .args(["-name", "kMDItemDurationSeconds", video_path])
         .output()
         .ok()?;
 
     if output.status.success() {
-        let output_str = String::from_utf8_lossy(&output.stdout);
-        // 解析输出格式: "kMDItemDurationSeconds = 123.456"
-        if let Some(duration_str) = output_str.split('=').nth(1) {
-            duration_str.trim().parse().ok()
-        } else {
-            None
-        }
+        parse_mdls_duration(&String::from_utf8_lossy(&output.stdout))
     } else {
         None
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_duration_from_avmediainfo_output() {
+        let output = "Duration: 2.000 seconds (2000/1000)\n";
+        assert_eq!(parse_avmediainfo_duration(output), Some(2.0));
+    }
+
+    #[test]
+    fn ignores_invalid_avmediainfo_duration() {
+        assert_eq!(parse_avmediainfo_duration("Duration: invalid\n"), None);
+        assert_eq!(parse_avmediainfo_duration("no duration here\n"), None);
+    }
+
+    #[test]
+    fn parses_duration_from_mdls_output() {
+        assert_eq!(
+            parse_mdls_duration("kMDItemDurationSeconds = 12.5\n"),
+            Some(12.5)
+        );
+        assert_eq!(
+            parse_mdls_duration("kMDItemDurationSeconds = (null)\n"),
+            None
+        );
     }
 }
 

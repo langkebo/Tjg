@@ -100,6 +100,14 @@ describe('matrixConstants', () => {
       expect(isMessageEventType(MatrixEventType.ROOM_ENCRYPTED)).toBe(true)
     })
 
+    it('m.beacon_info 返回 true', () => {
+      expect(isMessageEventType(MatrixEventType.BEACON_INFO)).toBe(true)
+    })
+
+    it('org.matrix.msc3672.beacon_info 返回 true', () => {
+      expect(isMessageEventType(MatrixEventType.BEACON_INFO_UNSTABLE)).toBe(true)
+    })
+
     it('m.room.member 返回 false', () => {
       expect(isMessageEventType(MatrixEventType.ROOM_MEMBER)).toBe(false)
     })

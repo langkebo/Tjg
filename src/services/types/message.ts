@@ -65,6 +65,8 @@ export type VideoBody = {
   size: number
   url: string
   filename: string
+  /** 视频时长（毫秒） */
+  duration?: number
   thumbSize?: number
   thumbWidth?: number
   thumbHeight?: number

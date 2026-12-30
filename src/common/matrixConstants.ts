@@ -16,7 +16,9 @@ export const MatrixEventType = {
   REACTION: 'm.reaction',
   KEY_VERIFICATION_START: 'm.key.verification.start',
   KEY_VERIFICATION_DONE: 'm.key.verification.done',
-  KEY_VERIFICATION_CANCEL: 'm.key.verification.cancel'
+  KEY_VERIFICATION_CANCEL: 'm.key.verification.cancel',
+  BEACON_INFO: 'm.beacon_info',
+  BEACON_INFO_UNSTABLE: 'org.matrix.msc3672.beacon_info'
 } as const
 
 // m.room.create 事件的 content.type：标识房间用途，缺省即普通聊天房间
@@ -68,5 +70,10 @@ export const MatrixBurnDuration = {
 export const ERROR_CLIENT_NOT_INITIALIZED_EN = 'Matrix client not initialized'
 
 export function isMessageEventType(eventType: string): boolean {
-  return eventType === MatrixEventType.ROOM_MESSAGE || eventType === MatrixEventType.ROOM_ENCRYPTED
+  return (
+    eventType === MatrixEventType.ROOM_MESSAGE ||
+    eventType === MatrixEventType.ROOM_ENCRYPTED ||
+    eventType === MatrixEventType.BEACON_INFO ||
+    eventType === MatrixEventType.BEACON_INFO_UNSTABLE
+  )
 }

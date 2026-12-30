@@ -232,6 +232,7 @@ export async function processGenericPathFile(
     const isEncrypted = await cryptoSDKAdapter.requireRoomEncryptionState(targetRoomId)
     if (hooks?.signal?.aborted) throw createUploadAbortedError()
 
+    let thumbUrl = ''
     if (isEncrypted) {
       // file.path 可能是两种来源，均可通过收窄后的 fs:read-files scope：
       //  1. dialog open() 选中的原始路径 —— Tauri v2 会自动把选中文件加入 fs scope；
@@ -242,6 +243,14 @@ export async function processGenericPathFile(
       cleanup()
       messageBody.encryptedFile = result.encryptedFile
       messageBody.url = result.contentUri
+      if (videoInfo?.thumbnail) {
+        try {
+          const thumbnailUpload = await matrixMediaService.uploadEncryptedFile(videoInfo.thumbnail)
+          messageBody.thumbnailEncryptedFile = thumbnailUpload.encryptedFile
+        } catch (error) {
+          logger.warn('视频缩略图加密上传失败，按无缩略图发送:', error)
+        }
+      }
     } else {
       const { uploadUrl, downloadUrl, config } = await messageStrategy.uploadFile(msg.path, {
         provider: UploadProviderEnum.DEFAULT
@@ -253,6 +262,14 @@ export async function processGenericPathFile(
       } as Record<string, unknown>)
       cleanup()
       messageBody.url = uploadedUrl || downloadUrl
+      if (videoInfo?.thumbnail) {
+        try {
+          const thumbnailResult = await matrixMediaService.uploadFile(videoInfo.thumbnail)
+          thumbUrl = thumbnailResult.contentUri
+        } catch (error) {
+          logger.warn('视频缩略图上传失败，按无缩略图发送:', error)
+        }
+      }
     }
 
     delete (messageBody as Record<string, unknown>).path
@@ -261,7 +278,7 @@ export async function processGenericPathFile(
       msgType === MsgEnum.IMAGE
         ? await withImageInfo(messageBody, file)
         : msgType === MsgEnum.VIDEO && videoInfo
-          ? withVideoInfo(messageBody, videoInfo)
+          ? withVideoInfo(messageBody, videoInfo, thumbUrl)
           : messageBody
 
     chatStore.updateMsg({

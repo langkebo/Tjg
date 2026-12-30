@@ -616,6 +616,36 @@ describe('MatrixEventService', () => {
       expect(room.fetchRoomThreads).toHaveBeenCalledTimes(1)
     })
 
+    it('历史加载保留信标事件并转换为 BEACON 消息（m.beacon_info / msc3672 不稳定名）', async () => {
+      vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
+      const beaconEvents = [
+        {
+          event_id: 'event-beacon-stable',
+          sender: '@alice:e',
+          type: 'm.beacon_info',
+          state_key: '@alice:e',
+          origin_server_ts: 1700000000000,
+          content: { description: '实时位置共享', live: true, timeout: 3600000, 'm.ts': 1700000000000 }
+        },
+        {
+          event_id: 'event-beacon-unstable',
+          sender: '@alice:e',
+          type: 'org.matrix.msc3672.beacon_info',
+          state_key: '@alice:e',
+          origin_server_ts: 1700000001000,
+          content: { description: '实时位置共享', live: true, timeout: 3600000, 'org.matrix.msc3488.ts': 1700000001000 }
+        }
+      ]
+      const createMessagesRequest = vi.fn().mockResolvedValueOnce({ chunk: beaconEvents, end: 'token' })
+      vi.mocked(matrixClientService.getClient).mockReturnValue(makeHistoryClient(createMessagesRequest))
+
+      const result = await matrixEventService.getPagedRoomMessages('!room:e', 20, '')
+
+      expect(result.messages).toHaveLength(2)
+      expect(result.messages.map((m) => m.message.type)).toEqual([MsgEnum.BEACON, MsgEnum.BEACON])
+      expect(result.messages[0].message.body).toMatchObject({ description: '实时位置共享', isLive: true })
+    })
+
     it('/messages 返回的加密事件在转换前补解密，不产出空白气泡', async () => {
       vi.mocked(matrixRoomQueryService.getRoom).mockResolvedValue(makeRoom())
       const encryptedRaw = {

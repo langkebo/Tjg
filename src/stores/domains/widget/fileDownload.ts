@@ -5,7 +5,7 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { StoresEnum } from '@/enums'
 import type { MatrixEncryptedAttachmentLike } from '@/services/matrix/crypto/MatrixAttachmentDecryptionService'
 import { matrixMediaService } from '@/services/matrix/media/MatrixMediaService'
-import { parseSignedMediaUrl } from '@/services/matrix/media/mediaDownloadHelpers'
+import { formatDownloadErrorMessage, parseSignedMediaUrl } from '@/services/matrix/media/mediaDownloadHelpers'
 import type { FilesMeta } from '@/services/types'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { useUserStore } from '@/stores/domains/user/user'
@@ -296,10 +296,9 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
 
         updateFileStatus(fileUrl, {
           status: 'failed',
-          error: error instanceof Error ? error.message : '下载失败'
+          error: formatDownloadErrorMessage(error)
         })
-
-        showFeedback(`文件下载失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error')
+        showFeedback(`文件下载失败: ${formatDownloadErrorMessage(error)}`, 'error')
         return null
       }
     })
@@ -368,10 +367,9 @@ export const useFileDownloadStore = defineStore(StoresEnum.FILE_DOWNLOAD, () => 
 
         updateFileStatus(fileUrl, {
           status: 'failed',
-          error: error instanceof Error ? error.message : '下载失败'
+          error: formatDownloadErrorMessage(error)
         })
-
-        showFeedback(`文件下载失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error')
+        showFeedback(`文件下载失败: ${formatDownloadErrorMessage(error)}`, 'error')
         return null
       }
     })
