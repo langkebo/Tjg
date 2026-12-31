@@ -9,7 +9,7 @@ import { ensureCallMediaPermissions } from '@/utils/microphonePermission'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { CallEvent } from '../sdkRuntimeConstants'
 import * as voipDiag from './voipDiagnostics'
-import { buildIncomingCallInfo, getCallById } from './voipHelpers'
+import { buildIncomingCallInfo, findCallInviteEventId, getCallById, hydrateIncomingCall } from './voipHelpers'
 import { resolveCallState } from './voipState'
 import type { CallInfo, CallOptions, ClientCallEventSource, VoIPCall, VoIPCallFeed } from './voipTypes'
 
@@ -31,14 +31,11 @@ class MatrixVoIPService extends BaseMatrixService {
   private readonly hangupCallListener = (call: VoIPCall) => this.handleCallHangup(call)
   private readonly replacedCallListener = (newCall: VoIPCall, oldCall: VoIPCall) =>
     this.handleCallReplaced(newCall, oldCall)
-
   /** 注册来电回调：收到 Call.incoming 时通知 UI 层创建来电窗口 */
   setIncomingCallCallback(callback: (callInfo: CallInfo) => void): void {
     this.incomingCallCallback = callback
   }
-
   // ── 初始化 ──
-
   /** 绑定客户端的通话事件；客户端变更时先解绑旧客户端并重置运行时状态。 */
   async initialize(): Promise<void> {
     let client: MatrixClient
@@ -87,12 +84,11 @@ class MatrixVoIPService extends BaseMatrixService {
     this.callMediaState.clear()
     this.callAudioQualityPreferences.clear()
   }
-
   // ── 通话事件处理 ──
-
   private handleIncomingCall(call: VoIPCall): void {
     logger.info(`[VoIP] 收到来电: ${call.callId}`)
     const callInfo = buildIncomingCallInfo(call)
+    callInfo.inviteEventId = findCallInviteEventId(this.observedClient, call.roomId, call.callId)
     this.calls.set(call.callId, callInfo)
     // 来电与去电走同一套每通话事件（state/feeds_changed/hangup/error），
     // 否则接听后 feeds 与 connected 状态都不会下发。
@@ -127,17 +123,13 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
-  /**
-   * 向指定房间发起通话；`placeCall(audio, video)` 由 SDK 内部采集本地媒体，切勿传入 MediaStream。
-   * 成功返回新建通话的 callId。
-   */
+  /** 向指定房间发起通话，`placeCall(audio, video)` 由 SDK 内部采集本地媒体，成功返回 callId。 */
   async startCall(roomId: string, options: CallOptions): Promise<string> {
     try {
       await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
       const client = await this.getReadyClient()
       const call = client.createCall(roomId, undefined, { audio: options.audio, video: options.video })
       if (!call) throw new Error(this.t('matrix_error.media.voip_call_creation_failed'))
-
       const callId = call.callId
       this.calls.set(callId, {
         callId,
@@ -160,6 +152,15 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
+  /** 独立通话窗口等待客户端就绪后，把主窗口收到的来电重放进本窗口 SDK。 */
+  async ensureIncomingCall(callId: string, roomId: string, inviteEventId?: string): Promise<void> {
+    const client = await this.getReadyClient()
+    await this.initialize()
+    await hydrateIncomingCall(client, callId, roomId, inviteEventId)
+    const call = getCallById(callId, client)
+    if (call && !this.calls.has(callId)) this.handleIncomingCall(call)
+  }
+
   /** 接听来电；`answer(audio, video)` 由 SDK 内部采集本地媒体，通话不存在时抛出异常。 */
   async answerCall(callId: string, options: CallOptions = { audio: true, video: false }): Promise<void> {
     try {
@@ -167,7 +168,6 @@ class MatrixVoIPService extends BaseMatrixService {
       const client = await this.getReadyClient()
       const call = getCallById(callId, client)
       if (!call) throw new Error(this.t('matrix_error.media.voip_call_not_found', { callId }))
-
       const callInfo = this.calls.get(callId)
       if (callInfo) {
         callInfo.state = 'connecting'

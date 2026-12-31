@@ -215,6 +215,23 @@ describe('useWindow', () => {
     expect(parentSetEnabledMock).toHaveBeenCalledWith(true)
   })
 
+  it('createRtcCallWindow 把 callId 与 inviteEventId 写入通话窗口 query', async () => {
+    const { createRtcCallWindow } = useWindow()
+    await createRtcCallWindow(
+      true,
+      '@alice:example.com',
+      '!room:example.com',
+      CallTypeEnum.AUDIO,
+      'call-1',
+      '$invite-1'
+    )
+
+    const url = createdWindows[0]?.options.url as string
+    const query = new URLSearchParams(url.split('?')[1])
+    expect(query.get('callId')).toBe('call-1')
+    expect(query.get('inviteEventId')).toBe('$invite-1')
+  })
+
   it('暴露 useWindow 基本 API', () => {
     const hook = useWindow()
     expect(hook).toHaveProperty('createWebviewWindow')

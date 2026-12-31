@@ -6,8 +6,10 @@ import { useVoIPCallFlow } from '../useVoIPCallFlow'
 
 const {
   getActiveCallsMock,
+  ensureIncomingCallMock,
   onCallUpdateMock,
   answerCallMock,
+  rejectCallMock,
   startCallMock,
   hangupCallMock,
   toggleScreenshareMock,
@@ -18,11 +20,13 @@ const {
   return {
     handlers,
     getActiveCallsMock: vi.fn(),
+    ensureIncomingCallMock: vi.fn().mockResolvedValue(undefined),
     onCallUpdateMock: vi.fn((_callId: string, handler: (info: CallInfo) => void) => {
       handlers.push(handler)
       return () => {}
     }),
     answerCallMock: vi.fn().mockResolvedValue(undefined),
+    rejectCallMock: vi.fn().mockResolvedValue(undefined),
     startCallMock: vi.fn().mockResolvedValue('call-started'),
     hangupCallMock: vi.fn().mockResolvedValue(undefined),
     toggleScreenshareMock: vi.fn().mockResolvedValue(false),
@@ -45,9 +49,10 @@ vi.mock('@/utils/Logger', () => ({
 vi.mock('@/services/matrix/media/MatrixVoIPService', () => ({
   matrixVoIPService: {
     getActiveCalls: getActiveCallsMock,
+    ensureIncomingCall: ensureIncomingCallMock,
     onCallUpdate: onCallUpdateMock,
     answerCall: answerCallMock,
-    rejectCall: vi.fn(),
+    rejectCall: rejectCallMock,
     hangupCall: hangupCallMock,
     startCall: startCallMock,
     toggleMute: vi.fn(),
@@ -78,6 +83,12 @@ describe('useVoIPCallFlow 来电初始化', () => {
     hangupCallMock.mockReset()
     hangupCallMock.mockResolvedValue(undefined)
     getActiveCallsMock.mockReturnValue([ringingCall])
+    ensureIncomingCallMock.mockReset()
+    ensureIncomingCallMock.mockResolvedValue(undefined)
+    answerCallMock.mockReset()
+    answerCallMock.mockResolvedValue(undefined)
+    rejectCallMock.mockReset()
+    rejectCallMock.mockResolvedValue(undefined)
   })
 
   it('initialCallId 命中既有通话时立即进入来电态', () => {
@@ -149,6 +160,89 @@ describe('useVoIPCallFlow 来电初始化', () => {
     await flow!.answerCall()
 
     expect(answerCallMock).toHaveBeenCalledWith('call-1', undefined)
+  })
+
+  it('独立通话窗口缺少本地通话对象时，按透传信息重建来电', async () => {
+    getActiveCallsMock.mockReturnValue([])
+    let flow: ReturnType<typeof useVoIPCallFlow> | null = null
+    const Harness = defineComponent({
+      setup() {
+        flow = useVoIPCallFlow({
+          initialCallId: 'call-1',
+          initialRoomId: '!room:example.com',
+          initialInviteEventId: '$invite-1'
+        })
+        return () => null
+      }
+    })
+    mount(Harness)
+    await flushPromises()
+
+    expect(flow!.callId.value).toBe('call-1')
+    expect(ensureIncomingCallMock).toHaveBeenCalledWith('call-1', '!room:example.com', '$invite-1')
+  })
+
+  it('重建来电完成前点击接听时必须等待，随后再调用服务层接听', async () => {
+    getActiveCallsMock.mockReturnValue([])
+    let resolveHydrate: () => void = () => {}
+    ensureIncomingCallMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveHydrate = resolve
+      })
+    )
+    let flow: ReturnType<typeof useVoIPCallFlow> | null = null
+    const Harness = defineComponent({
+      setup() {
+        flow = useVoIPCallFlow({
+          initialCallId: 'call-1',
+          initialRoomId: '!room:example.com',
+          initialInviteEventId: '$invite-1'
+        })
+        return () => null
+      }
+    })
+    mount(Harness)
+
+    const pending = flow!.answerCall(undefined, { audio: true, video: false })
+    await Promise.resolve()
+    expect(answerCallMock).not.toHaveBeenCalled()
+
+    resolveHydrate()
+    await pending
+
+    expect(answerCallMock).toHaveBeenCalledWith('call-1', { audio: true, video: false })
+    expect(flow!.isIncoming.value).toBe(false)
+  })
+
+  it('重建来电完成前点击拒接时同样等待，避免静默无效', async () => {
+    getActiveCallsMock.mockReturnValue([])
+    let resolveHydrate: () => void = () => {}
+    ensureIncomingCallMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveHydrate = resolve
+      })
+    )
+    let flow: ReturnType<typeof useVoIPCallFlow> | null = null
+    const Harness = defineComponent({
+      setup() {
+        flow = useVoIPCallFlow({
+          initialCallId: 'call-1',
+          initialRoomId: '!room:example.com',
+          initialInviteEventId: '$invite-1'
+        })
+        return () => null
+      }
+    })
+    mount(Harness)
+
+    const pending = flow!.rejectCall()
+    await Promise.resolve()
+    expect(rejectCallMock).not.toHaveBeenCalled()
+
+    resolveHydrate()
+    await pending
+
+    expect(rejectCallMock).toHaveBeenCalledWith('call-1')
   })
 })
 

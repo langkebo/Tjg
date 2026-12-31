@@ -5,14 +5,31 @@ import { CallTypeEnum, MittEnum } from '@/enums'
 import type { CallInfo } from '@/services/matrix/media/MatrixVoIPService'
 import { useVoIPIncomingCall } from '../useVoIPIncomingCall'
 
-const { setIncomingCallCallbackMock, createRtcCallWindowMock, emitMock, isDesktopMock, isNonMatrixWindowMock } =
-  vi.hoisted(() => ({
-    setIncomingCallCallbackMock: vi.fn(),
-    createRtcCallWindowMock: vi.fn().mockResolvedValue(undefined),
-    emitMock: vi.fn(),
-    isDesktopMock: vi.fn(() => false),
-    isNonMatrixWindowMock: vi.fn(() => false)
-  }))
+const {
+  setIncomingCallCallbackMock,
+  createRtcCallWindowMock,
+  emitMock,
+  isDesktopMock,
+  isNonMatrixWindowMock,
+  getCurrentWindowMock,
+  hasTauriRuntimeMock
+} = vi.hoisted(() => ({
+  setIncomingCallCallbackMock: vi.fn(),
+  createRtcCallWindowMock: vi.fn().mockResolvedValue(undefined),
+  emitMock: vi.fn(),
+  isDesktopMock: vi.fn(() => false),
+  isNonMatrixWindowMock: vi.fn(() => false),
+  getCurrentWindowMock: vi.fn(() => ({ label: 'home' })),
+  hasTauriRuntimeMock: vi.fn(() => false)
+}))
+
+vi.mock('@tauri-apps/api/webviewWindow', () => ({
+  WebviewWindow: { getCurrent: getCurrentWindowMock }
+}))
+
+vi.mock('@/utils/AppHarness', () => ({
+  hasTauriRuntime: hasTauriRuntimeMock
+}))
 
 vi.mock('@/services/matrix/media/MatrixVoIPService', () => ({
   matrixVoIPService: { setIncomingCallCallback: setIncomingCallCallbackMock }
@@ -40,6 +57,7 @@ const callInfo: CallInfo = {
   isVideo: true,
   isGroup: false,
   state: 'ringing',
+  inviteEventId: '$invite-1',
   participants: [
     { userId: '@alice:example.com', displayName: 'Alice', isMuted: false, isVideoMuted: false, isSpeaking: false }
   ]
@@ -63,6 +81,8 @@ describe('useVoIPIncomingCall', () => {
     vi.clearAllMocks()
     isDesktopMock.mockReturnValue(false)
     isNonMatrixWindowMock.mockReturnValue(false)
+    hasTauriRuntimeMock.mockReturnValue(false)
+    getCurrentWindowMock.mockReturnValue({ label: 'home' })
   })
 
   afterEach(() => {
@@ -88,9 +108,22 @@ describe('useVoIPIncomingCall', () => {
       true,
       '@alice:example.com',
       '!room:example.com',
-      CallTypeEnum.VIDEO
+      CallTypeEnum.VIDEO,
+      'call-1',
+      '$invite-1'
     )
     expect(emitMock).not.toHaveBeenCalled()
+  })
+
+  it('来电重建后的 Call.incoming 在通话窗口内不再重复创建窗口', async () => {
+    isDesktopMock.mockReturnValue(true)
+    hasTauriRuntimeMock.mockReturnValue(true)
+    getCurrentWindowMock.mockReturnValue({ label: 'rtcCall' })
+    const handler = await mountAndGetHandler()
+    await handler(callInfo)
+    await flushPromises()
+
+    expect(createRtcCallWindowMock).not.toHaveBeenCalled()
   })
 
   it('参与者缺失时跳过，不派发也不建窗', async () => {

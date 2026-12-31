@@ -67,7 +67,9 @@ export function createRtcWindowManager(deps: RtcWindowManagerDeps) {
     isIncoming: boolean,
     remoteUserId: string,
     roomId: string,
-    callType: CallTypeEnum
+    callType: CallTypeEnum,
+    callId?: string,
+    inviteEventId?: string
   ) => {
     // 通话窗口使用固定 label `rtcCall`，同一时间只支持一路通话；
     // 已有通话窗口时不再创建，明确提示并聚焦旧窗口，避免新来电被静默吞掉（L-07）。
@@ -102,7 +104,9 @@ export function createRtcWindowManager(deps: RtcWindowManagerDeps) {
         remoteUserId,
         roomId: roomId,
         callType,
-        isIncoming
+        isIncoming,
+        ...(callId ? { callId } : {}),
+        ...(inviteEventId ? { inviteEventId } : {})
       }
     )
   }

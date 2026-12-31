@@ -10,6 +10,7 @@ const logger = createLogger('useVoIPCallFlow')
 interface UseVoIPCallFlowOptions {
   initialCallId?: string
   initialRoomId?: string
+  initialInviteEventId?: string
 }
 
 /**
@@ -35,6 +36,8 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
   const isIncomingCall = ref(false)
 
   let unsubscribeCallUpdate: (() => void) | null = null
+  // 独立通话窗口重建来电的 Promise，接听/拒接前必须等待它完成
+  let hydration: Promise<void> | null = null
   // 页面卸载后异步操作才完成时，必须回收已在服务层创建的通话，避免幽灵通话
   let disposed = false
 
@@ -62,6 +65,21 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
     })
   }
 
+  const hydrateIncomingCall = (): Promise<void> => {
+    const id = callId.value
+    if (!id) return Promise.resolve()
+    if (hydration) return hydration
+    hydration = matrixVoIPService
+      .ensureIncomingCall(id, roomId.value, options.initialInviteEventId)
+      .catch((err) => {
+        logger.error('hydrateIncomingCall failed', err)
+      })
+      .finally(() => {
+        hydration = null
+      })
+    return hydration
+  }
+
   // 外部已建好通话（如来电透传 callId）时必须先种子 callInfo：
   // 来电已经处于 ringing，不会再有 notifyCallUpdate 触发，否则页面会误判为去电响铃。
   if (callId.value) {
@@ -70,6 +88,7 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
     callInfo.value = existing ?? null
     isVideoEnabled.value = !!existing?.isVideo
     subscribeCallUpdate()
+    if (!existing) void hydrateIncomingCall()
   }
 
   const startCall = async (targetRoomId: string, callOptions: CallOptions): Promise<boolean> => {
@@ -109,6 +128,7 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
     loading.value = true
     lastError.value = null
     try {
+      if (hydration) await hydration
       await matrixVoIPService.answerCall(id, callOptions)
       if (disposed) {
         void matrixVoIPService.hangupCall(id).catch((err) => logger.warn('answerCall hangup after unmount failed', err))
@@ -135,6 +155,7 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
     const id = targetCallId ?? callId.value
     if (!id) return false
     try {
+      if (hydration) await hydration
       await matrixVoIPService.rejectCall(id)
       return true
     } catch (err) {
@@ -150,6 +171,7 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
     if (!id) return
     loading.value = true
     try {
+      if (hydration) await hydration
       await matrixVoIPService.hangupCall(id)
     } catch (err) {
       logger.error('hangup failed', err)

@@ -48,7 +48,7 @@ describe('MatrixVoIPService', () => {
     oldListeners.get('Call.incoming')?.({
       callId: 'old-call',
       roomId: '!old:example.com',
-      isVideo: false,
+      type: 'voice',
       on: vi.fn()
     })
 
@@ -67,6 +67,70 @@ describe('MatrixVoIPService', () => {
     expect(matrixVoIPService.getActiveCalls()).toEqual([])
   })
 
+  it('独立窗口可在手机接听前按透传 callId 重建来电', async () => {
+    const calls = new Map<string, unknown>()
+    const listeners = new Map<string, (...args: unknown[]) => void>()
+    const handleCallEvent = vi.fn(async (event: { getContent: () => { call_id: string } }) => {
+      const callId = event.getContent().call_id
+      const created = {
+        callId,
+        roomId: '!incoming:example.com',
+        type: 'video',
+        on: vi.fn(),
+        off: vi.fn()
+      }
+      calls.set(callId, created)
+      listeners.get('Call.incoming')?.(created)
+    })
+    const client = {
+      callEventHandler: { calls, handleCallEvent },
+      on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+        listeners.set(event, handler)
+      }),
+      off: vi.fn(),
+      getRoom: vi.fn(() => undefined),
+      fetchRoomEvent: vi.fn().mockResolvedValue({
+        type: 'm.call.invite',
+        sender: '@alice:example.com',
+        origin_server_ts: Date.now(),
+        content: { call_id: 'incoming-1', lifetime: 60000, version: '1', offer: { type: 'offer', sdp: 'v=0' } }
+      }),
+      decryptEventIfNeeded: vi.fn().mockResolvedValue(undefined)
+    }
+    vi.mocked(matrixClientService.getClient).mockReturnValue(client as unknown as MatrixClient)
+    await matrixVoIPService.initialize()
+
+    await matrixVoIPService.ensureIncomingCall('incoming-1', '!incoming:example.com', '$invite-1')
+
+    expect(handleCallEvent).toHaveBeenCalledTimes(1)
+    expect(client.fetchRoomEvent).toHaveBeenCalledWith('!incoming:example.com', '$invite-1')
+    expect(matrixVoIPService.getActiveCalls().map((call) => call.callId)).toContain('incoming-1')
+  })
+
+  it('SDK 已有来电实例但服务层未登记时补登记', async () => {
+    const existing = {
+      callId: 'incoming-2',
+      roomId: '!incoming:example.com',
+      type: 'voice',
+      on: vi.fn(),
+      off: vi.fn()
+    }
+    const handleCallEvent = vi.fn()
+    const client = {
+      callEventHandler: { calls: new Map([['incoming-2', existing]]), handleCallEvent },
+      on: vi.fn(),
+      off: vi.fn()
+    }
+    vi.mocked(matrixClientService.getClient).mockReturnValue(client as unknown as MatrixClient)
+    await matrixVoIPService.initialize()
+
+    await matrixVoIPService.ensureIncomingCall('incoming-2', '!incoming:example.com')
+
+    expect(handleCallEvent).not.toHaveBeenCalled()
+    expect(matrixVoIPService.getActiveCalls().map((call) => call.callId)).toContain('incoming-2')
+    expect(existing.on).toHaveBeenCalledWith('feeds_changed', expect.any(Function))
+  })
+
   it('来电会为通话实例注册每通话事件处理器', async () => {
     const listeners = new Map<string, (...args: unknown[]) => void>()
     const client = {
@@ -82,7 +146,7 @@ describe('MatrixVoIPService', () => {
     const incomingCall = {
       callId: 'incoming-1',
       roomId: '!incoming:example.com',
-      isVideo: true,
+      type: 'video',
       on: vi.fn()
     }
     listeners.get('Call.incoming')?.(incomingCall)
@@ -120,7 +184,7 @@ describe('MatrixVoIPService media layer (SDK v40 契约)', () => {
     return {
       callId,
       roomId: '!room:example.com',
-      isVideo: true,
+      type: 'video',
       on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
         handlers.set(event, cb)
       }),

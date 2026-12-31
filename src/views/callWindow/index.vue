@@ -93,8 +93,7 @@ const timerManager = useTimerManager()
 
 // 1. 解析路由
 const routeInfo = parseCallRoute()
-const { roomId, callType, isReceiver } = routeInfo
-
+const { roomId, callType, isReceiver, callId, inviteEventId } = routeInfo
 // 2. Matrix VoIP 通话流程
 const {
   callInfo,
@@ -111,8 +110,10 @@ const {
   hangup: voipHangup,
   checkPermissions,
   checkAvailability
-} = useVoIPCallFlow({ initialRoomId: roomId })
-
+} = useVoIPCallFlow({
+  initialRoomId: roomId,
+  ...(callId ? { initialCallId: callId, ...(inviteEventId ? { initialInviteEventId: inviteEventId } : {}) } : {})
+})
 // 3. 通话状态（映射到旧接口兼容）
 const legacyConnectionStatus = ref<RTCCallStatus | undefined>()
 const callDuration = ref(0)
@@ -180,7 +181,6 @@ const { toggleMute } = useCallControls({
   isCallAccepted,
   connectionStatus
 })
-
 // ── 铃声管理 ──
 const BELL_URL = '/sound/tjg_bell.mp3'
 let bellAudio: HTMLAudioElement | null = null

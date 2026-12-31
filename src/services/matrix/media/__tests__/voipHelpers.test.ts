@@ -11,13 +11,16 @@ vi.mock('@/utils/Logger', () => ({
 }))
 
 import {
+  buildIncomingCallInfo,
   checkMediaPermissions,
   checkTurnAvailability,
   checkVoipAvailability,
+  findCallInviteEventId,
   getCallById,
   getCallStatsFromPeerConn,
   getMediaDeviceList,
   getTurnServerConfig,
+  hydrateIncomingCall,
   registerVoipCapabilityResolver
 } from '../voipHelpers'
 import type { VoIPCall } from '../voipTypes'
@@ -40,7 +43,7 @@ function createMockCall(overrides: Partial<VoIPCall> = {}): VoIPCall {
   return {
     callId: 'test-call-id',
     roomId: '!test-room:server',
-    isVideo: false,
+    type: 'voice',
     peerConn: undefined,
     on: vi.fn(),
     off: vi.fn(),
@@ -122,6 +125,112 @@ describe('voipHelpers', () => {
       const result = getCallById('call-1', client)
 
       expect(result).toBeUndefined()
+    })
+  })
+
+  describe('buildIncomingCallInfo', () => {
+    it('call.type 为 video 时 isVideo 为 true', () => {
+      const call = createMockCall({ type: 'video' })
+
+      const result = buildIncomingCallInfo(call)
+
+      expect(result.isVideo).toBe(true)
+    })
+
+    it('call.type 为 voice 时 isVideo 为 false', () => {
+      const call = createMockCall({ type: 'voice' })
+
+      const result = buildIncomingCallInfo(call)
+
+      expect(result.isVideo).toBe(false)
+    })
+  })
+
+  describe('findCallInviteEventId', () => {
+    it('从房间时间线中找到与 callId 匹配的 m.call.invite 事件 ID', () => {
+      const events = [
+        { getType: () => 'm.room.message', getId: () => '$message' },
+        {
+          getType: () => 'm.call.invite',
+          getContent: () => ({ call_id: 'other-call' }),
+          getId: () => '$other-invite'
+        },
+        {
+          getType: () => 'm.call.invite',
+          getContent: () => ({ call_id: 'call-1' }),
+          getId: () => '$invite-1'
+        }
+      ]
+      const client = {
+        getRoom: vi.fn(() => ({ getLiveTimeline: () => ({ getEvents: () => events }) }))
+      } as unknown as MatrixClient
+
+      expect(findCallInviteEventId(client, '!room:example.com', 'call-1')).toBe('$invite-1')
+    })
+
+    it('客户端缺少房间信息时返回 undefined', () => {
+      const client = {} as unknown as MatrixClient
+
+      expect(findCallInviteEventId(client, '!room:example.com', 'call-1')).toBeUndefined()
+    })
+  })
+
+  describe('hydrateIncomingCall', () => {
+    it('独立窗口无本地通话对象时拉取邀请事件并交给 SDK CallEventHandler 重放', async () => {
+      const calls = new Map<string, VoIPCall>()
+      const handleCallEvent = vi.fn(async (event: { getContent: () => { call_id: string } }) => {
+        const callId = event.getContent().call_id
+        calls.set(callId, createMockCall({ callId, roomId: '!room:example.com' }))
+      })
+      const rawInvite = {
+        event_id: '$invite-1',
+        room_id: '!room:example.com',
+        type: 'm.call.invite',
+        sender: '@alice:example.com',
+        origin_server_ts: Date.now(),
+        content: {
+          call_id: 'call-1',
+          lifetime: 60000,
+          version: '1',
+          offer: { type: 'offer', sdp: 'v=0' }
+        }
+      }
+      const client = {
+        callEventHandler: { calls, handleCallEvent },
+        getRoom: vi.fn(() => undefined),
+        fetchRoomEvent: vi.fn().mockResolvedValue(rawInvite),
+        decryptEventIfNeeded: vi.fn().mockResolvedValue(undefined)
+      } as unknown as MatrixClient
+
+      await hydrateIncomingCall(client, 'call-1', '!room:example.com', '$invite-1')
+
+      expect((client as unknown as { fetchRoomEvent: ReturnType<typeof vi.fn> }).fetchRoomEvent).toHaveBeenCalledWith(
+        '!room:example.com',
+        '$invite-1'
+      )
+      expect(handleCallEvent).toHaveBeenCalledTimes(1)
+      const replayed = (
+        handleCallEvent.mock.calls[0] as unknown as [{ getType: () => string; getContent: () => { call_id: string } }]
+      )[0]
+      expect(replayed?.getType()).toBe('m.call.invite')
+      expect(replayed?.getContent().call_id).toBe('call-1')
+    })
+
+    it('通话对象已存在时不重复拉取或重放邀请', async () => {
+      const existing = createMockCall({ callId: 'call-1' })
+      const handleCallEvent = vi.fn()
+      const fetchRoomEvent = vi.fn()
+      const client = {
+        callEventHandler: { calls: new Map([['call-1', existing]]), handleCallEvent },
+        getRoom: vi.fn(() => undefined),
+        fetchRoomEvent,
+        decryptEventIfNeeded: vi.fn().mockResolvedValue(undefined)
+      } as unknown as MatrixClient
+
+      await hydrateIncomingCall(client, 'call-1', '!room:example.com', '$invite-1')
+
+      expect(fetchRoomEvent).not.toHaveBeenCalled()
+      expect(handleCallEvent).not.toHaveBeenCalled()
     })
   })
 

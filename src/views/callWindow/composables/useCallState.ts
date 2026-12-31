@@ -23,7 +23,9 @@ export const parseCallRoute = () => {
     remoteUserId: (route.query.remoteUserId as string) || '',
     roomId: (route.query.roomId as string) || '',
     callType: resolveCallType(route.query.callType as string | null),
-    isReceiver
+    isReceiver,
+    callId: (route.query.callId as string) || '',
+    inviteEventId: (route.query.inviteEventId as string) || ''
   }
 }
 

@@ -5,7 +5,7 @@
  * TURN 服务器配置等纯函数。接收 MatrixClient 作为依赖。
  */
 
-import type { MatrixClient } from '@/services/matrix/sdk'
+import { type MatrixClient, MatrixEvent } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
 import type { CallInfo, CallStats, TurnServerConfig, VoIPCall } from './voipTypes'
 
@@ -22,10 +22,107 @@ type RTCStatsEntry = RTCStats & { [field: string]: unknown }
  * 此前代码误用 client.getCallHandler()（不存在），导致恒返回 undefined。
  */
 export function getCallById(callId: string, client: MatrixClient): VoIPCall | undefined {
+  const calls = getCallEventHandler(client)?.calls
+  return calls?.get(callId)
+}
+
+interface CallEventHandlerLike {
+  calls?: Map<string, VoIPCall>
+  handleCallEvent?: (event: MatrixEvent) => Promise<void>
+}
+
+function getCallEventHandler(client: MatrixClient): CallEventHandlerLike | undefined {
   const rawHandler = (client as { callEventHandler?: unknown }).callEventHandler
   if (!rawHandler || typeof rawHandler !== 'object') return undefined
-  const calls = (rawHandler as { calls?: Map<string, VoIPCall> }).calls
-  return calls?.get(callId)
+  return rawHandler as CallEventHandlerLike
+}
+
+function getEventList(client: MatrixClient | null | undefined, roomId: string): MatrixEvent[] {
+  if (!client || typeof client.getRoom !== 'function') return []
+  return client.getRoom(roomId)?.getLiveTimeline().getEvents() ?? []
+}
+
+function isMatchingInvite(event: MatrixEvent, callId: string): boolean {
+  return event.getType() === 'm.call.invite' && event.getContent<{ call_id?: string }>().call_id === callId
+}
+
+/**
+ * 从主窗口房间时间线中定位 m.call.invite 事件 ID。
+ * 独立 rtcCall 窗口需要该 ID 精确取回邀请事件并在本窗口的 SDK 中重建 MatrixCall。
+ */
+export function findCallInviteEventId(
+  client: MatrixClient | null | undefined,
+  roomId: string,
+  callId: string
+): string | undefined {
+  const events = getEventList(client, roomId)
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
+    if (isMatchingInvite(event, callId)) return event.getId() ?? undefined
+  }
+  return undefined
+}
+
+async function findInviteInTimeline(
+  client: MatrixClient,
+  roomId: string,
+  callId: string,
+  inviteEventId?: string
+): Promise<MatrixEvent | undefined> {
+  const events = getEventList(client, roomId)
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
+    if (!event) continue
+    if (inviteEventId) {
+      if (event.getId() !== inviteEventId) continue
+    } else if (event.getType() !== 'm.call.invite' && event.getType() !== 'm.room.encrypted') {
+      continue
+    }
+    await client.decryptEventIfNeeded(event)
+    if (isMatchingInvite(event, callId)) return event
+    if (inviteEventId) break
+  }
+  return undefined
+}
+
+/**
+ * 在独立通话窗口重建主窗口收到的来电。
+ *
+ * 每个 Tauri 窗口有独立 MatrixClient，主窗口收到的 m.call.invite 不会自动进入
+ * rtcCall 窗口；这里取回邀请事件并交给 SDK 的 CallEventHandler 重放，由 SDK 创建
+ * 可接听的 MatrixCall（媒体与信令都留在当前通话窗口）。
+ */
+export async function hydrateIncomingCall(
+  client: MatrixClient,
+  callId: string,
+  roomId: string,
+  inviteEventId?: string
+): Promise<void> {
+  if (getCallById(callId, client)) return
+
+  let inviteEvent = await findInviteInTimeline(client, roomId, callId, inviteEventId)
+  if (!inviteEvent && inviteEventId) {
+    const raw = await client.fetchRoomEvent(roomId, inviteEventId)
+    const event = new MatrixEvent({
+      ...raw,
+      room_id: raw.room_id ?? roomId,
+      event_id: raw.event_id ?? inviteEventId
+    })
+    await client.decryptEventIfNeeded(event)
+    if (isMatchingInvite(event, callId)) inviteEvent = event
+  }
+  if (!inviteEvent) {
+    throw new Error(`call invite not found: ${callId}`)
+  }
+
+  const handler = getCallEventHandler(client)
+  if (!handler?.handleCallEvent) {
+    throw new Error('call event handler unavailable')
+  }
+  await handler.handleCallEvent(inviteEvent)
+  if (!getCallById(callId, client)) {
+    throw new Error(`call not created after replay: ${callId}`)
+  }
 }
 
 /**
@@ -41,7 +138,7 @@ export function buildIncomingCallInfo(call: VoIPCall): CallInfo {
   return {
     callId: call.callId,
     roomId: call.roomId,
-    isVideo: call.isVideo || false,
+    isVideo: call.type === 'video',
     isGroup: false,
     state: 'ringing',
     participants: callerUserId

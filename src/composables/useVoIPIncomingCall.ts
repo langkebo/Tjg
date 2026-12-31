@@ -1,22 +1,39 @@
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { onMounted, onUnmounted } from 'vue'
 import { useMitt } from '@/composables/common/useMitt'
 import { CallTypeEnum, MittEnum } from '@/enums'
 import type { CallInfo } from '@/services/matrix/media/MatrixVoIPService'
+import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
 import { isDesktop } from '@/utils/PlatformConstants'
 import { isNonMatrixWindow } from '@/utils/windowLabels'
 
 const logger = createLogger('VoIPIncomingCall')
 
+type CreateRtcCallWindow = (
+  isIncoming: boolean,
+  remoteUserId: string,
+  roomId: string,
+  callType: CallTypeEnum,
+  callId?: string,
+  inviteEventId?: string
+) => Promise<void>
+
+/** 独立通话窗口重放邀请事件时 SDK 会再次发出 Call.incoming，此处不再重复建窗。 */
+const isCurrentCallWindow = (): boolean => {
+  if (!hasTauriRuntime()) return false
+  try {
+    return WebviewWindow.getCurrent().label === 'rtcCall'
+  } catch {
+    return false
+  }
+}
+
 /**
  * 监听来电事件并创建来电通知窗口（桌面端）或路由跳转（移动端）。
  * 在 App 层级调用一次即可。
  */
-export function useVoIPIncomingCall(deps?: {
-  createRtcCallWindow?:
-    | ((isIncoming: boolean, remoteUserId: string, roomId: string, callType: CallTypeEnum) => Promise<void>)
-    | undefined
-}) {
+export function useVoIPIncomingCall(deps?: { createRtcCallWindow?: CreateRtcCallWindow | undefined }) {
   const handleIncomingCall = async (callInfo: CallInfo) => {
     const callerUserId = callInfo.participants?.[0]?.userId ?? ''
     if (!callerUserId || !callInfo.roomId) {
@@ -27,9 +44,16 @@ export function useVoIPIncomingCall(deps?: {
     const callType = callInfo.isVideo ? CallTypeEnum.VIDEO : CallTypeEnum.AUDIO
 
     if (isDesktop()) {
-      if (!deps?.createRtcCallWindow) return
+      if (!deps?.createRtcCallWindow || isCurrentCallWindow()) return
       try {
-        await deps.createRtcCallWindow(true, callerUserId, callInfo.roomId, callType)
+        await deps.createRtcCallWindow(
+          true,
+          callerUserId,
+          callInfo.roomId,
+          callType,
+          callInfo.callId,
+          callInfo.inviteEventId
+        )
         logger.info(`来电窗口已创建: ${callerUserId} in ${callInfo.roomId}`)
       } catch (err) {
         logger.error('创建来电窗口失败:', err)

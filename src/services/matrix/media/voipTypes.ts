@@ -9,7 +9,7 @@ import type { MatrixClient, CallEvent as SdkCallEvent } from '@/services/matrix/
 export interface VoIPCall {
   callId: string
   roomId: string
-  isVideo: boolean
+  type: 'voice' | 'video'
   on(event: string, callback: (...args: unknown[]) => void): void
   off(event: string, callback: (...args: unknown[]) => void): void
   hangup(reason?: string): void
@@ -37,6 +37,7 @@ export interface CallInfo {
   isVideo: boolean
   isGroup: boolean
   state: CallState
+  inviteEventId?: string | undefined
   localStream?: MediaStream
   remoteStream?: MediaStream
   participants: CallParticipant[]
