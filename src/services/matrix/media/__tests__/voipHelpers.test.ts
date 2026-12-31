@@ -232,6 +232,53 @@ describe('voipHelpers', () => {
       expect(fetchRoomEvent).not.toHaveBeenCalled()
       expect(handleCallEvent).not.toHaveBeenCalled()
     })
+
+    it('加密模块尚未初始化时等待就绪后再取回并解密邀请', async () => {
+      const calls = new Map<string, VoIPCall>()
+      const handleCallEvent = vi.fn(async (event: { getContent: () => { call_id: string } }) => {
+        const callId = event.getContent().call_id
+        calls.set(callId, createMockCall({ callId, roomId: '!room:example.com' }))
+      })
+      let cryptoReady = false
+      const order: string[] = []
+      const fetchRoomEvent = vi.fn(async () => {
+        order.push('fetch')
+        return {
+          event_id: '$invite-1',
+          room_id: '!room:example.com',
+          type: 'm.call.invite',
+          sender: '@alice:example.com',
+          origin_server_ts: Date.now(),
+          content: {
+            call_id: 'call-1',
+            lifetime: 60000,
+            version: '1',
+            offer: { type: 'offer', sdp: 'v=0' }
+          }
+        }
+      })
+      const client = {
+        callEventHandler: { calls, handleCallEvent },
+        getRoom: vi.fn(() => undefined),
+        getCrypto: vi.fn(() => {
+          order.push(`crypto:${cryptoReady}`)
+          return cryptoReady ? {} : undefined
+        }),
+        getSyncState: vi.fn(() => (cryptoReady ? 'SYNCING' : null)),
+        fetchRoomEvent,
+        decryptEventIfNeeded: vi.fn().mockResolvedValue(undefined)
+      } as unknown as MatrixClient
+
+      const hydration = hydrateIncomingCall(client, 'call-1', '!room:example.com', '$invite-1')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(fetchRoomEvent).not.toHaveBeenCalled()
+      cryptoReady = true
+      await hydration
+
+      expect(fetchRoomEvent).toHaveBeenCalledTimes(1)
+      expect(order.indexOf('fetch')).toBeGreaterThan(order.indexOf('crypto:true'))
+      expect(handleCallEvent).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('getCallStatsFromPeerConn', () => {

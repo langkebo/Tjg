@@ -85,6 +85,40 @@ async function findInviteInTimeline(
   return undefined
 }
 
+const HYDRATE_READY_TIMEOUT_MS = 10_000
+const HYDRATE_READY_POLL_MS = 50
+
+interface DecryptionReadinessClient {
+  getCrypto?: () => unknown
+  getSyncState?: () => string | null
+}
+
+function isDecryptionReady(client: MatrixClient): boolean {
+  const raw = client as unknown as DecryptionReadinessClient
+  const { getCrypto, getSyncState } = raw
+  const hasCryptoProbe = typeof getCrypto === 'function'
+  const hasSyncProbe = typeof getSyncState === 'function'
+  if (!hasCryptoProbe && !hasSyncProbe) return true
+  const syncState = hasSyncProbe ? getSyncState.call(raw) : null
+  if (syncState === 'ERROR') return true
+  if (hasSyncProbe && !syncState) return false
+  if (hasCryptoProbe && !getCrypto.call(raw)) return false
+  return true
+}
+
+/**
+ * 等待本窗口加密模块与同步启动完成。
+ *
+ * 独立窗口打开时 MatrixClient 已经创建，但 Rust Crypto 初始化与 startClient 完成得稍晚；
+ * 若此时立刻 fetchRoomEvent + 解密，加密事件会保持 m.room.encrypted 而无法识别为邀请。
+ */
+async function waitForDecryptionReady(client: MatrixClient): Promise<void> {
+  const deadline = Date.now() + HYDRATE_READY_TIMEOUT_MS
+  while (!isDecryptionReady(client) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, HYDRATE_READY_POLL_MS))
+  }
+}
+
 /**
  * 在独立通话窗口重建主窗口收到的来电。
  *
@@ -98,6 +132,10 @@ export async function hydrateIncomingCall(
   roomId: string,
   inviteEventId?: string
 ): Promise<void> {
+  if (getCallById(callId, client)) return
+
+  await waitForDecryptionReady(client)
+  // 等待期间本窗口同步可能已经自行收到邀请并创建通话，无需重复重放。
   if (getCallById(callId, client)) return
 
   let inviteEvent = await findInviteInTimeline(client, roomId, callId, inviteEventId)
