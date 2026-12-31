@@ -1,6 +1,7 @@
 import { type Ref, ref } from 'vue'
 import { PASSWORD_LOGIN_FLOW, resolveRenderableLoginFlowTypes } from '@/composables/user/useAuthFlows'
 import { MatrixAuthService } from '@/services/matrix/auth/MatrixAuthService'
+import type { UserInfoType } from '@/services/types'
 
 export interface LoginFlowSupport {
   /** 当前服务器是否支持客户端唯一实现的密码登录 flow */
@@ -51,4 +52,48 @@ export function isHistoryFillInUseForSource(
   const typed = normalizeAccount(account)
   if (!source || !typed) return false
   return typed === normalizeAccount(source.account) || typed === normalizeAccount(source.uid)
+}
+
+interface LoginFormInfo {
+  account: string
+  password: string
+  avatar: string
+  name: string
+  uid: string
+}
+
+interface LoginHistorySelection {
+  account?: string
+  password?: string
+  avatar?: string
+  name?: string
+  uid?: string
+}
+
+export function useLoginHistoryActions(options: {
+  info: Ref<LoginFormInfo>
+  historyFillSource: Ref<{ account: string; uid: string } | null>
+  loginHistoriesStore: { removeLoginHistory: (item: UserInfoType) => void }
+}) {
+  const { info, historyFillSource, loginHistoriesStore } = options
+  const selectAccount = (item: LoginHistorySelection) => {
+    info.value.account = item.account || ''
+    info.value.password = item.password || ''
+    info.value.avatar = item.avatar || ''
+    info.value.name = item.name || ''
+    info.value.uid = item.uid || ''
+    historyFillSource.value = { account: item.account || '', uid: item.uid || '' }
+  }
+
+  const deleteAccountHistory = (item: UserInfoType) => {
+    loginHistoriesStore.removeLoginHistory(item)
+    info.value.account = ''
+    info.value.password = ''
+    info.value.avatar = ''
+    info.value.name = ''
+    info.value.uid = ''
+    historyFillSource.value = null
+  }
+
+  return { selectAccount, deleteAccountHistory }
 }

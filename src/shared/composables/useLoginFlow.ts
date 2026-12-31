@@ -16,34 +16,25 @@ import { useMitt } from '@/composables/common/useMitt'
 import { useIsMobile } from '@/composables/usePlatform'
 import { MittEnum } from '@/enums'
 import { getMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
-import { discoverAndSaveMatrixEndpoints } from '@/services/backend'
-import {
-  isPotentialHomeserverInput,
-  normalizeHttpUrl,
-  resolveMatrixSessionEndpointConfig,
-  saveMatrixHomeserverUrl,
-  saveMatrixIdentityServerUrl,
-  saveMatrixSessionEndpointConfig
-} from '@/services/backend/config'
+import { isPotentialHomeserverInput, resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { useI18nGlobal } from '@/services/i18n'
 import { isAuthRejectionError } from '@/services/matrix/auth/authErrors'
 import { sessionOrchestrator } from '@/services/matrix/auth/SessionOrchestrator'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
-import { ensureClientClockCalibrated } from '@/services/matrix/network/clientAuthProof'
 import type { UserInfoType } from '@/services/types'
 import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useLoginHistoriesStore } from '@/stores/domains/user/loginHistory'
 import { useUserStore } from '@/stores/domains/user/user'
 import { hasTauriRuntime } from '@/utils/AppHarness'
-import { ensureAppStateReady } from '@/utils/AppStateReady'
 import { createLogger } from '@/utils/Logger'
 import { isDesktop } from '@/utils/PlatformConstants'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
-import { isHistoryFillInUseForSource, useLoginFlowSupport } from './loginFlowSupport'
+import { isHistoryFillInUseForSource, useLoginFlowSupport, useLoginHistoryActions } from './loginFlowSupport'
 import { isLoginInFlight, setLoginInFlight } from './loginInFlightState'
 import { isMfaChallengeError } from './loginMfaGuard'
+import { useLoginServerEndpoint } from './loginServerEndpoint'
 
 export { isLoginInFlight } from './loginInFlightState'
 export { isMfaChallengeError } from './loginMfaGuard'
@@ -126,48 +117,18 @@ export const useLoginFlow = () => {
     }
   })
 
-  /**
-   * 校验并持久化登录框当前填写的服务器地址，返回归一化后的 homeserver。
-   * 裸域名会通过 .well-known 发现并回退到自身 https 地址，避免沿用默认服务器。
-   */
-  const commitSelectedHomeserver = async (silent = false): Promise<string | null> => {
-    const raw = homeserverUrl.value.trim()
-    if (!raw) {
-      if (!silent) showFeedback(t('login.server_config.homeserver_empty'), 'warning')
-      return null
-    }
-    if (!isPotentialHomeserverInput(raw)) {
-      if (!silent) showFeedback(t('login.server_config.homeserver_invalid'), 'warning')
-      return null
-    }
-
-    if (/^https?:\/\//i.test(raw)) {
-      const normalized = normalizeHttpUrl(raw)
-      const normalizedIdentity = saveMatrixIdentityServerUrl(identityServerUrl.value)
-      homeserverUrl.value = normalized
-      identityServerUrl.value = normalizedIdentity
-      saveMatrixHomeserverUrl(normalized)
-      saveMatrixSessionEndpointConfig({ homeserverUrl: normalized, identityServerUrl: normalizedIdentity })
-      return normalized
-    }
-
-    try {
-      const discovery = await discoverAndSaveMatrixEndpoints(raw, {
-        identityServerUrl: identityServerUrl.value
-      })
-      homeserverUrl.value = discovery.homeserverUrl
-      identityServerUrl.value = discovery.identityServerUrl
-      saveMatrixSessionEndpointConfig({
-        homeserverUrl: discovery.homeserverUrl,
-        identityServerUrl: discovery.identityServerUrl
-      })
-      return discovery.homeserverUrl
-    } catch (error) {
-      logger.error('解析登录服务器地址失败:', error)
-      if (!silent) showFeedback(t('login.server_config.homeserver_invalid'), 'warning')
-      return null
-    }
-  }
+  const { commitSelectedHomeserver, prepareSelectedHomeserver } = useLoginServerEndpoint({
+    homeserverUrl,
+    identityServerUrl,
+    loading,
+    loginDisabled,
+    loginText,
+    uiState,
+    isOnline,
+    showFeedback,
+    t,
+    logger
+  })
 
   const setLoginState = async () => {
     if (isMobilePlatform.value) {
@@ -360,21 +321,8 @@ export const useLoginFlow = () => {
       return
     }
 
-    const selectedHomeserver = await commitSelectedHomeserver()
-    if (!selectedHomeserver) {
-      loading.value = false
-      loginDisabled.value = !isOnline.value
-      loginText.value = isOnline.value ? t('login.button.login.default') : t('login.button.login.network_error')
-      uiState.value = 'manual'
-      return
-    }
-
-    await ensureAppStateReady()
-    // 先同步 mTLS 主机名单，再发起登录/校时请求，避免用户修改登录框服务器地址后
-    // 请求早于配置到达而返回 M_CLIENT_FORBIDDEN。
-    await reportMatrixHomeserver(selectedHomeserver)
-    // 登录前主动校准客户端时钟偏移，避免设备时间偏差导致首个 Proof 请求先失败一次。
-    await ensureClientClockCalibrated(selectedHomeserver)
+    const selectedHomeserver = await prepareSelectedHomeserver()
+    if (!selectedHomeserver) return
 
     // 记录凭据供 MFA 二次提交复用；自动登录失败后 info.password 可能已被清空。
     if (account && password) lastCredential = { account, password }
@@ -551,17 +499,8 @@ export const useLoginFlow = () => {
     setLoginInFlight(true)
     try {
       beginLoginAttempt()
-      const selectedHomeserver = await commitSelectedHomeserver()
-      if (!selectedHomeserver) {
-        loading.value = false
-        loginDisabled.value = !isOnline.value
-        loginText.value = isOnline.value ? t('login.button.login.default') : t('login.button.login.network_error')
-        uiState.value = 'manual'
-        return
-      }
-      await ensureAppStateReady()
-      await reportMatrixHomeserver(selectedHomeserver)
-      await ensureClientClockCalibrated(selectedHomeserver)
+      const selectedHomeserver = await prepareSelectedHomeserver()
+      if (!selectedHomeserver) return
       await run()
       settingStore.setAutoLogin(true)
       markLoginSuccess()
@@ -584,38 +523,11 @@ export const useLoginFlow = () => {
       })
     )
 
-  /**
-   * 选择历史账号并填充登录表单。
-   * 桌面端和移动端共用此逻辑。
-   */
-  const selectAccount = (item: {
-    account?: string
-    password?: string
-    avatar?: string
-    name?: string
-    uid?: string
-  }) => {
-    info.value.account = item.account || ''
-    info.value.password = item.password || ''
-    info.value.avatar = item.avatar || ''
-    info.value.name = item.name || ''
-    info.value.uid = item.uid || ''
-    historyFillSource.value = { account: item.account || '', uid: item.uid || '' }
-  }
-
-  /**
-   * 删除历史账号记录并清空登录表单。
-   * 桌面端和移动端共用此逻辑。
-   */
-  const deleteAccountHistory = (item: UserInfoType) => {
-    loginHistoriesStore.removeLoginHistory(item)
-    info.value.account = ''
-    info.value.password = ''
-    info.value.avatar = ''
-    info.value.name = ''
-    info.value.uid = ''
-    historyFillSource.value = null
-  }
+  const { selectAccount, deleteAccountHistory } = useLoginHistoryActions({
+    info,
+    historyFillSource,
+    loginHistoriesStore
+  })
 
   return {
     logout,
