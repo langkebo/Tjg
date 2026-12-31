@@ -83,6 +83,37 @@ describe('useMessageSound', () => {
     expect(playMock).not.toHaveBeenCalled()
   })
 
+  it('plays the default sound when persisted notification config has no messageSound field', async () => {
+    const settingStore = useSettingStore()
+    settingStore.notification = { volume: 50 } as never
+
+    await useMessageSound().playMessageSound()
+
+    expect(playMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('plays the dedicated send sound with its own audio id after sending a message', async () => {
+    const settingStore = useSettingStore()
+    settingStore.setNotificationVolume(40)
+
+    await useMessageSound().playMessageSendSound()
+
+    expect(playMock).toHaveBeenCalledTimes(1)
+    const [audio, audioId] = playMock.mock.calls[0] as [HTMLAudioElement, string]
+    expect(audioId).toBe('message-send')
+    expect(audio.volume).toBeCloseTo(0.4)
+    expect(decodeURIComponent(audio.src)).toContain('语音消息发送音效aigei_com.mp3')
+  })
+
+  it('does not play the send sound while the message sound toggle is off', async () => {
+    const settingStore = useSettingStore()
+    settingStore.setMessageSoundEnabled(false)
+
+    await useMessageSound().playMessageSendSound()
+
+    expect(playMock).not.toHaveBeenCalled()
+  })
+
   it('swallows playback failures instead of rejecting the caller', async () => {
     playMock.mockRejectedValue(new Error('play blocked'))
 

@@ -37,8 +37,13 @@ function parseDotenv(body) {
   return out
 }
 
+// 构建档必须由 .env.local 决定的服务端地址：即使 shell 里残留同名变量
+// （例如本地临时调试的 http://127.0.0.1:8008 / http://10.168.1.231:8008），
+// 也以 .env.local 为准，避免打出指向错误地址的客户端二进制。
+const ENV_FILE_OVERRIDE_KEYS = new Set([HOMESERVER_URL_ENV, 'VITE_IDENTITY_SERVER_URL'])
+
 // 加载 .env 与 .env.local（后加载者覆盖先加载者：.env.local 覆盖 .env；
-// 加载前已存在于 process.env 的 shell 环境变量优先，不被任何文件覆盖）
+// shell 环境变量默认优先，但服务端地址类变量强制由 .env.local 覆盖）
 function loadEnvFiles() {
   const preExisting = new Set(Object.keys(process.env))
   for (const file of ['.env', '.env.local']) {
@@ -46,7 +51,11 @@ function loadEnvFiles() {
     if (!fs.existsSync(envPath)) continue
     const vars = parseDotenv(fs.readFileSync(envPath, 'utf8'))
     for (const [key, value] of Object.entries(vars)) {
-      if (!preExisting.has(key)) process.env[key] = value
+      if (ENV_FILE_OVERRIDE_KEYS.has(key)) {
+        process.env[key] = value
+      } else if (!preExisting.has(key)) {
+        process.env[key] = value
+      }
     }
   }
 }

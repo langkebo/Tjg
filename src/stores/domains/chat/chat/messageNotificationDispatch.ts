@@ -142,11 +142,11 @@ export function dispatchNewMessageNotification(params: NewMessageNotificationPar
 
   // 消息提示音：统一在真实的新消息分发入口触发（此前挂在不存在的 RECEIVE_MESSAGE 事件上，
   // 导致桌面与移动端均无声）。静音房间、免打扰窗口、自己发送、加密占位（待解密回填后再响）
-  // 以及正在前台查看该会话时不播放；后台普通消息放行（background=true 仅受勿扰窗口约束）。
+  // 时不播放；正在前台查看该会话仍播放提示音（与桌面/移动端聊天体验一致）；
+  // 后台普通消息放行（background=true 仅受勿扰窗口约束）。
   const shouldPlaySound =
     !isOwnMessage &&
     !isRoomMuted &&
-    !(isForegroundFocused && isViewingTargetRoom) &&
     matrixNotificationService.shouldNotifyMessage(
       {
         isMention,

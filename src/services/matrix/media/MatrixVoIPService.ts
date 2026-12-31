@@ -5,6 +5,7 @@ import {
   toAudioQualityConstraints
 } from '@/services/media/mediaDevicePreferences'
 import { createLogger } from '@/utils/Logger'
+import { ensureCallMediaPermissions } from '@/utils/microphonePermission'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { CallEvent } from '../sdkRuntimeConstants'
 import * as voipDiag from './voipDiagnostics'
@@ -123,9 +124,22 @@ class MatrixVoIPService extends BaseMatrixService {
    * 向指定房间发起通话；`placeCall(audio, video)` 由 SDK 内部采集本地媒体，切勿传入 MediaStream。
    * 成功返回新建通话的 callId。
    */
-  async startCall(roomId: string, options: CallOptions): Promise<string> {
-    const client = this.getClient()
+  /**
+   * 独立通话窗口（rtcCall）挂载时会先于主窗口完成 MatrixClient 初始化，
+   * 直接 getClient() 会抛“客户端未初始化”导致邀请从未发出；此处等待客户端就绪。
+   */
+  private async getReadyClient(timeoutMs = 10000): Promise<MatrixClient> {
     try {
+      return this.getClient()
+    } catch {
+      return this.getProvider().waitForClientReady({ timeoutMs })
+    }
+  }
+
+  async startCall(roomId: string, options: CallOptions): Promise<string> {
+    try {
+      await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
+      const client = await this.getReadyClient()
       const call = client.createCall(roomId, undefined, { audio: options.audio, video: options.video })
       if (!call) throw new Error(this.t('matrix_error.media.voip_call_creation_failed'))
 
@@ -155,8 +169,9 @@ class MatrixVoIPService extends BaseMatrixService {
    * 接听来电；`answer(audio, video)` 由 SDK 内部采集本地媒体，通话不存在时抛出异常。
    */
   async answerCall(callId: string, options: CallOptions = { audio: true, video: false }): Promise<void> {
-    const client = this.getClient()
     try {
+      await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
+      const client = await this.getReadyClient()
       const call = getCallById(callId, client)
       if (!call) throw new Error(this.t('matrix_error.media.voip_call_not_found', { callId }))
 
@@ -391,6 +406,11 @@ class MatrixVoIPService extends BaseMatrixService {
 
   /** 检测 VoIP 与 TURN 的整体可用性；客户端未初始化时返回全 false 的降级结果。 */
   async checkVoipAvailability() {
+    try {
+      await this.getReadyClient()
+    } catch (err) {
+      logger.warn('checkVoipAvailability wait client failed:', err)
+    }
     return voipDiag.checkVoipAvailability(() => this.getClient())
   }
 }

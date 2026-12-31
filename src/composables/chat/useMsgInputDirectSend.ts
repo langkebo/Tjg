@@ -9,6 +9,7 @@
 
 import type { ComputedRef, Ref } from 'vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { playMessageSendSound } from '@/composables/common/useMessageSound'
 import { useMitt } from '@/composables/common/useMitt'
 import { MessageStatusEnum, MittEnum, MsgEnum } from '@/enums'
 import { useI18nGlobal } from '@/services/i18n'
@@ -138,6 +139,7 @@ export function useMsgInputDirectSend(ctx: DirectSendContext) {
           })
           useMitt.emit(MittEnum.CHAT_SCROLL_BOTTOM)
           chatStore.updateSessionLastActiveTime(targetRoomId)
+          void playMessageSendSound()
         } else {
           chatStore.updateMsg({
             msgId: tempMsgId,

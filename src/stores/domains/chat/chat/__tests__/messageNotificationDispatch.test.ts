@@ -207,7 +207,7 @@ describe('dispatchNewMessageNotification 消息提示音', () => {
     expect(playMessageSoundMock).toHaveBeenCalledTimes(1)
   })
 
-  it('正在前台查看来源会话时不播放提示音', () => {
+  it('正在前台查看来源会话时仍播放提示音', () => {
     dispatchNewMessageNotification({
       msg: buildMessage(),
       currentUserId: '@me:test',
@@ -215,7 +215,7 @@ describe('dispatchNewMessageNotification 消息提示音', () => {
       isActiveChatView: true,
       targetRoomId: '!room-2:test'
     })
-    expect(playMessageSoundMock).not.toHaveBeenCalled()
+    expect(playMessageSoundMock).toHaveBeenCalledTimes(1)
   })
 
   it('自己发送的消息不播放提示音', () => {

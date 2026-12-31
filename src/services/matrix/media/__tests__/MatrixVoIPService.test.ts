@@ -172,6 +172,22 @@ describe('MatrixVoIPService media layer (SDK v40 契约)', () => {
     expect(typeof firstArg).toBe('boolean')
   })
 
+  it('startCall 在独立通话窗口客户端尚未就绪时应等待 ready 后再发起邀请', async () => {
+    const mockCall = makeMockCall('call-ready')
+    const client = makeClient(mockCall)
+    vi.mocked(matrixClientService.getClient).mockReturnValue(null)
+    const waitSpy = vi.spyOn(matrixClientService, 'waitForClientReady').mockResolvedValue(client)
+    try {
+      const id = await matrixVoIPService.startCall('!room:example.com', { audio: true, video: false })
+
+      expect(id).toBe('call-ready')
+      expect(waitSpy).toHaveBeenCalledWith({ timeoutMs: 10000 })
+      expect(mockCall.placeCall).toHaveBeenCalledWith(true, false)
+    } finally {
+      waitSpy.mockRestore()
+    }
+  })
+
   it('answerCall 应通过 answer(audio, video) 触发 SDK 采集', async () => {
     const mockCall = makeMockCall('call-1')
     vi.mocked(matrixClientService.getClient).mockReturnValue(makeClient(mockCall))

@@ -1,0 +1,14 @@
+D-36 iOS physical device verification (2026-12-31)
+Device: iPhone 14 (iOS 27.2.1), UDID 00008110-000A41C92140A01E
+App: com.ljf.tjg.ios (debug build, Personal Team signing; temporary driver only for login and room navigation, removed after capture)
+Target room: e2e-live-encrypted / !LgzqyHum8bLR5ksaGWJDvfMzlxOTTpmOcR2WvhvC1JE
+
+WebContent PIDs observed in syslog: 1715
+Crash marker matches (PAC_EXCEPTION/EXC_BAD_ACCESS/JSRopeString/consoleProtoFunc/WebContent process terminated): 0
+Tjg app processes after capture: 1714   /private/var/containers/Bundle/Application/32126237-40AB-44ED-9F2B-B8797999018C/Tjg.app/Tjg
+
+Key ChatMessageLoading timeline:
+Dec 31 05:46:57.704961 Tjg(Tjg.debug.dylib)[1714] <Notice>: [2026-12-31][05:46:57][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CXFOjCiB.js:1:4809] [2026-12-30T21:46:57.703Z] [INFO] [ChatMessageLoading] [changeRoom] 开始切换房间 window=mobile-home roomId=!LgzqyHum8bLR5ksaGWJDvfMzlxOTTpmOcR2WvhvC1JE
+Dec 31 05:46:58.721827 Tjg(Tjg.debug.dylib)[1714] <Notice>: [2026-12-31][05:46:58][INFO][webview:logToTauriPlugin@tauri://localhost/static/js/logger-CXFOjCiB.js:1:4809] [2026-12-30T21:46:58.720Z] [INFO] [ChatMessageLoading] [changeRoom] 切换房间结束 window=mobile-home roomId=!LgzqyHum8bLR5ksaGWJDvfMzlxOTTpmOcR2WvhvC1JE hasLoadedOnce=true
+
+Device crash reports scan (idevicecrashreport -e): no Tjg/WebContent crash report for 2026-12-31 05:4x; only older system reports such as JetsamEvent-2026-12-30-233851.ips.

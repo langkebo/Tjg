@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  __resetHomeserverOverrideWarningsForTests,
   clearMatrixSessionEndpointConfig,
   getDefaultMatrixEndpointConfig,
   isValidHttpUrl,
@@ -82,7 +81,6 @@ function withMockWindowLocation<T>(callback: () => T): T {
 describe('backend config', () => {
   beforeEach(() => {
     warnMock.mockReset()
-    __resetHomeserverOverrideWarningsForTests()
     vi.unstubAllEnvs()
   })
 
@@ -116,13 +114,13 @@ describe('backend config', () => {
     expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe('https://matrix.internal')
   })
 
-  it('migrates legacy stored homeserver values back to the env default', () => {
+  it('keeps an explicitly selected local homeserver even when the build default is remote', () => {
     const storage = createStorage({
       [MATRIX_HOMESERVER_STORAGE_KEY]: 'http://localhost:28008'
     })
 
-    expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe(getDefaultMatrixEndpointConfig().homeserverUrl)
-    expect(storage.getItem(MATRIX_HOMESERVER_STORAGE_KEY)).toBeNull()
+    expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe('http://localhost:28008')
+    expect(storage.getItem(MATRIX_HOMESERVER_STORAGE_KEY)).toBe('http://localhost:28008')
   })
 
   it('persists normalized homeserver urls through the shared helper', () => {
@@ -189,7 +187,7 @@ describe('backend config', () => {
     })
   })
 
-  it('clears legacy session-bound homeserver values and falls back to runtime config', () => {
+  it('keeps session-bound local homeserver values chosen at login', () => {
     const storage = createStorage({
       [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://matrix.test',
       [MATRIX_SESSION_HOMESERVER_STORAGE_KEY]: 'http://localhost:28008',
@@ -197,20 +195,21 @@ describe('backend config', () => {
     })
 
     expect(resolveMatrixSessionEndpointConfig(storage)).toEqual({
-      homeserverUrl: 'https://matrix.test',
-      identityServerUrl: getDefaultMatrixEndpointConfig().identityServerUrl
+      homeserverUrl: 'http://localhost:28008',
+      identityServerUrl: 'https://identity.legacy.example.com'
     })
-    expect(storage.getItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)).toBeNull()
-    expect(storage.getItem(MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY)).toBeNull()
+    expect(storage.getItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)).toBe('http://localhost:28008')
   })
 
-  it('returns the stored homeserver override outside prod', () => {
-    vi.stubEnv('VITE_HULA_ENV', 'staging')
-    const storage = createStorage({
-      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://matrix.override.example.com'
-    })
+  it('returns the stored homeserver override in every environment', () => {
+    for (const env of ['dev-local', 'staging', 'prod']) {
+      vi.stubEnv('VITE_HULA_ENV', env)
+      const storage = createStorage({
+        [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://matrix.override.example.com'
+      })
 
-    expect(resolveHomeserverOverride(storage)).toBe('https://matrix.override.example.com')
+      expect(resolveHomeserverOverride(storage)).toBe('https://matrix.override.example.com')
+    }
     expect(warnMock).not.toHaveBeenCalled()
   })
 
@@ -218,38 +217,24 @@ describe('backend config', () => {
     expect(resolveHomeserverOverride(createStorage())).toBeNull()
   })
 
-  it('ignores localStorage homeserver overrides in prod and warns only once', () => {
+  it('honors the login-selected homeserver in prod endpoint resolution', () => {
     vi.stubEnv('VITE_HULA_ENV', 'prod')
     const storage = createStorage({
-      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://attacker.example.com'
+      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://selected.example.com',
+      [MATRIX_SESSION_HOMESERVER_STORAGE_KEY]: 'https://session.selected.example.com'
     })
 
-    expect(resolveHomeserverOverride(storage)).toBeNull()
-    expect(resolveHomeserverOverride(storage)).toBeNull()
-    expect(warnMock).toHaveBeenCalledTimes(1)
-    expect(String(warnMock.mock.calls[0][0])).not.toContain('attacker.example.com')
+    expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe('https://selected.example.com')
+    expect(resolveMatrixSessionEndpointConfig(storage).homeserverUrl).toBe('https://session.selected.example.com')
+    expect(warnMock).not.toHaveBeenCalled()
   })
 
-  it('ignores stored homeserver overrides in prod endpoint resolution', () => {
-    vi.stubEnv('VITE_HULA_ENV', 'prod')
-    const storage = createStorage({
-      [MATRIX_HOMESERVER_STORAGE_KEY]: 'https://attacker.example.com',
-      [MATRIX_SESSION_HOMESERVER_STORAGE_KEY]: 'https://session.attacker.example.com'
-    })
-
-    expect(resolveMatrixEndpointConfig(storage).homeserverUrl).toBe(getDefaultMatrixEndpointConfig().homeserverUrl)
-    expect(resolveMatrixSessionEndpointConfig(storage).homeserverUrl).toBe(
-      getDefaultMatrixEndpointConfig().homeserverUrl
-    )
-    expect(warnMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not persist the homeserver override in prod', () => {
+  it('persists the homeserver selection in prod', () => {
     vi.stubEnv('VITE_HULA_ENV', 'prod')
     const storage = createStorage()
 
     expect(saveMatrixHomeserverUrl('matrix.internal', storage)).toBe('http://matrix.internal')
-    expect(storage.getItem(MATRIX_HOMESERVER_STORAGE_KEY)).toBeNull()
+    expect(storage.getItem(MATRIX_HOMESERVER_STORAGE_KEY)).toBe('http://matrix.internal')
   })
 
   it('persists and clears session-bound endpoint config', () => {

@@ -1,4 +1,5 @@
 import { toAppError } from '@/common/errors'
+import { playMessageSendSound } from '@/composables/common/useMessageSound'
 import { useMitt } from '@/composables/common/useMitt'
 import { MessageStatusEnum, MittEnum } from '@/enums'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
@@ -78,6 +79,7 @@ export const useMessageSender = () => {
       if (scrollOnUpdate) {
         useMitt.emit(MittEnum.CHAT_SCROLL_BOTTOM)
       }
+      void playMessageSendSound()
       onSuccess?.(result)
     } catch (err) {
       logger.error('发送消息失败', err)

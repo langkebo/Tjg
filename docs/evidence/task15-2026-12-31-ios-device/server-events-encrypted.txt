@@ -1,0 +1,15 @@
+    ts    |         sender         |    event_type     | len  |         alg          
+----------+------------------------+-------------------+------+----------------------
+ 06:03:46 | @testuser1:matrix.test | m.room.name       |   31 | 
+ 06:03:46 | @testuser1:matrix.test | m.room.encryption |   37 | m.megolm.v1.aes-sha2
+ 06:09:11 | @testuser2:matrix.test | m.room.encrypted  |  528 | m.megolm.v1.aes-sha2
+ 06:09:13 | @testuser1:matrix.test | m.room.encrypted  |  528 | m.megolm.v1.aes-sha2
+ 06:09:14 | @testuser1:matrix.test | m.room.encrypted  |  997 | m.megolm.v1.aes-sha2
+ 06:10:09 | @testuser2:matrix.test | m.room.encrypted  |  528 | m.megolm.v1.aes-sha2
+ 06:16:02 | @testuser2:matrix.test | m.room.encrypted  |  528 | m.megolm.v1.aes-sha2
+ 06:16:22 | @testuser1:matrix.test | m.room.encrypted  |  997 | m.megolm.v1.aes-sha2
+ 06:34:40 | @testuser1:matrix.test | m.room.encrypted  | 1509 | m.megolm.v1.aes-sha2
+ 06:35:38 | @testuser1:matrix.test | m.room.encrypted  |  997 | m.megolm.v1.aes-sha2
+ 06:36:39 | @testuser1:matrix.test | m.room.encrypted  |  997 | m.megolm.v1.aes-sha2
+(11 rows)
+

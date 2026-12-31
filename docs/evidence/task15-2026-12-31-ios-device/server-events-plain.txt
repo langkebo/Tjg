@@ -1,0 +1,7 @@
+   event_type   |         sender         | msgtype |                           content                           
+----------------+------------------------+---------+-------------------------------------------------------------
+ m.room.name    | @testuser1:matrix.test |         | {"name": "IOS-真机-普通房-20261231"}
+ m.room.message | @testuser2:matrix.test | m.text  | {"body": "PEER_PLAIN_MARKER_20261231", "msgtype": "m.text"}
+ m.room.message | @testuser1:matrix.test | m.text  | {"body": "IOS_PLAIN_MARKER_20261231", "msgtype": "m.text"}
+(3 rows)
+

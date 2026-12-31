@@ -3,6 +3,7 @@
 import { readFile } from '@tauri-apps/plugin-fs'
 import { type Ref, ref } from 'vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { playMessageSendSound } from '@/composables/common/useMessageSound'
 import { useMitt } from '@/composables/common/useMitt'
 import { LimitEnum, MessageStatusEnum, MittEnum, MsgEnum, UploadSceneEnum } from '@/enums'
 import { useI18nGlobal } from '@/services/i18n'
@@ -354,6 +355,7 @@ export function useMsgInputSend(options: UseMsgInputSendOptions) {
     if (uploadResult.eventId) {
       useMitt.emit(MittEnum.CHAT_SCROLL_BOTTOM)
       chatStore.updateSessionLastActiveTime(targetRoomId)
+      void playMessageSendSound()
       return true
     }
     return false

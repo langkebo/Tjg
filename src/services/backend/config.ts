@@ -1,5 +1,4 @@
 import { hasTauriRuntime } from '@/utils/AppHarness'
-import { createLogger } from '@/utils/Logger'
 import {
   MATRIX_HOMESERVER_STORAGE_KEY,
   MATRIX_IDENTITY_SERVER_STORAGE_KEY,
@@ -31,14 +30,6 @@ export const DEFAULT_MATRIX_HOMESERVER_URL =
 export const DEFAULT_MATRIX_IDENTITY_SERVER_URL = ''
 const MATRIX_DEV_PROXY_PORT = '6130'
 const MATRIX_DEV_PROXY_TARGET_PORT = '8008'
-const LEGACY_LOCAL_MATRIX_HOMESERVER_URLS = new Set([
-  MATRIX_DEFAULT_HOMESERVER_EXAMPLE,
-  'http://127.0.0.1:8008',
-  'http://localhost:28008',
-  'http://127.0.0.1:28008',
-  'https://localhost:28008',
-  'https://127.0.0.1:28008'
-])
 
 function getStorage(storage?: StorageLike): StorageLike | undefined {
   if (storage) {
@@ -109,22 +100,7 @@ export function getDefaultMatrixEndpointConfig(): MatrixEndpointConfig {
   }
 }
 
-function shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl: string, defaultHomeserverUrl: string): boolean {
-  if (!LEGACY_LOCAL_MATRIX_HOMESERVER_URLS.has(storedHomeserverUrl)) {
-    return false
-  }
-
-  try {
-    const defaultUrl = new URL(defaultHomeserverUrl)
-    return defaultUrl.hostname !== 'localhost' && defaultUrl.hostname !== '127.0.0.1'
-  } catch {
-    return false
-  }
-}
-
-const logger = createLogger('BackendConfig')
 const HULA_ENVS: readonly HulaEnv[] = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
-let warnedProdOverrideIgnored = false
 
 function isHulaEnv(value: string): value is HulaEnv {
   return (HULA_ENVS as readonly string[]).includes(value)
@@ -142,53 +118,24 @@ export function resolveHulaEnv(): HulaEnv {
   return import.meta.env.PROD ? 'prod' : 'dev-local'
 }
 
-function warnProdOverrideIgnoredOnce(): void {
-  if (warnedProdOverrideIgnored) {
-    return
-  }
-  warnedProdOverrideIgnored = true
-  logger.warn('生产档忽略 localStorage 中的 homeserver 覆盖，已回退构建期默认地址')
-}
-
 function readStoredHomeserverOverride(targetStorage: StorageLike | undefined, storageKey: string): string | null {
   const stored = targetStorage?.getItem(storageKey)?.trim()
-  if (!stored) {
-    return null
-  }
-  if (resolveHulaEnv() === 'prod') {
-    warnProdOverrideIgnoredOnce()
-    return null
-  }
-  return stored
+  return stored || null
 }
 
 /**
- * 运行时 homeserver 覆盖开关：仅非生产档允许读取 localStorage 覆盖；
- * 生产档返回 null 并告警一次，确保生产环境只使用构建期注入的 homeserver。
+ * 运行时 homeserver 覆盖：homeserver 在登录时由用户选择并持久化，
+ * 所有档位（含生产包）都必须尊重该选择，不能被构建期默认地址覆盖。
  */
 export function resolveHomeserverOverride(storage?: StorageLike): string | null {
   return readStoredHomeserverOverride(getStorage(storage), MATRIX_HOMESERVER_STORAGE_KEY)
 }
 
-/** 测试用：重置生产档忽略运行时覆盖的告警节流状态。 */
-export function __resetHomeserverOverrideWarningsForTests(): void {
-  warnedProdOverrideIgnored = false
-}
-
-/** 从存储读取端点配置，迁移旧版地址后回退默认值 */
+/** 从存储读取端点配置，未选择过服务器时回退构建期默认值 */
 export function resolveMatrixEndpointConfig(storage?: StorageLike): MatrixEndpointConfig {
   const targetStorage = getStorage(storage)
   const defaults = getDefaultMatrixEndpointConfig()
   const storedHomeserverUrl = readStoredHomeserverOverride(targetStorage, MATRIX_HOMESERVER_STORAGE_KEY)
-
-  if (storedHomeserverUrl && shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl, defaults.homeserverUrl)) {
-    targetStorage?.removeItem(MATRIX_HOMESERVER_STORAGE_KEY)
-
-    return {
-      homeserverUrl: defaults.homeserverUrl,
-      identityServerUrl: targetStorage?.getItem(MATRIX_IDENTITY_SERVER_STORAGE_KEY) || defaults.identityServerUrl
-    }
-  }
 
   return {
     homeserverUrl: storedHomeserverUrl || defaults.homeserverUrl,
@@ -276,24 +223,16 @@ export function resolveMatrixSessionEndpointConfig(storage?: StorageLike): Matri
     return runtimeConfig
   }
 
-  if (shouldMigrateLegacyHomeserverUrl(sessionHomeserverUrl, runtimeConfig.homeserverUrl)) {
-    targetStorage?.removeItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)
-    targetStorage?.removeItem(MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY)
-    return runtimeConfig
-  }
-
   return {
     homeserverUrl: resolveMatrixRuntimeHomeserverUrl(sessionHomeserverUrl),
     identityServerUrl: sessionIdentityServerUrl || runtimeConfig.identityServerUrl
   }
 }
 
-/** 归一化并保存 homeserver URL；生产档忽略运行时覆盖，不写入 localStorage */
+/** 归一化并保存用户选择的 homeserver URL（所有档位均持久化） */
 export function saveMatrixHomeserverUrl(url: string, storage?: StorageLike): string {
   const normalizedUrl = normalizeHttpUrl(url)
-  if (resolveHulaEnv() !== 'prod') {
-    getStorage(storage)?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
-  }
+  getStorage(storage)?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
   return normalizedUrl
 }
 

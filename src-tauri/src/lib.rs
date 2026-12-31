@@ -73,7 +73,7 @@ use crate::command::geolocation_command::get_geolocation_position;
 use crate::command::geolocation_command::{
     get_geolocation_watch_snapshot, start_geolocation_watch, stop_geolocation_watch,
 };
-use crate::command::microphone_command::ensure_microphone_permission;
+use crate::command::microphone_command::{ensure_camera_permission, ensure_microphone_permission};
 use crate::command::room_member_command::cursor_page_room_members;
 use crate::command::room_member_command::update_my_room_info;
 use crate::command::secure_storage::check_secure_storage_available;
@@ -836,6 +836,7 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
         get_geolocation_watch_snapshot,
         ensure_microphone_permission,
+        ensure_camera_permission,
         #[cfg(desktop)]
         push_window_payload,
         #[cfg(desktop)]
