@@ -6,9 +6,16 @@ import { atStartup } from './build/config/console.ts'
 import { getLocalIP } from './build/config/utils.ts'
 import { desktopConfig } from './build/config/vite.config.desktop.ts'
 import { createMobileConfig } from './build/config/vite.config.mobile.ts'
+import { formatIssues, validateEnv } from './build/validateEnv.ts'
 
 export default defineConfig(({ mode }: ConfigEnv) => {
   const config = loadEnv(mode, process.cwd(), '')
+  const validationBag = { ...config, ...process.env }
+  const envValidation = validateEnv(validationBag, { productionBuild: mode === 'production' })
+  if (!envValidation.ok) {
+    throw new Error(formatIssues(envValidation))
+  }
+  const uiMock = validationBag.VITE_UI_MOCK === '1'
   const currentPlatform = config.TAURI_ENV_PLATFORM || 'windows'
   const isPC = ['windows', 'darwin', 'linux'].includes(currentPlatform)
 
@@ -109,31 +116,33 @@ export default defineConfig(({ mode }: ConfigEnv) => {
   //    例：VITE_HOMESERVER_URL=https://matrix.test 时，自动走代理 + 关掉 TLS 校验。
   //    Tauri 运行时由 runtimeFetch.ts 的 .test 域名白名单处理；这里只影响浏览器 dev。
   //    如果有独立代理目标（如 nginx 未启动时直连后端），用 VITE_PROXY_TARGET 覆盖。
-  const homeserverTarget =
-    config.VITE_PROXY_TARGET?.trim() || config.VITE_HOMESERVER_URL?.trim() || 'http://localhost:8008'
-  const isHttps = homeserverTarget.startsWith('https://')
-  viteConfig = mergeConfig(viteConfig, {
-    server: {
-      proxy: {
-        '/_matrix': {
-          target: homeserverTarget,
-          changeOrigin: true,
-          ws: true,
-          secure: !isHttps
-        },
-        '/_synapse': {
-          target: homeserverTarget,
-          changeOrigin: true,
-          secure: !isHttps
-        },
-        '/.well-known/matrix': {
-          target: homeserverTarget,
-          changeOrigin: true,
-          secure: !isHttps
+  if (!uiMock) {
+    const homeserverTarget =
+      config.VITE_PROXY_TARGET?.trim() || config.VITE_HOMESERVER_URL?.trim() || 'http://localhost:8008'
+    const isHttps = homeserverTarget.startsWith('https://')
+    viteConfig = mergeConfig(viteConfig, {
+      server: {
+        proxy: {
+          '/_matrix': {
+            target: homeserverTarget,
+            changeOrigin: true,
+            ws: true,
+            secure: !isHttps
+          },
+          '/_synapse': {
+            target: homeserverTarget,
+            changeOrigin: true,
+            secure: !isHttps
+          },
+          '/.well-known/matrix': {
+            target: homeserverTarget,
+            changeOrigin: true,
+            secure: !isHttps
+          }
         }
       }
-    }
-  })
+    })
+  }
 
   // 6. 启动信息打印
   const host = isPC ? 'localhost' : getLocalIP() || '127.0.0.1'

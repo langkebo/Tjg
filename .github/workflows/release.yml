@@ -27,6 +27,7 @@ jobs:
         env:
           ENV_LOCAL_CONTENT: ${{ secrets.ENV_LOCAL_CONTENT }}
           CLIENT_PUBLIC_CONFIG_JSON: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON }}
+          PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER: ${{ secrets.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER }}
           UPDATER_TAURI_KEY: ${{ secrets.UPDATER_TAURI_KEY }}
           YOUDAO_APP_KEY: ${{ secrets.YOUDAO_APP_KEY }}
           YOUDAO_APP_SECRET: ${{ secrets.YOUDAO_APP_SECRET }}
@@ -59,6 +60,7 @@ jobs:
           for name in \
             ENV_LOCAL_CONTENT \
             CLIENT_PUBLIC_CONFIG_JSON \
+            PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER \
             UPDATER_TAURI_KEY \
             YOUDAO_APP_KEY \
             YOUDAO_APP_SECRET \
@@ -459,6 +461,15 @@ jobs:
         with:
           node-version: '22'
           cache: 'pnpm'
+
+      - name: Prepare Play Integrity configuration (Android)
+        if: matrix.mobile == 'android'
+        shell: bash
+        env:
+          PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER: ${{ secrets.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER }}
+        run: |
+          set -euo pipefail
+          node scripts/configure-play-integrity.mjs
 
       - name: Install dependencies
         env:

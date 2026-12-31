@@ -72,6 +72,66 @@ describe('validateEnv env tiers hardening', () => {
     }
   })
 
+  it.each(ALL_ENVS)('requires VITE_CLIENT_PROOF_MODE=enforce for backend-connected %s builds', (env) => {
+    for (const proofMode of ['off', 'audit', undefined]) {
+      const bag = completeBag(env)
+      if (proofMode === undefined) {
+        delete bag.VITE_CLIENT_PROOF_MODE
+      } else {
+        bag.VITE_CLIENT_PROOF_MODE = proofMode
+      }
+
+      const result = validateEnv(bag)
+
+      expect(result.ok).toBe(false)
+      expect(errorsFor(result, 'VITE_CLIENT_PROOF_MODE').length).toBeGreaterThan(0)
+    }
+  })
+
+  it('allows proof off only in explicit dev-local pure UI mock mode', () => {
+    const result = validateEnv({
+      ...completeBag('dev-local'),
+      VITE_UI_MOCK: '1',
+      VITE_HOMESERVER_URL: 'http://127.0.0.1:9',
+      VITE_CLIENT_PROOF_MODE: 'off'
+    })
+
+    expect(result.ok).toBe(true)
+  })
+
+  it('rejects pure UI mock in production builds and with non-local backend/proxy', () => {
+    const production = validateEnv(
+      {
+        ...completeBag('dev-local'),
+        VITE_UI_MOCK: '1',
+        VITE_HOMESERVER_URL: 'http://127.0.0.1:9',
+        VITE_CLIENT_PROOF_MODE: 'off'
+      },
+      { productionBuild: true }
+    )
+    expect(production.ok).toBe(false)
+    expect(errorsFor(production, 'VITE_UI_MOCK').length).toBeGreaterThan(0)
+
+    const remote = validateEnv({
+      ...completeBag('dev-local'),
+      VITE_UI_MOCK: '1',
+      VITE_HOMESERVER_URL: 'https://matrix.example.com',
+      VITE_CLIENT_PROOF_MODE: 'off'
+    })
+    expect(remote.ok).toBe(false)
+    expect(errorsFor(remote, 'VITE_HOMESERVER_URL').length).toBeGreaterThan(0)
+
+    const proxied = validateEnv({
+      ...completeBag('dev-local'),
+      VITE_UI_MOCK: '1',
+      VITE_HOMESERVER_URL: 'http://127.0.0.1:9',
+      VITE_PROXY_TARGET: 'https://matrix.example.com',
+      VITE_CLIENT_PROOF_MODE: 'off'
+    })
+    expect(proxied.ok).toBe(false)
+    expect(errorsFor(proxied, 'VITE_PROXY_TARGET').length).toBeGreaterThan(0)
+  })
+
   it('still rejects non-next SDK mode in prod', () => {
     const result = validateEnv({ ...completeBag('prod'), VITE_MATRIX_SDK_MODE: 'hybrid' })
 

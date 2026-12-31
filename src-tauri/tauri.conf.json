@@ -4,7 +4,7 @@
   "version": "3.0.10",
   "identifier": "com.tjg.pc",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm dev:live",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5210"

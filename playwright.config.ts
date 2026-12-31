@@ -56,7 +56,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'pnpm dev --host 127.0.0.1 --port 5210',
+      command: 'pnpm dev:live --host 127.0.0.1 --port 5210',
       env: {
         ...serverBaseEnv,
         // 走 mobile vite 配置（含 VantResolver + NaiveUiResolver），否则 van-* 组件在 e2e 中解析失败
@@ -68,7 +68,7 @@ export default defineConfig({
       timeout: 120 * 1000
     },
     {
-      command: 'pnpm dev --host 127.0.0.1 --port 5211',
+      command: 'pnpm dev:live --host 127.0.0.1 --port 5211',
       env: {
         ...serverBaseEnv,
         // 桌面 vite 配置：只有 PC 平台才走 desktopConfig，否则 `/message`、`/settings` 全部 404
@@ -80,7 +80,7 @@ export default defineConfig({
       timeout: 120 * 1000
     },
     {
-      command: 'pnpm dev --host 127.0.0.1 --port 5212 --bypass-lock',
+      command: 'pnpm dev:live --host 127.0.0.1 --port 5212 --bypass-lock',
       env: {
         ...serverBaseEnv,
         TAURI_ENV_PLATFORM: 'windows',
@@ -91,7 +91,7 @@ export default defineConfig({
       timeout: 120 * 1000
     },
     {
-      command: 'pnpm dev --host 127.0.0.1 --port 5213 --bypass-lock',
+      command: 'pnpm dev:live --host 127.0.0.1 --port 5213 --bypass-lock',
       env: {
         ...serverBaseEnv,
         TAURI_ENV_PLATFORM: 'android',

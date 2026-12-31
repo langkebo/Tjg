@@ -55,9 +55,34 @@ export function validateEnv(bag, options = {}) {
     push('error', 'VITE_HULA_ENV', `must be one of ${ALL_ENVS.join(', ')}`)
   }
 
+  const uiMockRaw = bag.VITE_UI_MOCK
+  const uiMock = uiMockRaw === '1'
+  if (uiMockRaw !== undefined && uiMockRaw !== '' && uiMockRaw !== '0' && uiMockRaw !== '1') {
+    push('error', 'VITE_UI_MOCK', `must be '0' or '1' (got '${uiMockRaw}')`)
+  }
+  if (uiMock && options.productionBuild === true) {
+    push(
+      'error',
+      'VITE_UI_MOCK',
+      'pure UI mock mode is dev-only and cannot be enabled for production builds'
+    )
+  }
+  if (uiMock && resolvedEnv !== 'dev-local') {
+    push('error', 'VITE_UI_MOCK', `pure UI mock mode is only allowed with VITE_HULA_ENV=dev-local (got '${resolvedEnv}')`)
+  }
+  if (uiMock && typeof bag.VITE_PROXY_TARGET === 'string' && bag.VITE_PROXY_TARGET.trim() !== '') {
+    push('error', 'VITE_PROXY_TARGET', 'must be unset when VITE_UI_MOCK=1')
+  }
+
   const homeserver = bag.VITE_HOMESERVER_URL
   if (!homeserver) {
     push('error', 'VITE_HOMESERVER_URL', 'required')
+  } else if (uiMock && !isLocalHttp(homeserver)) {
+    push(
+      'error',
+      'VITE_HOMESERVER_URL',
+      `must use a local http:// sentinel when VITE_UI_MOCK=1 (got: ${homeserver})`
+    )
   } else if (!isStrictHttps(homeserver) && !isLocalHttp(homeserver)) {
     push('error', 'VITE_HOMESERVER_URL', `must be https:// or http://localhost (got: ${homeserver})`)
   } else if (!isStrictHttps(homeserver) && isLocalHttp(homeserver) && resolvedEnv !== 'dev-local') {
@@ -132,11 +157,11 @@ export function validateEnv(bag, options = {}) {
   const proofMode = bag.VITE_CLIENT_PROOF_MODE
   if (proofMode !== undefined && proofMode !== '' && proofMode !== 'off' && proofMode !== 'audit' && proofMode !== 'enforce') {
     push('error', 'VITE_CLIENT_PROOF_MODE', `must be 'off', 'audit' or 'enforce' (got '${proofMode}')`)
-  } else if (resolvedEnv === 'prod' && proofMode !== 'enforce') {
+  } else if (!uiMock && proofMode !== 'enforce') {
     push(
       'error',
       'VITE_CLIENT_PROOF_MODE',
-      `prod releases must run in 'enforce' mode (got '${proofMode || 'unset'}')`,
+      `all backend-connected builds must run in 'enforce' mode (got '${proofMode || 'unset'}'); use VITE_UI_MOCK=1 only for disconnected UI mock`,
     )
   }
 

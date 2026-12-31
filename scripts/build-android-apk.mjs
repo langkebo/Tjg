@@ -204,9 +204,27 @@ const checkEnv = () => {
   return { ndk, toolchain }
 }
 
+const ensurePlayIntegrityProjectNumber = () => {
+  const stringsPath = join(ANDROID, 'app/src/main/res/values/strings.xml')
+  const envNumber = process.env.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER?.trim()
+  if (envNumber) {
+    run(process.execPath, ['scripts/configure-play-integrity.mjs'], { env: { ...process.env } })
+  }
+  const xml = existsSync(stringsPath) ? readFileSync(stringsPath, 'utf8') : ''
+  const match = /<string\s+name="play_integrity_cloud_project_number"\s*>([^<]*)<\/string>/.exec(xml)
+  if (!match || !/^[1-9][0-9]{5,19}$/.test(match[1].trim())) {
+    fail(
+      'Android prod 构建必须配置 Play Integrity 云项目号（当前为 0 或未写入）。\n' +
+        '   请设置 PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER 后重试，或先执行：\n' +
+        '   PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=<项目号> node scripts/configure-play-integrity.mjs'
+    )
+  }
+}
+
 /** prod：交给 tauri CLI（它负责 dist→assets、custom-protocol、gradle，缺一不可） */
 const buildProd = (toolchain) => {
   if (skipRust) log('⚠️  prod 模式忽略 --skip-rust：CLI 自己编 Rust，dist→assets 的同步也在这一步')
+  ensurePlayIntegrityProjectNumber()
   const proofMode = process.env.VITE_CLIENT_PROOF_MODE?.trim()
   if (proofMode && proofMode !== 'enforce') {
     fail(

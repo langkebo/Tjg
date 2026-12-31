@@ -343,7 +343,7 @@ curl -s http://127.0.0.1:8008/_matrix/client/versions | head -c 200
 
 ```bash
 # 1) 起移动 UI（5210，手机版路由）
-TAURI_ENV_PLATFORM=android pnpm dev
+TAURI_ENV_PLATFORM=android pnpm dev:live
 
 # 2) 起模拟器（首次开机会比较慢；无头机建议加 -no-audio -no-boot-anim）
 ~/Library/Android/sdk/emulator/emulator -avd Medium_Phone -no-snapshot-save -no-boot-anim -no-audio &
@@ -384,7 +384,7 @@ TJG_ANDROID_CDP=http://127.0.0.1:9222 pnpm test:e2e:cross-device  # 两端各自
   ```bash
   for d in node_modules/.vite/deps_temp_*; do [ -e "$d" ] && mv "$d" /tmp/vite-trash/; done
   TAURI_ENV_PLATFORM=android npx vite optimize     # hash 一致时只打印 "Skipping"，不产生删除
-  TAURI_ENV_PLATFORM=android pnpm dev
+  TAURI_ENV_PLATFORM=android pnpm dev:live
   # 起来后先手动打开一次桌面 /message 与移动 /message，把依赖图一次性发现完，再跑用例
   ```
   判据：`.vite` 下只剩 `deps`；`curl :5210` 每次都是 200；用例里不出现

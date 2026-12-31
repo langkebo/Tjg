@@ -4,7 +4,7 @@
   "version": "3.0.10",
   "identifier": "com.tjg.app",
   "build": {
-    "beforeDevCommand": "TAURI_ENV_PLATFORM=android pnpm dev",
+    "beforeDevCommand": "TAURI_ENV_PLATFORM=android pnpm dev:live",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5210"

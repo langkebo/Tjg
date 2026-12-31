@@ -1,8 +1,9 @@
 //! 客户端 mTLS 证书装载与按主机注入。
 //!
 //! 参考部署已启用 `CLIENT_ACCESS_MTLS_MODE=required`，客户端必须出示由后端 CA
-//! 签发的客户端证书。证书与私钥只放在本机（默认 `<app_data_dir>/client-mtls/`，
-//! 或通过环境变量显式指定），不进入 WebView、不打包进前端资源。
+//! 签发的客户端证书。证书与私钥只保存在本机安全存储中（桌面/iOS 使用系统钥匙串，
+//! Android 使用 Android Keystore 加密；历史明文 PEM 位于 `<app_data_dir>/client-mtls/`，
+//! 会在发布构建或移动端启动时迁移并删除），不进入 WebView、不打包进前端资源。
 //!
 //! 注入面：
 //! 1. Tauri HTTP 插件（`@tauri-apps/plugin-http`）：经 vendored 补丁
@@ -11,7 +12,7 @@
 //! 2. Rust 自建 reqwest 客户端（健康检查、管理员校验、上传等）：经
 //!    `identity_for_url` 在 [`crate::common::http_client::builder_for`] 注入。
 //!
-//! 环境变量：
+//! 环境变量（仅 debug 构建生效，发布构建忽略路径与主机覆盖）：
 //! - `TJG_CLIENT_MTLS_CERT` / `TJG_CLIENT_MTLS_KEY`：证书与私钥路径（需同时设置）；
 //! - `TJG_CLIENT_MTLS_DIR`：证书目录（内含 `client-tjg.pem` 与 `client-tjg.key`）；
 //! - `TJG_CLIENT_MTLS_HOSTS`：允许附带证书的主机名单（逗号分隔，覆盖默认的
@@ -132,7 +133,42 @@ fn decode_keychain_payload(payload: &str) -> Option<Vec<u8>> {
     Some(bundle_bytes.to_vec())
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios", test))]
+fn verify_keychain_readback(expected: &[u8], stored_payload: &str) -> Result<(), String> {
+    let decoded = decode_keychain_payload(stored_payload).ok_or_else(|| {
+        "keychain identity payload is corrupted or fingerprint mismatch".to_string()
+    })?;
+    if decoded != expected {
+        return Err("keychain read-back payload does not match imported identity".to_string());
+    }
+    Ok(())
+}
+
+async fn remove_plaintext_identity_files(cert_path: &Path, key_path: &Path) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for (label, path) in [("private key", key_path), ("certificate", cert_path)] {
+        match tokio::fs::remove_file(path).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => failures.push(format!("{label} {}: {e}", path.display())),
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
+}
+
+/// 是否应把历史明文身份迁移到平台安全存储并清理残留文件。
+///
+/// 桌面端仅发布构建启用（保留 dev 固定凭证包）；移动端始终启用，
+/// 不允许在应用私有目录长期保留明文 PEM。
+fn should_migrate_legacy_file(desktop: bool, mobile: bool, debug: bool) -> bool {
+    mobile || (desktop && !debug)
+}
+
+#[cfg(any(desktop, target_os = "ios"))]
 fn load_keychain_bundle(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
     let entry =
         keyring::Entry::new(service, account).map_err(|e| format!("keychain init failed: {e}"))?;
@@ -145,12 +181,7 @@ fn load_keychain_bundle(service: &str, account: &str) -> Result<Option<Vec<u8>>,
     }
 }
 
-#[cfg(not(desktop))]
-fn load_keychain_bundle(_service: &str, _account: &str) -> Result<Option<Vec<u8>>, String> {
-    Ok(None)
-}
-
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 fn store_keychain_bundle(service: &str, account: &str, bundle: &[u8]) -> Result<String, String> {
     let payload = encode_keychain_payload(bundle)?;
     let entry =
@@ -158,15 +189,97 @@ fn store_keychain_bundle(service: &str, account: &str, bundle: &[u8]) -> Result<
     entry
         .set_password(&payload)
         .map_err(|e| format!("keychain write failed: {e}"))?;
+    let readback = keyring::Entry::new(service, account)
+        .map_err(|e| format!("keychain read-back init failed: {e}"))?
+        .get_password()
+        .map_err(|e| format!("keychain read-back failed: {e}"))?;
+    verify_keychain_readback(bundle, &readback)?;
     cert_sha256_hex(bundle).ok_or_else(|| "certificate is not valid PEM".to_string())
 }
 
-#[cfg(not(desktop))]
-fn store_keychain_bundle(_service: &str, _account: &str, _bundle: &[u8]) -> Result<String, String> {
-    Err("system keychain is only available on desktop".to_string())
+#[cfg(target_os = "android")]
+fn android_keystore_identity_path(service: &str, account: &str) -> Option<PathBuf> {
+    let dir = APP_DATA_DIR.get()?.join("client-mtls-keystore");
+    let mut hasher = Sha256::new();
+    hasher.update(service.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(account.as_bytes());
+    let digest = hasher.finalize();
+    let name: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    Some(dir.join(format!("{name}.enc")))
 }
 
-/// 从固定分发目录（或轮换临时文件）导入客户端 mTLS 身份到系统钥匙串。
+#[cfg(target_os = "android")]
+fn load_keychain_bundle(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = android_keystore_identity_path(service, account)
+        .ok_or_else(|| "Android keystore unavailable: app data dir not initialized".to_string())?;
+    let payload = match std::fs::read_to_string(&path) {
+        Ok(payload) => payload,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Android keystore read failed: {e}")),
+    };
+    let decrypted = super::android_keystore::decrypt(payload.trim())
+        .ok_or_else(|| "Android keystore decrypt failed".to_string())?;
+    decode_keychain_payload(&decrypted)
+        .map(Some)
+        .ok_or_else(|| {
+            "Android keystore identity payload is corrupted or fingerprint mismatch".to_string()
+        })
+}
+
+#[cfg(target_os = "android")]
+fn store_keychain_bundle(service: &str, account: &str, bundle: &[u8]) -> Result<String, String> {
+    let payload = encode_keychain_payload(bundle)?;
+    let path = android_keystore_identity_path(service, account)
+        .ok_or_else(|| "Android keystore unavailable: app data dir not initialized".to_string())?;
+    let Some(parent) = path.parent() else {
+        return Err("Android keystore path has no parent directory".to_string());
+    };
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("Android keystore directory create failed: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+    }
+    let encrypted = super::android_keystore::encrypt(&payload)
+        .ok_or_else(|| "Android keystore encrypt failed".to_string())?;
+    let tmp_path = path.with_extension("enc.tmp");
+    if let Err(e) = std::fs::write(&tmp_path, encrypted.as_bytes()) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("Android keystore file write failed: {e}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    if let Err(e) = std::fs::rename(&tmp_path, &path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("Android keystore file finalize failed: {e}"));
+    }
+    match load_keychain_bundle(service, account) {
+        Ok(Some(readback)) if readback == bundle => {
+            cert_sha256_hex(bundle).ok_or_else(|| "certificate is not valid PEM".to_string())
+        }
+        _ => {
+            let _ = std::fs::remove_file(&path);
+            Err("Android keystore read-back payload does not match imported identity".to_string())
+        }
+    }
+}
+
+#[cfg(not(any(desktop, target_os = "ios", target_os = "android")))]
+fn load_keychain_bundle(_service: &str, _account: &str) -> Result<Option<Vec<u8>>, String> {
+    Ok(None)
+}
+
+#[cfg(not(any(desktop, target_os = "ios", target_os = "android")))]
+fn store_keychain_bundle(_service: &str, _account: &str, _bundle: &[u8]) -> Result<String, String> {
+    Err("system secure storage is unavailable on this platform".to_string())
+}
+
+/// 从固定分发目录（或轮换临时文件）导入客户端 mTLS 身份到系统安全存储。
 ///
 /// 仅由原生层读取证书与私钥文件，JS 只能传路径/凭证 ID 并拿回公开的证书指纹；
 /// 明文私钥不会穿过 IPC，也不会返回给 WebView。导入成功后可按需删除源文件。
@@ -229,12 +342,14 @@ pub async fn import_identity_from_files(
     let service = keychain_service(public_config.as_ref());
     let account = keychain_account(credential_id, public_config.as_ref());
     let fingerprint = store_keychain_bundle(&service, &account, &bundle)?;
-    if remove_sources {
-        let _ = tokio::fs::remove_file(&cert_path).await;
-        let _ = tokio::fs::remove_file(&key_path).await;
+    if remove_sources && let Err(e) = remove_plaintext_identity_files(&cert_path, &key_path).await {
+        error!(
+            "client mTLS identity imported to secure storage, but removing plaintext source files failed: {}",
+            e
+        );
     }
     info!(
-        "client mTLS identity imported to system keychain (credential_id={}, sha256={})",
+        "client mTLS identity imported to system secure storage (credential_id={}, sha256={})",
         account, fingerprint
     );
     Ok(fingerprint)
@@ -348,6 +463,11 @@ fn resolve_paths() -> MtlsPaths {
     )
 }
 
+fn default_identity_paths() -> Option<(PathBuf, PathBuf)> {
+    let dir = APP_DATA_DIR.get()?.join("client-mtls");
+    Some((dir.join(CERT_FILE_NAME), dir.join(KEY_FILE_NAME)))
+}
+
 fn host_entry_from_base_url(base_url: &str) -> Option<String> {
     let parsed = url::Url::parse(base_url).ok()?;
     let host = parsed
@@ -440,19 +560,28 @@ pub async fn configure(base_url: &str) {
     let account = keychain_account(None, public_config.as_ref());
     let mut bundle: Option<Vec<u8>> = None;
     let mut source = "file fallback (migrate with import_client_mtls_identity)";
+    let mut loaded_from_keychain = false;
+    let mut loaded_from_file: Option<(PathBuf, PathBuf)> = None;
     if !explicit_path_override {
-        match tokio::task::spawn_blocking(move || load_keychain_bundle(&service, &account)).await {
+        let load_service = service.clone();
+        let load_account = account.clone();
+        match tokio::task::spawn_blocking(move || {
+            load_keychain_bundle(&load_service, &load_account)
+        })
+        .await
+        {
             Ok(Ok(Some(bytes))) => {
                 bundle = Some(bytes);
-                source = "system keychain";
+                source = "system secure storage";
+                loaded_from_keychain = true;
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => warn!(
-                "client mTLS keychain unavailable, falling back to file: {}",
+                "client mTLS secure storage unavailable, falling back to file: {}",
                 e
             ),
             Err(e) => warn!(
-                "client mTLS keychain task failed, falling back to file: {}",
+                "client mTLS secure storage task failed, falling back to file: {}",
                 e
             ),
         }
@@ -471,6 +600,8 @@ pub async fn configure(base_url: &str) {
                 return;
             }
         };
+
+        loaded_from_file = Some((cert_path.clone(), key_path.clone()));
 
         #[cfg(unix)]
         {
@@ -540,6 +671,73 @@ pub async fn configure(base_url: &str) {
         }
     };
 
+    // 移动端始终要求平台安全存储（Android Keystore / iOS Keychain）；桌面端仅发布
+    // 构建迁移历史明文 PEM，dev 固定凭证包保留文件形态便于联调。
+    let migrate_legacy =
+        should_migrate_legacy_file(cfg!(desktop), cfg!(mobile), cfg!(debug_assertions));
+    if migrate_legacy && public_config.is_some() {
+        if loaded_from_keychain
+            && let Some((cert_path, key_path)) = default_identity_paths()
+            && let Err(e) = remove_plaintext_identity_files(&cert_path, &key_path).await
+        {
+            warn!(
+                "client mTLS keychain identity active, but cleaning stale plaintext files failed: {}",
+                e
+            );
+        } else if !loaded_from_keychain
+            && let Some((cert_path, key_path)) = loaded_from_file.as_ref()
+        {
+            let store_service = service.clone();
+            let store_account = account.clone();
+            let store_bundle = bundle.clone();
+            match tokio::task::spawn_blocking(move || {
+                store_keychain_bundle(&store_service, &store_account, &store_bundle)
+            })
+            .await
+            {
+                Ok(Ok(fingerprint)) => {
+                    match remove_plaintext_identity_files(cert_path, key_path).await {
+                        Ok(()) => {
+                            source = "system secure storage (migrated legacy PEM)";
+                            info!(
+                                "client mTLS legacy PEM migrated to system secure storage and source files removed (sha256={})",
+                                fingerprint
+                            );
+                        }
+                        Err(e) => error!(
+                            "client mTLS migrated to system secure storage, but removing plaintext source files failed: {}",
+                            e
+                        ),
+                    }
+                }
+                Ok(Err(e)) if cfg!(mobile) => {
+                    error!(
+                        "client mTLS disabled: mobile secure storage migration failed: {}",
+                        e
+                    );
+                    clear_configured("");
+                    return;
+                }
+                Ok(Err(e)) => warn!(
+                    "client mTLS keychain migration failed, continuing with plaintext file fallback: {}",
+                    e
+                ),
+                Err(e) if cfg!(mobile) => {
+                    error!(
+                        "client mTLS disabled: mobile secure storage migration task failed: {}",
+                        e
+                    );
+                    clear_configured("");
+                    return;
+                }
+                Err(e) => warn!(
+                    "client mTLS keychain migration task failed, continuing with plaintext file fallback: {}",
+                    e
+                ),
+            }
+        }
+    }
+
     if let Err(e) = tauri_plugin_http::client_mtls::set_client_mtls(identity.clone(), &hosts) {
         error!("client mTLS rejected by HTTP plugin: {}", e);
         clear_configured("");
@@ -552,6 +750,7 @@ pub async fn configure(base_url: &str) {
             allowed_hosts: hosts.clone(),
         });
     }
+
     let credential = public_config
         .as_ref()
         .map(|config| config.mtls.credential_id.as_str())
@@ -763,5 +962,66 @@ mod tests {
         assert!(
             verify_certificate_fingerprint(cert_pem.as_bytes(), Some(&"0".repeat(64))).is_err()
         );
+    }
+
+    #[test]
+    fn keychain_readback_verification_rejects_mismatch_and_tamper() {
+        let cert_der = b"unit-test-cert-der";
+        let cert_b64 = base64::engine::general_purpose::STANDARD.encode(cert_der);
+        let cert_pem =
+            format!("-----BEGIN CERTIFICATE-----\n{cert_b64}\n-----END CERTIFICATE-----\n");
+        let bundle = cert_pem.as_bytes();
+        let payload = encode_keychain_payload(bundle).expect("payload");
+
+        assert!(verify_keychain_readback(bundle, &payload).is_ok());
+        assert!(verify_keychain_readback(b"different-bundle", &payload).is_err());
+        assert!(verify_keychain_readback(bundle, "garbage").is_err());
+        let tampered = payload.replace("BEGIN CERTIFICATE", "BEGIN CERTIFICATF");
+        assert!(verify_keychain_readback(bundle, &tampered).is_err());
+    }
+
+    #[tokio::test]
+    async fn remove_plaintext_identity_files_deletes_both_and_is_idempotent() {
+        let dir = std::env::temp_dir().join(format!("tjg-mtls-cleanup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let cert = dir.join(CERT_FILE_NAME);
+        let key = dir.join(KEY_FILE_NAME);
+        std::fs::write(&cert, b"cert").expect("write cert");
+        std::fs::write(&key, b"key").expect("write key");
+
+        remove_plaintext_identity_files(&cert, &key)
+            .await
+            .expect("first cleanup");
+        assert!(!cert.exists());
+        assert!(!key.exists());
+        remove_plaintext_identity_files(&cert, &key)
+            .await
+            .expect("idempotent cleanup");
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn legacy_file_migration_policy_covers_desktop_release_and_all_mobile() {
+        assert!(!should_migrate_legacy_file(true, false, true));
+        assert!(should_migrate_legacy_file(true, false, false));
+        assert!(should_migrate_legacy_file(false, true, true));
+        assert!(should_migrate_legacy_file(false, true, false));
+    }
+
+    #[tokio::test]
+    async fn remove_plaintext_identity_files_reports_failure_but_removes_other_file() {
+        let dir = std::env::temp_dir().join(format!("tjg-mtls-cleanup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let cert = dir.join(CERT_FILE_NAME);
+        let key = dir.join(KEY_FILE_NAME);
+        std::fs::write(&cert, b"cert").expect("write cert");
+        std::fs::create_dir_all(&key).expect("key path as directory");
+
+        let err = remove_plaintext_identity_files(&cert, &key)
+            .await
+            .expect_err("cleanup should report failure");
+        assert!(err.contains("private key"));
+        assert!(!cert.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

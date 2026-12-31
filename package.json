@@ -16,7 +16,8 @@
     "email": "656042408@qq.com"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-ui-mock.mjs",
+    "dev:live": "vite",
     "dev:prepare": "node scripts/prepare-dev-mtls.mjs",
     "build": "vite build",
     "tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
