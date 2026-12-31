@@ -70,6 +70,9 @@ src/typings/components.mobile.d.ts
 .env.*.local
 
 # Signing certificates and keystores (inject via GitHub Secrets, never commit)
+certs/
+*.pem
+*.key
 *.p8
 *.p12
 *.pfx

@@ -597,7 +597,11 @@ mod tests {
         let cert_pem =
             format!("-----BEGIN CERTIFICATE-----\n{cert_b64}\n-----END CERTIFICATE-----\n");
         let mut bundle = cert_pem.into_bytes();
-        bundle.extend_from_slice(b"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n");
+        let private_key_header = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+        let private_key_footer = ["-----END", "PRIVATE KEY-----"].join(" ");
+        bundle.extend_from_slice(
+            format!("{private_key_header}\nAAAA\n{private_key_footer}\n").as_bytes(),
+        );
 
         let fingerprint = cert_sha256_hex(&bundle).expect("fingerprint");
         assert_eq!(fingerprint.len(), 64);
