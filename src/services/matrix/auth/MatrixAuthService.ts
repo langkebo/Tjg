@@ -1,4 +1,4 @@
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend/config'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { useI18nGlobal } from '@/services/i18n'
 import { matrixWorkerHost } from '@/services/matrix/MatrixWorkerHost'
 import { getRuntimeAwareFetch } from '@/services/matrix/network/runtimeFetch'
@@ -218,7 +218,7 @@ export class MatrixAuthService {
   static async getLoginFlows(): Promise<Array<{ type: string; [key: string]: unknown }>> {
     if (matrixWorkerHost.isStarted) {
       try {
-        const { homeserverUrl } = resolveMatrixRuntimeEndpointConfig()
+        const { homeserverUrl } = resolveMatrixSessionEndpointConfig()
         const result = await matrixWorkerHost.getLoginFlows(homeserverUrl)
         return result.flows ?? []
       } catch (err) {
@@ -233,7 +233,7 @@ export class MatrixAuthService {
       // 初始化失败时忽略，loginFlows 可能仍可用
     }
     try {
-      const result = await createTemporaryMatrixClient().loginFlows()
+      const result = await createTemporaryMatrixClient(resolveMatrixSessionEndpointConfig().homeserverUrl).loginFlows()
       return (result.flows ?? []) as Array<{ type: string; [key: string]: unknown }>
     } catch (err) {
       throw normalizeSdkMatrixError(err, '获取登录流程失败')
@@ -265,7 +265,7 @@ export class MatrixAuthService {
     }
 
     try {
-      const client = createTemporaryMatrixClient()
+      const client = createTemporaryMatrixClient(resolveMatrixSessionEndpointConfig().homeserverUrl)
       const guestManager = client.getGuestManager?.()
       if (!guestManager) {
         return false

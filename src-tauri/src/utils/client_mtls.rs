@@ -241,7 +241,11 @@ pub async fn configure(base_url: &str) {
             allowed_hosts: hosts.clone(),
         });
     }
-    info!("client mTLS enabled for {} allowed host(s)", hosts.len());
+    info!(
+        "client mTLS enabled for {} allowed host(s): {}",
+        hosts.len(),
+        hosts.join(", ")
+    );
 }
 
 /// 目标 URL 命中允许名单（且为 https）时返回客户端证书身份。

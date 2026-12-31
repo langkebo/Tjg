@@ -1,6 +1,7 @@
 import { createSharedComposable } from '@vueuse/core'
 import { computed, ref } from 'vue'
-import { getDefaultMatrixEndpointConfig, resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { getDefaultMatrixEndpointConfig } from '@/services/backend'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { reportMatrixHomeserver, updateSettings } from '@/services/backend/tauriCommand'
 import { applyLanguagePreference } from '@/services/i18n'
 import { useSettingStore } from '@/stores/domains/settings/setting'
@@ -82,11 +83,7 @@ const useSharedBootstrap = createSharedComposable(() => {
         8_000,
         '恢复配置'
       )
-      await withTimeout(
-        reportMatrixHomeserver(resolveMatrixRuntimeEndpointConfig().homeserverUrl),
-        3_000,
-        '上报 homeserver'
-      )
+      await withTimeout(reportMatrixHomeserver(resolveBootstrapHomeserverUrl()), 3_000, '上报 homeserver')
 
       await setLoading('就绪', 100)
       state.value = 'ready'
@@ -99,6 +96,14 @@ const useSharedBootstrap = createSharedComposable(() => {
     } finally {
       clearTimeout(safetyTimer)
     }
+  }
+
+  /**
+   * 已登录会话可能连接登录框填写的自定义服务器（包括冷启动自动恢复），
+   * 必须优先使用会话级地址，不能回退到构建期默认地址，否则会覆盖 Rust 侧 mTLS 主机名单。
+   */
+  function resolveBootstrapHomeserverUrl(): string {
+    return resolveMatrixSessionEndpointConfig().homeserverUrl
   }
 
   async function restoreProxySettings() {

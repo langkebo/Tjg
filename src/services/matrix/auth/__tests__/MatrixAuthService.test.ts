@@ -74,6 +74,10 @@ vi.mock('@/services/backend/config', () => ({
   resolveMatrixRuntimeEndpointConfig: () => ({
     homeserverUrl: TEST_BASE_URL,
     identityServerUrl: TEST_BASE_URL
+  }),
+  resolveMatrixSessionEndpointConfig: () => ({
+    homeserverUrl: TEST_BASE_URL,
+    identityServerUrl: TEST_BASE_URL
   })
 }))
 

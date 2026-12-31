@@ -16,7 +16,7 @@ import { useMitt } from '@/composables/common/useMitt'
 import { useIsMobile } from '@/composables/usePlatform'
 import { MittEnum } from '@/enums'
 import { getMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { useI18nGlobal } from '@/services/i18n'
 import { isAuthRejectionError } from '@/services/matrix/auth/authErrors'
@@ -41,6 +41,14 @@ export { isLoginInFlight } from './loginInFlightState'
 export { isMfaChallengeError } from './loginMfaGuard'
 
 const logger = createLogger('useLoginFlow')
+
+/**
+ * 已登录会话（含冷启动自动恢复）需读取会话级地址；退出登录时会清理该地址，
+ * 因此登录窗口无会话时会自动回退运行时默认配置。
+ */
+function resolveInitialLoginEndpointConfig() {
+  return resolveMatrixSessionEndpointConfig()
+}
 
 export const useLoginFlow = () => {
   const settingStore = useSettingStore()
@@ -86,7 +94,7 @@ export const useLoginFlow = () => {
   /** 登录整体超时句柄，防止 SDK 卡住导致按钮永远显示"登录中" */
   let loginTimeoutHandle: ReturnType<typeof setTimeout> | undefined
   const LOGIN_TIMEOUT_MS = 30_000
-  const matrixEndpointConfig = resolveMatrixRuntimeEndpointConfig()
+  const matrixEndpointConfig = resolveInitialLoginEndpointConfig()
   const info = ref({
     account: '',
     password: '',
@@ -308,6 +316,9 @@ export const useLoginFlow = () => {
     }
 
     await ensureAppStateReady()
+    // 先同步 mTLS 主机名单，再发起登录/校时请求，避免用户修改登录框服务器地址后
+    // 请求早于配置到达而返回 M_CLIENT_FORBIDDEN。
+    await reportMatrixHomeserver(homeserverUrl.value)
     // 登录前主动校准客户端时钟偏移，避免设备时间偏差导致首个 Proof 请求先失败一次。
     await ensureClientClockCalibrated(homeserverUrl.value)
 
