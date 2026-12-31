@@ -19,7 +19,7 @@ impl UserService {
             .filter(im_user::Column::Id.eq(uid))
             .one(db)
             .await
-            .map_err(|e| CommonError::DatabaseError(e))?;
+            .map_err(CommonError::DatabaseError)?;
 
         if exists.is_none() {
             info!("User does not exist, inserting new user: {}", uid);
@@ -31,7 +31,7 @@ impl UserService {
             im_user::Entity::insert(user)
                 .exec(db)
                 .await
-                .map_err(|e| CommonError::DatabaseError(e))?;
+                .map_err(CommonError::DatabaseError)?;
         } else {
             debug!("User already exists: {}", uid);
         }
@@ -46,7 +46,7 @@ impl UserService {
             .filter(im_user::Column::Id.eq(uid))
             .one(db)
             .await
-            .map_err(|e| CommonError::DatabaseError(e))?;
+            .map_err(CommonError::DatabaseError)?;
 
         if let Some(user) = user {
             let mut active_model = user.into_active_model();
@@ -54,7 +54,7 @@ impl UserService {
             ImUserEntity::update(active_model)
                 .exec(db)
                 .await
-                .map_err(|e| CommonError::DatabaseError(e))?;
+                .map_err(CommonError::DatabaseError)?;
         }
         Ok(())
     }
@@ -68,14 +68,13 @@ impl UserService {
     where
         C: ConnectionTrait,
     {
-        let encrypted_token =
-            crypto::encrypt(token).map_err(|e| CommonError::UnexpectedError(e))?;
+        let encrypted_token = crypto::encrypt(token).map_err(CommonError::UnexpectedError)?;
 
         let existing_user = ImUserEntity::find()
             .filter(im_user::Column::Id.eq(uid))
             .one(db)
             .await
-            .map_err(|e| CommonError::DatabaseError(e))?;
+            .map_err(CommonError::DatabaseError)?;
 
         let refresh_to_save = if refresh_token.is_empty() {
             match &existing_user {
@@ -83,7 +82,7 @@ impl UserService {
                 None => String::new(),
             }
         } else {
-            crypto::encrypt(refresh_token).map_err(|e| CommonError::UnexpectedError(e))?
+            crypto::encrypt(refresh_token).map_err(CommonError::UnexpectedError)?
         };
 
         let user_update = if existing_user.is_some() {
@@ -107,13 +106,13 @@ impl UserService {
             ImUserEntity::update(user_update)
                 .exec(db)
                 .await
-                .map_err(|e| CommonError::DatabaseError(e))?;
+                .map_err(CommonError::DatabaseError)?;
             info!("User {} token updated", uid);
         } else {
             ImUserEntity::insert(user_update)
                 .exec(db)
                 .await
-                .map_err(|e| CommonError::DatabaseError(e))?;
+                .map_err(CommonError::DatabaseError)?;
             info!("New user {} created with token", uid);
         }
         Ok(())
@@ -127,7 +126,7 @@ impl UserService {
             .filter(im_user::Column::Id.eq(uid))
             .one(db)
             .await
-            .map_err(|e| CommonError::DatabaseError(e))?;
+            .map_err(CommonError::DatabaseError)?;
 
         match user {
             Some(u) => match (u.token, u.refresh_token) {

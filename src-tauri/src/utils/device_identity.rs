@@ -509,6 +509,7 @@ fn nonce_bytes() -> String {
 }
 
 /// 解析 DER 编码的 ECDSA-SHA256 签名并转为固定 64 字节 `r || s`（JWS 风格）。
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 fn der_to_fixed_ecdsa_signature(der: &[u8]) -> Result<Vec<u8>, String> {
     let (tag, sequence, end) = read_der_tlv(der, 0)?;
     if tag != 0x30 {
@@ -536,6 +537,7 @@ fn der_to_fixed_ecdsa_signature(der: &[u8]) -> Result<Vec<u8>, String> {
     Ok(raw)
 }
 
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 fn read_der_tlv(input: &[u8], offset: usize) -> Result<(u8, &[u8], usize), String> {
     if offset + 2 > input.len() {
         return Err("truncated DER header".to_string());
@@ -565,6 +567,7 @@ fn read_der_tlv(input: &[u8], offset: usize) -> Result<(u8, &[u8], usize), Strin
     Ok((tag, &input[start..end], end))
 }
 
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 fn decode_der_integer(raw: &[u8]) -> Result<[u8; P256_COORDINATE_BYTES], String> {
     if raw.is_empty() {
         return Err("empty DER integer".to_string());
@@ -588,6 +591,10 @@ fn decode_der_integer(raw: &[u8]) -> Result<[u8; P256_COORDINATE_BYTES], String>
     Ok(out)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "proof fields map one-to-one with TJG-Client-Proof v1 protocol inputs; splitting into a struct adds call-site boilerplate"
+)]
 fn build_signed_proof(
     signer: &IdentitySigner,
     install_id: &str,

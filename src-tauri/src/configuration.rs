@@ -627,10 +627,9 @@ fn resolve_dev_config_dir_with(cwd: &Path, exe: Option<&Path>, manifest_dir: &Pa
         exe.parent()
             .and_then(|p| p.parent())
             .map(|p| p.join("Resources").join("configuration"))
-    }) {
-        if bundle_dir.join("base.yaml").is_file() {
-            return bundle_dir;
-        }
+    }) && bundle_dir.join("base.yaml").is_file()
+    {
+        return bundle_dir;
     }
 
     let manifest_config_dir = manifest_dir.join("configuration");

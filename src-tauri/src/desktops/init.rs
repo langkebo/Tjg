@@ -14,15 +14,14 @@ fn parse_deep_link_room_id(args: &[String]) -> Option<String> {
         let rest = &arg[10..];
         let raw = if let Some(path) = rest.strip_prefix('/') {
             path.split(['?', '#']).next().unwrap_or_default()
-        } else if let Some(query) = rest.strip_prefix('?') {
+        } else {
+            let query = rest.strip_prefix('?')?;
             query
                 .split('&')
                 .find_map(|pair| pair.strip_prefix("id="))?
                 .split('#')
                 .next()
                 .unwrap_or_default()
-        } else {
-            return None;
         };
         // 部分终端/浏览器会把 `!` `:` 做百分号编码
         let room_id = raw

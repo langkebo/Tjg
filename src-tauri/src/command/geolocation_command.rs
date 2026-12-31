@@ -523,7 +523,7 @@ mod apple {
     // 持续定位 manager 同样只能在主线程持有与释放；实时位置共享期间常驻，
     // 退后台后依靠 location 后台模式继续回调写入 WATCH_STATE。
     thread_local! {
-        static MAIN_THREAD_WATCH: RefCell<Option<WatchKeepAlive>> = RefCell::new(None);
+        static MAIN_THREAD_WATCH: RefCell<Option<WatchKeepAlive>> = const { RefCell::new(None) };
     }
 
     fn clear_watch_on_main_thread() {

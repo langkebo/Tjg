@@ -66,6 +66,7 @@ mod vo;
 mod webview_helper;
 
 use crate::command::app_state_command::is_app_state_ready;
+use crate::command::client_mtls_command::import_client_mtls_identity;
 use crate::command::config_command::get_config;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use crate::command::geolocation_command::get_geolocation_position;
@@ -841,6 +842,7 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         get_geolocation_watch_snapshot,
         ensure_microphone_permission,
         ensure_camera_permission,
+        import_client_mtls_identity,
         #[cfg(desktop)]
         push_window_payload,
         #[cfg(desktop)]

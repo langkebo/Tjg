@@ -9,6 +9,7 @@ pub mod ai_command;
 pub mod app_state_command;
 pub mod asset_command;
 pub mod chat_history_command;
+pub mod client_mtls_command;
 pub mod config_command;
 pub mod contact_command;
 pub mod database_command;
@@ -28,6 +29,10 @@ pub mod user_command;
 
 // A custom task for setting the state of a setup task
 #[tauri::command]
+#[allow(
+    clippy::result_unit_err,
+    reason = "startup task failure only signals the frontend to retry; keep () to preserve the existing IPC contract"
+)]
 pub async fn set_complete(app: AppHandle, task: String) -> Result<(), ()> {
     tracing::info!("set_complete: {}", task);
     let Some(state) = app.try_state::<AppData>() else {

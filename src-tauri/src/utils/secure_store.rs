@@ -144,11 +144,11 @@ fn save_to_fallback(key: &str, value: &str) -> bool {
         return false;
     };
 
-    if let Some(parent) = path.parent() {
-        if let Err(e) = fs::create_dir_all(parent) {
-            warn!("Failed to create fallback directory: {:?}", e);
-            return false;
-        }
+    if let Some(parent) = path.parent()
+        && let Err(e) = fs::create_dir_all(parent)
+    {
+        warn!("Failed to create fallback directory: {:?}", e);
+        return false;
     }
 
     let encrypted = match crypto::encrypt(value) {

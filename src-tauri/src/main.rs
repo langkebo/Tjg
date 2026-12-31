@@ -24,17 +24,13 @@ fn main() -> std::io::Result<()> {
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
-            "--profile" => {
-                if i + 1 < args.len() {
-                    profile_name = Some(args[i + 1].clone());
-                    i += 1;
-                }
+            "--profile" if i + 1 < args.len() => {
+                profile_name = Some(args[i + 1].clone());
+                i += 1;
             }
-            "--profile-dir" => {
-                if i + 1 < args.len() {
-                    profile_dir = Some(args[i + 1].clone());
-                    i += 1;
-                }
+            "--profile-dir" if i + 1 < args.len() => {
+                profile_dir = Some(args[i + 1].clone());
+                i += 1;
             }
             _ => {}
         }

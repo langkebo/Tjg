@@ -156,11 +156,11 @@ fn save_key_to_file(key: &[u8; 32]) {
     let path = storage_root().join(".tjg").join("master-key");
 
     // 创建父目录
-    if let Some(parent) = path.parent() {
-        if let Err(e) = fs::create_dir_all(parent) {
-            error!("Failed to create key file directory: {:?}", e);
-            return;
-        }
+    if let Some(parent) = path.parent()
+        && let Err(e) = fs::create_dir_all(parent)
+    {
+        error!("Failed to create key file directory: {:?}", e);
+        return;
     }
 
     let key_base64 = STANDARD.encode(key);

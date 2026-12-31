@@ -316,15 +316,15 @@ pub async fn begin_token_refresh(uid: String) -> Result<TokenRefreshLease, Strin
     let mut states = lock_refresh_states();
     let state = states.entry(uid.clone()).or_default();
 
-    if let Some(last) = &state.last_success {
-        if last.completed_at.elapsed() < REUSE_TTL {
-            return Ok(TokenRefreshLease {
-                status: "reuse".to_string(),
-                token: Some(last.token.clone()),
-                refresh_token: Some(last.refresh_token.clone()),
-                expires_in_ms: Some(last.expires_in_ms),
-            });
-        }
+    if let Some(last) = &state.last_success
+        && last.completed_at.elapsed() < REUSE_TTL
+    {
+        return Ok(TokenRefreshLease {
+            status: "reuse".to_string(),
+            token: Some(last.token.clone()),
+            refresh_token: Some(last.refresh_token.clone()),
+            expires_in_ms: Some(last.expires_in_ms),
+        });
     }
 
     let lease_alive = state

@@ -17,6 +17,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:prepare": "node scripts/prepare-dev-mtls.mjs",
     "build": "vite build",
     "tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "td": "tauri dev --config src-tauri/tauri.dev.conf.json",
