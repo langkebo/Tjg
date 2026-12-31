@@ -9,6 +9,12 @@
 
 use reqwest::redirect::Policy;
 
+/// 桌面端 WebView 发起请求时使用的 Origin。
+///
+/// app_only 且 `require_origin=true` 时，所有受保护接口都会校验 Origin；
+/// 绕过 WebView 的 Rust 直连请求（管理接口、健康检查）也必须显式携带。
+pub const DESKTOP_CLIENT_ORIGIN: &str = "tauri://localhost";
+
 /// 提取归一化主机名（小写、去尾部点、去 IPv6 方括号）。
 ///
 /// 解析失败返回 `None`（调用方据此**不放宽**校验）。

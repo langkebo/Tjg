@@ -1,7 +1,7 @@
 import { createSharedComposable } from '@vueuse/core'
 import { computed, ref } from 'vue'
-import { getDefaultMatrixEndpointConfig } from '@/services/backend'
-import { updateSettings } from '@/services/backend/tauriCommand'
+import { getDefaultMatrixEndpointConfig, resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { reportMatrixHomeserver, updateSettings } from '@/services/backend/tauriCommand'
 import { applyLanguagePreference } from '@/services/i18n'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { createLogger } from '@/utils/Logger'
@@ -81,6 +81,11 @@ const useSharedBootstrap = createSharedComposable(() => {
         Promise.allSettled([restoreProxySettings(), restoreTheme(), restoreLanguage()]),
         8_000,
         '恢复配置'
+      )
+      await withTimeout(
+        reportMatrixHomeserver(resolveMatrixRuntimeEndpointConfig().homeserverUrl),
+        3_000,
+        '上报 homeserver'
       )
 
       await setLoading('就绪', 100)

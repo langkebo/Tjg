@@ -72,6 +72,7 @@ async fn verify_admin_via_matrix(
 
     let mut request = client
         .get(&url)
+        .header("Origin", crate::common::http_client::DESKTOP_CLIENT_ORIGIN)
         .header("Authorization", format!("Bearer {}", access_token));
     for (name, value) in proof.to_http_headers() {
         request = request.header(name, value);

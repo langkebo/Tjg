@@ -10,14 +10,17 @@ use crate::{AppData, configuration::Settings};
 static REPORTED_HOMESERVER_URL: RwLock<Option<String>> = RwLock::new(None);
 
 #[tauri::command]
-pub fn report_matrix_homeserver(url: String) {
+pub async fn report_matrix_homeserver(url: String) {
     let trimmed = url.trim().trim_end_matches('/').to_string();
     if trimmed.is_empty() {
         return;
     }
     if let Ok(mut guard) = REPORTED_HOMESERVER_URL.write() {
-        *guard = Some(trimmed);
+        *guard = Some(trimmed.clone());
     }
+    // 前端实际使用的 homeserver 可能就是登录框里填写的自定义地址，
+    // mTLS 允许名单必须跟随它更新，不能只依赖构建期配置的后端网关地址。
+    crate::utils::client_mtls::configure(&trimmed).await;
 }
 
 pub fn get_reported_matrix_homeserver() -> Option<String> {

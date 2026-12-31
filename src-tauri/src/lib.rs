@@ -960,7 +960,12 @@ async fn start_homeserver_health_check(_app_handle: AppHandle) {
             }
         };
 
-        match client.get(&health_url).send().await {
+        match client
+            .get(&health_url)
+            .header("Origin", crate::common::http_client::DESKTOP_CLIENT_ORIGIN)
+            .send()
+            .await
+        {
             Ok(response) if response.status().is_success() => {
                 let prev_failures = FAILURE_COUNT.swap(0, Ordering::SeqCst);
                 if prev_failures > 0 {
