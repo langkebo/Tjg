@@ -36,7 +36,8 @@ const compressThumbnail = async (
   return new Promise((resolve, reject) => {
     const img = new Image()
     const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')!
+    const objectUrl = URL.createObjectURL(file)
+    const cleanup = () => URL.revokeObjectURL(objectUrl)
 
     img.onload = () => {
       let { width, height } = img
@@ -55,11 +56,18 @@ const compressThumbnail = async (
 
       canvas.width = width
       canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        cleanup()
+        reject(new AppException('缩略图压缩失败: 无法获取画布上下文'))
+        return
+      }
 
       ctx.drawImage(img, 0, 0, width, height)
 
       canvas.toBlob(
         (blob) => {
+          cleanup()
           if (blob) {
             resolve(new File([blob], file.name, { type: 'image/jpeg' }))
           } else {
@@ -72,10 +80,52 @@ const compressThumbnail = async (
     }
 
     img.onerror = () => {
+      cleanup()
       reject(new AppException('缩略图加载失败'))
     }
 
-    img.src = URL.createObjectURL(file)
+    img.src = objectUrl
+  })
+}
+
+/** 缩略图生成超时（毫秒）：部分 WebView 的 canvas.toBlob/视频事件可能永不回调，超时后按无缩略图发送 */
+const VIDEO_THUMBNAIL_TIMEOUT_MS = 3000
+/** 移动端 WebView 解码/首帧耗时更长，单独放宽超时避免直接退化为无缩略图 */
+const MOBILE_VIDEO_THUMBNAIL_TIMEOUT_MS = 8000
+/** 截帧画布最大边长，避免 4K 视频在 Android WebView 分配超大画布导致 toBlob 失败 */
+const MAX_CAPTURE_DIMENSION = 640
+
+const captureVideoFrameBlob = (video: HTMLVideoElement): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    const sourceWidth = video.videoWidth
+    const sourceHeight = video.videoHeight
+    if (!sourceWidth || !sourceHeight) {
+      reject(new AppException('生成视频缩略图失败: 视频帧尺寸无效'))
+      return
+    }
+
+    const scale = Math.min(1, MAX_CAPTURE_DIMENSION / Math.max(sourceWidth, sourceHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale))
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      reject(new AppException('生成视频缩略图失败: 无法获取画布上下文'))
+      return
+    }
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    canvas.toBlob(
+      (blobResult) => {
+        if (blobResult) {
+          resolve(blobResult)
+        } else {
+          reject(new AppException('生成视频缩略图失败: 画布转换失败'))
+        }
+      },
+      'image/jpeg',
+      0.8
+    )
   })
 }
 
@@ -86,35 +136,73 @@ const getLocalVideoThumbnail = async (file: File): Promise<VideoThumbnailResult>
   try {
     const blob = await new Promise<Blob>((resolve, reject) => {
       const video = document.createElement('video')
-      video.preload = 'metadata'
+      // Android WebView 需要 auto + muted/playsinline 才会解码首帧；仅 metadata 可能永远不触发 seeked
+      video.preload = 'auto'
+      video.muted = true
+      video.playsInline = true
       video.src = url
+
+      let settled = false
+      let capturing = false
+      let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+
+      const cleanup = () => {
+        if (fallbackTimer) clearTimeout(fallbackTimer)
+        video.onloadedmetadata = null
+        video.onloadeddata = null
+        video.oncanplay = null
+        video.onseeked = null
+        video.onerror = null
+        video.pause?.()
+        video.removeAttribute('src')
+        video.load?.()
+      }
+
+      const fail = (error: unknown) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(error instanceof Error ? error : new AppException('生成视频缩略图失败: 无法加载视频'))
+      }
+
+      const finishFromCurrentFrame = () => {
+        if (settled || capturing) return
+        if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
+        capturing = true
+        captureVideoFrameBlob(video)
+          .then((blobResult) => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve(blobResult)
+          })
+          .catch((error) => {
+            capturing = false
+            if (!settled) fail(error)
+          })
+      }
+
       video.onloadedmetadata = () => {
         durationSeconds = Number.isFinite(video.duration) ? video.duration : 0
-        video.currentTime = Math.min(0.1, video.duration || 0.1)
-      }
-      video.onseeked = () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          reject(new AppException('生成视频缩略图失败: 无法获取画布上下文'))
-          return
+        const targetTime = Math.min(0.1, durationSeconds > 0 ? durationSeconds : 0.1)
+        try {
+          video.currentTime = targetTime
+        } catch {
+          /* 部分 WebView 不支持 seek，直接使用首帧 */
         }
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-        canvas.toBlob(
-          (blobResult) => {
-            if (blobResult) {
-              resolve(blobResult)
-            } else {
-              reject(new AppException('生成视频缩略图失败: 画布转换失败'))
-            }
-          },
-          'image/jpeg',
-          0.8
-        )
+        // 推动 Android WebView 解码渲染帧；静音自动播放失败不影响 loadeddata 兜底
+        const playResult = video.play?.()
+        if (playResult && typeof playResult.catch === 'function') {
+          playResult.catch(() => {})
+        }
+        fallbackTimer = setTimeout(finishFromCurrentFrame, 800)
       }
-      video.onerror = () => reject(new AppException('生成视频缩略图失败: 无法加载视频'))
+      // 某些 Android WebView 不触发 seeked，只要首帧已加载即可截取
+      video.onloadeddata = finishFromCurrentFrame
+      video.oncanplay = finishFromCurrentFrame
+      video.onseeked = finishFromCurrentFrame
+      video.onerror = () => fail(new AppException('生成视频缩略图失败: 无法加载视频'))
+      video.load?.()
     })
 
     const fallbackFile = new File([blob], 'thumbnail.jpg', { type: 'image/jpeg' })
@@ -124,9 +212,6 @@ const getLocalVideoThumbnail = async (file: File): Promise<VideoThumbnailResult>
     URL.revokeObjectURL(url)
   }
 }
-
-/** 缩略图生成超时（毫秒）：部分 WebView 的 canvas.toBlob/视频事件可能永不回调，超时后按无缩略图发送 */
-const VIDEO_THUMBNAIL_TIMEOUT_MS = 3000
 
 const buildThumbnailResult = async (thumbnailInfo: RustVideoThumbnailInfo): Promise<VideoThumbnailResult> => {
   const binaryString = atob(thumbnailInfo.thumbnail_base64)
@@ -143,12 +228,12 @@ const buildThumbnailResult = async (thumbnailInfo: RustVideoThumbnailInfo): Prom
   }
 }
 
-const withThumbnailTimeout = <T>(task: Promise<T>): Promise<T> => {
+const withThumbnailTimeout = <T>(task: Promise<T>, timeoutMs = VIDEO_THUMBNAIL_TIMEOUT_MS): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined
   return Promise.race([
     task,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new AppException('生成视频缩略图超时')), VIDEO_THUMBNAIL_TIMEOUT_MS)
+      timer = setTimeout(() => reject(new AppException('生成视频缩略图超时')), timeoutMs)
     })
   ]).finally(() => {
     if (timer) clearTimeout(timer)
@@ -219,7 +304,10 @@ const generateVideoThumbnailFromPathInner = async (videoPath: string): Promise<V
 }
 
 export const generateVideoThumbnailWithMetadata = (file: File): Promise<VideoThumbnailResult> =>
-  withThumbnailTimeout(generateVideoThumbnailWithMetadataInner(file))
+  withThumbnailTimeout(
+    generateVideoThumbnailWithMetadataInner(file),
+    isDesktop() ? VIDEO_THUMBNAIL_TIMEOUT_MS : MOBILE_VIDEO_THUMBNAIL_TIMEOUT_MS
+  )
 
 export const generateVideoThumbnailFromPath = (videoPath: string): Promise<VideoThumbnailResult> =>
   withThumbnailTimeout(generateVideoThumbnailFromPathInner(videoPath))

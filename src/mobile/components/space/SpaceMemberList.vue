@@ -68,6 +68,10 @@ const props = defineProps<{
   canManage: boolean
 }>()
 
+const emit = defineEmits<{
+  'members-changed': []
+}>()
+
 const { t } = useI18n()
 const { resolve } = useMobileErrorText()
 const logger = createLogger('SpaceMemberList')
@@ -156,6 +160,7 @@ const handleRemove = async (member: SpaceMemberDetail) => {
     await matrixSpaceService.removeFromSpace(props.spaceId, member.userId)
     showToast(t('space.members_action_success'))
     await load()
+    emit('members-changed')
   } catch (err) {
     logger.error('Failed to remove space member', err)
     showToast(resolve(err))

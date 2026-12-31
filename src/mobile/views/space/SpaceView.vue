@@ -79,7 +79,8 @@
       <SpaceMembersPopup
         v-model:show="showMembersPopup"
         :space-id="selectedSpace?.spaceId ?? ''"
-        :can-manage="canManageSpace" />
+        :can-manage="canManageSpace"
+        @members-changed="handleSpaceMembersChanged" />
     </template>
   </AutoFixHeightPage>
 </template>
@@ -156,6 +157,10 @@ const refreshSelectedSpace = async (spaceId: string) => {
   } catch {
     /* 保留当前展示 */
   }
+}
+
+const handleSpaceMembersChanged = async () => {
+  await refreshSelectedSpace(selectedSpaceId.value)
 }
 
 const handleChildCount = (count: number) => {

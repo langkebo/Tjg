@@ -1,6 +1,7 @@
 import type { MatrixClient, PresenceManager } from 'matrix-js-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPrivacyPreferenceHooks } from '@/services/matrix/privacyPreferences'
+import { UserEvent } from '@/services/matrix/sdkRuntimeConstants'
 import { getLastSentPresence, recordSentPresence, resetSentPresence } from '@/utils/userStatus'
 import { matrixClientService } from '../../MatrixClientService'
 import { matrixPresenceService } from '../MatrixPresenceService'
@@ -248,9 +249,43 @@ describe('MatrixPresenceService', () => {
 
       const unsubscribe = matrixPresenceService.onPresenceChange(handler)
 
-      expect(mockClient.on).toHaveBeenCalledTimes(1)
+      expect(mockClient.on).toHaveBeenCalledTimes(2)
+      expect(mockClient.on).toHaveBeenCalledWith(UserEvent.Presence, expect.any(Function))
+      expect(mockClient.on).toHaveBeenCalledWith(UserEvent.LastPresenceTs, expect.any(Function))
       unsubscribe()
-      expect(mockClient.off).toHaveBeenCalledTimes(1)
+      expect(mockClient.off).toHaveBeenCalledTimes(2)
+      expect(mockClient.off).toHaveBeenCalledWith(UserEvent.Presence, expect.any(Function))
+      expect(mockClient.off).toHaveBeenCalledWith(UserEvent.LastPresenceTs, expect.any(Function))
+    })
+
+    it('should emit status_msg when only status text changes (LastPresenceTs)', () => {
+      const handler = vi.fn()
+      const registered = new Map<string, (event: unknown, user: unknown) => void>()
+      const onMock = mockClient.on as unknown as ReturnType<typeof vi.fn>
+      onMock.mockImplementation((event: unknown, listener: unknown) => {
+        registered.set(String(event), listener as (event: unknown, user: unknown) => void)
+        return mockClient
+      })
+
+      const unsubscribe = matrixPresenceService.onPresenceChange(handler)
+      const onLastPresenceTs = registered.get(UserEvent.LastPresenceTs)
+      expect(onLastPresenceTs).toBeDefined()
+      onLastPresenceTs?.(undefined, {
+        userId: '@bob:example.com',
+        presence: 'online',
+        presenceStatusMsg: 'T15-SIG-1231',
+        lastActiveAgo: 0,
+        currentlyActive: true
+      })
+
+      expect(handler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: '@bob:example.com',
+          presence: 'online',
+          status_msg: 'T15-SIG-1231'
+        })
+      )
+      unsubscribe()
     })
 
     it('should register after client becomes ready', async () => {
@@ -267,7 +302,7 @@ describe('MatrixPresenceService', () => {
       await Promise.resolve()
       await Promise.resolve()
 
-      expect(readyClient.on).toHaveBeenCalledTimes(1)
+      expect(readyClient.on).toHaveBeenCalledTimes(2)
     })
   })
 })

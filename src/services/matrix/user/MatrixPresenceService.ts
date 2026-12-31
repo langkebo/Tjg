@@ -61,6 +61,8 @@ class MatrixPresenceService extends BaseMatrixService {
     }
 
     client.on(UserEvent.Presence, this.clientPresenceListener)
+    // SDK 仅在 presence 状态变化时派发 UserEvent.Presence；仅修改 status_msg 时只派发 LastPresenceTs
+    client.on(UserEvent.LastPresenceTs, this.clientPresenceListener)
   }
 
   private ensurePresenceListenerRegistered(): void {
@@ -337,6 +339,7 @@ class MatrixPresenceService extends BaseMatrixService {
         try {
           const client = this.getClient()
           client.off(UserEvent.Presence, this.clientPresenceListener)
+          client.off(UserEvent.LastPresenceTs, this.clientPresenceListener)
         } catch (err) {
           // 客户端销毁/登出时的预期清理失败，降级为 debug 避免告警噪音
           logger.debug('Presence update failed (client may be gone):', err)

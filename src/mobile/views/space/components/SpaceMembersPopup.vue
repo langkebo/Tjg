@@ -6,7 +6,11 @@
         <van-icon v-clickable name="cross" @click="emit('update:show', false)" />
       </div>
       <div class="members-popup-body">
-        <SpaceMemberList v-if="spaceId" :space-id="spaceId" :can-manage="canManage" />
+        <SpaceMemberList
+          v-if="spaceId"
+          :space-id="spaceId"
+          :can-manage="canManage"
+          @members-changed="emit('members-changed')" />
       </div>
     </div>
   </van-popup>
@@ -26,6 +30,7 @@ defineProps<{
 
 const emit = defineEmits<{
   'update:show': [value: boolean]
+  'members-changed': []
 }>()
 
 const { t } = useI18n()

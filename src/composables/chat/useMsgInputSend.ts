@@ -1,5 +1,4 @@
 /** 消息发送主编排：按类型分发，文件上传与直发分别委托 useMsgInputFileUpload / useMsgInputDirectSend。 */
-
 import { readFile } from '@tauri-apps/plugin-fs'
 import { type Ref, ref } from 'vue'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'

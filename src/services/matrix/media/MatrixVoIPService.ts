@@ -118,16 +118,7 @@ class MatrixVoIPService extends BaseMatrixService {
     this.handleIncomingCall(newCall)
   }
 
-  // ── 通话操作 ──
-
-  /**
-   * 向指定房间发起通话；`placeCall(audio, video)` 由 SDK 内部采集本地媒体，切勿传入 MediaStream。
-   * 成功返回新建通话的 callId。
-   */
-  /**
-   * 独立通话窗口（rtcCall）挂载时会先于主窗口完成 MatrixClient 初始化，
-   * 直接 getClient() 会抛“客户端未初始化”导致邀请从未发出；此处等待客户端就绪。
-   */
+  /** 独立通话窗口挂载时先于主窗口完成 MatrixClient 初始化，此处等待客户端就绪。 */
   private async getReadyClient(timeoutMs = 10000): Promise<MatrixClient> {
     try {
       return this.getClient()
@@ -136,6 +127,10 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
+  /**
+   * 向指定房间发起通话；`placeCall(audio, video)` 由 SDK 内部采集本地媒体，切勿传入 MediaStream。
+   * 成功返回新建通话的 callId。
+   */
   async startCall(roomId: string, options: CallOptions): Promise<string> {
     try {
       await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
@@ -165,9 +160,7 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
-  /**
-   * 接听来电；`answer(audio, video)` 由 SDK 内部采集本地媒体，通话不存在时抛出异常。
-   */
+  /** 接听来电；`answer(audio, video)` 由 SDK 内部采集本地媒体，通话不存在时抛出异常。 */
   async answerCall(callId: string, options: CallOptions = { audio: true, video: false }): Promise<void> {
     try {
       await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
@@ -190,9 +183,7 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
-  /**
-   * 拒接来电（以 `user_busy` 原因挂断并移除本地通话记录）。
-   */
+  /** 拒接来电（以 `user_busy` 原因挂断并移除本地通话记录）。 */
   async rejectCall(callId: string): Promise<void> {
     try {
       const call = getCallById(callId, this.getClient())
@@ -205,9 +196,7 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
-  /**
-   * 主动挂断通话（以 `user_hangup` 原因）并清理本地运行时状态。
-   */
+  /** 主动挂断通话（以 `user_hangup` 原因）并清理本地运行时状态。 */
   async hangupCall(callId: string): Promise<void> {
     try {
       const call = getCallById(callId, this.getClient())
@@ -266,11 +255,8 @@ class MatrixVoIPService extends BaseMatrixService {
   }
 
   /**
-   * 把用户保存的音质偏好施加到 SDK 采集的本地音轨上（本地音轨唯一可达的接缝：
-   * 服务层不自己 `getUserMedia`，避免与 SDK 竞争设备）。
-   *
-   * 幂等：偏好每次通话只读一次并缓存，每条轨道只施加一次（`WeakSet`）。只对
-   * `kind === 'audio'` 施加（音频约束喂给视频轨道会 reject）；逐轨道 try/catch。
+   * 把用户保存的音质偏好施加到 SDK 采集的本地音轨（不自行 `getUserMedia`，避免与 SDK 竞争设备）。
+   * 幂等：偏好每次通话只读一次并缓存，每条轨道只施加一次；只对音频轨道施加，逐轨道 try/catch。
    */
   private applyLocalAudioQualityPreferences(callId: string, localStream: MediaStream): void {
     const audioTracks = localStream.getTracks().filter((track) => track.kind === 'audio')
@@ -310,9 +296,7 @@ class MatrixVoIPService extends BaseMatrixService {
   }
 
   // ── 媒体控制 ──
-  /**
-   * 切换麦克风静音（经 SDK `setMicrophoneMuted` 作用于真实发送轨道）；通话不存在返回 false。
-   */
+  /** 切换麦克风静音（经 SDK `setMicrophoneMuted` 作用于真实发送轨道）；通话不存在返回 false。 */
   async toggleMute(callId: string): Promise<boolean> {
     const call = getCallById(callId, this.getClient())
     if (!call) return false
@@ -326,9 +310,7 @@ class MatrixVoIPService extends BaseMatrixService {
     return next
   }
 
-  /**
-   * 切换本地视频（经 SDK `setLocalVideoMuted` 作用于真实发送轨道）；通话不存在返回 false。
-   */
+  /** 切换本地视频（经 SDK `setLocalVideoMuted` 作用于真实发送轨道）；通话不存在返回 false。 */
   async toggleVideo(callId: string): Promise<boolean> {
     const call = getCallById(callId, this.getClient())
     if (!call) return false
@@ -358,9 +340,7 @@ class MatrixVoIPService extends BaseMatrixService {
     return this.calls.get(callId)
   }
 
-  /**
-   * 获取所有未结束的通话列表。
-   */
+  /** 获取所有未结束的通话列表。 */
   getActiveCalls(): CallInfo[] {
     return Array.from(this.calls.values()).filter((call) => call.state !== 'ended')
   }

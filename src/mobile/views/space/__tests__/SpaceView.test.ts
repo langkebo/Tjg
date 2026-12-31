@@ -9,7 +9,11 @@ import SpaceView from '../SpaceView.vue'
  * 回归背景：读取失败曾被渲染成「暂无空间」，用户会误以为空间全部丢失。
  */
 
-const { loadSpacesMock } = vi.hoisted(() => ({ loadSpacesMock: vi.fn(async () => undefined) }))
+const { loadSpacesMock, getSpaceMock, getPowerLevelMock } = vi.hoisted(() => ({
+  loadSpacesMock: vi.fn(async () => undefined),
+  getSpaceMock: vi.fn(),
+  getPowerLevelMock: vi.fn(async () => 100)
+}))
 
 const spacesRef = ref<Array<Record<string, unknown>>>([])
 const loadingRef = ref(false)
@@ -44,7 +48,13 @@ vi.mock('@/composables/user/useAvatarUpload', () => ({
   })
 }))
 vi.mock('@/services/matrix/room/MatrixSpaceService', () => ({
-  matrixSpaceService: { leaveSpace: vi.fn(), deleteSpace: vi.fn(), updateSpace: vi.fn() }
+  matrixSpaceService: {
+    leaveSpace: vi.fn(),
+    deleteSpace: vi.fn(),
+    updateSpace: vi.fn(),
+    getSpace: getSpaceMock,
+    getSpaceMemberPowerLevel: getPowerLevelMock
+  }
 }))
 
 const PassThrough = defineComponent({
@@ -66,14 +76,33 @@ const SpaceDiscoverSheetStub = defineComponent({
   template: '<div data-testid="space-discover-sheet" />'
 })
 
+const SpaceCardStub = defineComponent({
+  name: 'SpaceCard',
+  props: ['space'],
+  emits: ['select'],
+  template: '<div />'
+})
+
+const SpaceMembersPopupStub = defineComponent({
+  name: 'SpaceMembersPopup',
+  props: ['show', 'spaceId', 'canManage'],
+  emits: ['update:show', 'members-changed'],
+  template: '<div data-testid="space-members-popup" />'
+})
+
 const mountView = () =>
   mount(SpaceView, {
     global: {
       stubs: {
         AutoFixHeightPage: PassThrough,
         HeaderBar: true,
-        SpaceCard: true,
+        SpaceCard: SpaceCardStub,
         SpaceCreateSheet: true,
+        SpaceDetailSheet: true,
+        SpaceInviteSheet: true,
+        SpaceAddRoomSheet: true,
+        SpaceSettingsSheet: true,
+        SpaceMembersPopup: SpaceMembersPopupStub,
         SpaceMemberList: true,
         SpaceChildrenList: true,
         SpaceDiscoverSheet: SpaceDiscoverSheetStub,
@@ -143,5 +172,24 @@ describe('MobileSpaceView 四态', () => {
     await discoverButton.trigger('click')
 
     expect(wrapper.findComponent(SpaceDiscoverSheetStub).props('show')).toBe(true)
+  })
+
+  it('成员移除后刷新选中空间与列表成员计数', async () => {
+    const initial = { spaceId: '!a:server', name: 'A', childCount: 0, memberCount: 3 }
+    let memberCount = 3
+    getSpaceMock.mockImplementation(async () => ({ ...initial, memberCount }))
+    spacesRef.value = [initial]
+    const wrapper = mountView()
+    await flushPromises()
+
+    wrapper.findComponent(SpaceCardStub).vm.$emit('select', initial)
+    await flushPromises()
+    memberCount = 2
+    wrapper.findComponent(SpaceMembersPopupStub).vm.$emit('members-changed')
+    await flushPromises()
+
+    expect(getSpaceMock).toHaveBeenCalledWith('!a:server')
+    expect(spacesRef.value[0]?.memberCount).toBe(2)
+    expect(wrapper.findComponent(SpaceMembersPopupStub).props('spaceId')).toBe('!a:server')
   })
 })

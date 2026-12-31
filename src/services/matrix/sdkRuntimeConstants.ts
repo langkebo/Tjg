@@ -145,7 +145,8 @@ export const TweakName = {
 } as const
 
 export const UserEvent = {
-  Presence: 'User.presence' as SdkUserEvent.Presence
+  Presence: 'User.presence' as SdkUserEvent.Presence,
+  LastPresenceTs: 'User.lastPresenceTs' as SdkUserEvent.LastPresenceTs
 } as const
 
 export const Visibility = {

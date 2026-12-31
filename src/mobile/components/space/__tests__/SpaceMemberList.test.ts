@@ -82,4 +82,20 @@ describe('SpaceMemberList', () => {
     expect(wrapper.find('[data-test="space-members-error"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('boom')
   })
+
+  it('移除成员成功后通知父级刷新空间成员计数', async () => {
+    mocks.showConfirmDialog.mockResolvedValue(undefined)
+    mocks.removeFromSpace.mockResolvedValue(undefined)
+    mocks.getSpaceMemberDetails
+      .mockResolvedValueOnce(MEMBERS)
+      .mockResolvedValueOnce(MEMBERS.filter((member) => member.userId !== '@bob:s'))
+    const wrapper = mountList(true)
+    await flushPromises()
+
+    await wrapper.find('[data-user-id="@bob:s"] [data-testid="member-remove"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.removeFromSpace).toHaveBeenCalledWith('!space:s', '@bob:s')
+    expect(wrapper.emitted('members-changed')).toHaveLength(1)
+  })
 })

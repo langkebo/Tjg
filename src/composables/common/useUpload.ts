@@ -13,6 +13,7 @@ import {
   uploadPathViaMatrix,
   uploadPresignedPut
 } from '@/services/media/uploadTransports'
+import type { ServerUploadProgress } from '@/services/performance/ChunkUploadService'
 import { uploadService } from '@/services/performance/UploadService'
 import { resolveUploadMimeTypeFromFile } from '@/utils/FileType'
 import { extractFileName } from '@/utils/Formatting'
@@ -54,6 +55,8 @@ export interface UploadOptions {
   scene?: UploadSceneEnum
   /** 是否启用文件去重（使用文件哈希作为文件名） */
   enableDeduplication?: boolean
+  /** 分片上传服务端接收进度回调 */
+  serverProgressCallback?: (progress: ServerUploadProgress) => void
 }
 
 const Max = 500 // 单位M
@@ -267,6 +270,7 @@ export const useUpload = () => {
       objectKey?: string
       provider?: string
       downloadUrl?: string
+      serverProgressCallback?: (progress: ServerUploadProgress) => void
       [key: string]: unknown
     }
   ): Promise<string> => {
@@ -298,7 +302,7 @@ export const useUpload = () => {
             trigger('progress')
             options?.progressCallback?.(pct)
           },
-          undefined,
+          options?.serverProgressCallback,
           signal
         )
         isUploading.value = false

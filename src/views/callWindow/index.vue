@@ -86,6 +86,7 @@ import { useTimerManager } from '@/utils/TimerManager'
 import { CallAvatarStage, CallControlsBar, CallIncomingBanner, CallVideoStage } from './components'
 import { useCallControls } from './composables/useCallControls'
 import { parseCallRoute, useCallState } from './composables/useCallState'
+import { startOutgoingCallOnMounted, watchCallWindowTermination } from './composables/useCallWindowLifecycle'
 
 const logger = createLogger('CallWindow')
 const timerManager = useTimerManager()
@@ -290,7 +291,7 @@ const handleAcceptCall = async () => {
 let isClosingWindow = false
 
 const closeCallWindow = async () => {
-  if (!hasTauriRuntime()) return
+  if (!hasTauriRuntime() || isClosingWindow) return
   isClosingWindow = true
   try {
     await WebviewWindow.getCurrent().close()
@@ -298,6 +299,7 @@ const closeCallWindow = async () => {
     logger.error('Failed to close call window:', error)
   }
 }
+watchCallWindowTermination(state, closeCallWindow)
 
 const handleReject = async () => {
   if (isRejecting.value) return
@@ -378,8 +380,6 @@ watch(
   },
   { immediate: true }
 )
-
-// 生命周期
 onMounted(async () => {
   await setupCloseListener()
 
@@ -435,15 +435,15 @@ onMounted(async () => {
     }
   }
 
-  // 发起去电
+  // 发起去电：权限缺失或发起失败时关闭窗口
   if (!isReceiver) {
-    const hasPerms = await checkPermissions()
-    if (hasPerms.audio) {
-      await checkAvailability()
-      await startCall(roomId, { audio: true, video: callType === CallTypeEnum.VIDEO })
-    } else {
-      logger.warn('Missing media permissions, cannot start the call')
-    }
+    await startOutgoingCallOnMounted(roomId, callType === CallTypeEnum.VIDEO, {
+      checkPermissions,
+      checkAvailability,
+      startCall,
+      closeWindow: closeCallWindow,
+      logger
+    })
   }
 })
 

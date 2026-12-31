@@ -50,14 +50,6 @@ export { isMfaChallengeError } from './loginMfaGuard'
 
 const logger = createLogger('useLoginFlow')
 
-/**
- * 已登录会话（含冷启动自动恢复）需读取会话级地址；退出登录时会清理该地址，
- * 因此登录窗口无会话时会自动回退运行时默认配置。
- */
-function resolveInitialLoginEndpointConfig() {
-  return resolveMatrixSessionEndpointConfig()
-}
-
 export const useLoginFlow = () => {
   const settingStore = useSettingStore()
   const userStore = useUserStore()
@@ -102,7 +94,7 @@ export const useLoginFlow = () => {
   /** 登录整体超时句柄，防止 SDK 卡住导致按钮永远显示"登录中" */
   let loginTimeoutHandle: ReturnType<typeof setTimeout> | undefined
   const LOGIN_TIMEOUT_MS = 30_000
-  const matrixEndpointConfig = resolveInitialLoginEndpointConfig()
+  const matrixEndpointConfig = resolveMatrixSessionEndpointConfig()
   const info = ref({
     account: '',
     password: '',

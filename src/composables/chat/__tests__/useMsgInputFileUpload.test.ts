@@ -18,6 +18,7 @@ const {
   initQueueMock,
   updateFileStatusMock,
   updateFileProgressMock,
+  updateFileServerProgressMock,
   queueState,
   requestAnimationFrameMock,
   cancelAnimationFrameMock
@@ -39,6 +40,7 @@ const {
   }),
   updateFileStatusMock: vi.fn(),
   updateFileProgressMock: vi.fn(),
+  updateFileServerProgressMock: vi.fn(),
   queueState: {
     items: [] as Array<{ id: string }>
   },
@@ -90,6 +92,7 @@ vi.mock('../../common/useFileUploadQueue', () => ({
     initQueue: initQueueMock,
     updateFileStatus: updateFileStatusMock,
     updateFileProgress: updateFileProgressMock,
+    updateFileServerProgress: updateFileServerProgressMock,
     queue: queueState
   }
 }))
@@ -359,6 +362,44 @@ describe('useMsgInputFileUpload 前置校验与进度回写', () => {
     await uploader.sendFilesDirect([makeFile('a.txt', 100)])
 
     expect(updateFileProgressMock).toHaveBeenCalledWith('file-1', 50)
+  })
+
+  it('path 版分片上传把服务端分片进度写回全局队列', async () => {
+    const strategy = createStrategy()
+    strategy.doUpload.mockImplementation(
+      async (
+        _path: string,
+        _url: string,
+        options: {
+          serverProgressCallback?: (progress: {
+            uploadedChunks: number
+            totalChunks: number
+            uploadedSize: number
+            totalSize: number
+            status: string
+          }) => void
+        }
+      ) => {
+        options.serverProgressCallback?.({
+          uploadedChunks: 2,
+          totalChunks: 23,
+          uploadedSize: 1024,
+          totalSize: 11776,
+          status: 'uploading'
+        })
+        return 'mxc://example.com/a'
+      }
+    )
+    getStrategyMock.mockResolvedValue(strategy)
+    const { uploader } = createUploader()
+
+    await uploader.sendFilesDirect([makeFile('a.txt', 100)])
+
+    expect(updateFileServerProgressMock).toHaveBeenCalledWith('file-1', 2, 23, {
+      uploadedSize: 1024,
+      totalSize: 11776,
+      status: 'uploading'
+    })
   })
 })
 
