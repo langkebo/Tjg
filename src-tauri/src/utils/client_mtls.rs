@@ -28,16 +28,31 @@ use reqwest::Identity;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
+use super::client_mtls_public_config::{self, ClientPublicConfig, KEYCHAIN_SERVICE_DEFAULT};
+
 const CERT_FILE_NAME: &str = "client-tjg.pem";
 const KEY_FILE_NAME: &str = "client-tjg.key";
-#[cfg(desktop)]
-const KEYCHAIN_SERVICE: &str = "com.tjg.pc.client-mtls";
 const KEYCHAIN_ACCOUNT_DEFAULT: &str = "default";
 
-fn keychain_account(credential_id: Option<&str>) -> String {
-    non_empty(credential_id.map(str::to_string))
-        .or_else(|| non_empty(std::env::var("TJG_CLIENT_MTLS_CREDENTIAL_ID").ok()))
-        .unwrap_or_else(|| KEYCHAIN_ACCOUNT_DEFAULT.to_string())
+fn keychain_service(config: Option<&ClientPublicConfig>) -> String {
+    config
+        .map(ClientPublicConfig::keychain_service)
+        .unwrap_or_else(|| KEYCHAIN_SERVICE_DEFAULT.to_string())
+}
+
+fn keychain_account(credential_id: Option<&str>, config: Option<&ClientPublicConfig>) -> String {
+    if let Some(credential_id) = non_empty(credential_id.map(str::to_string)) {
+        return credential_id;
+    }
+    if let Some(config) = config {
+        return config.keychain_account();
+    }
+    if cfg!(debug_assertions)
+        && let Some(value) = non_empty(std::env::var("TJG_CLIENT_MTLS_CREDENTIAL_ID").ok())
+    {
+        return value;
+    }
+    KEYCHAIN_ACCOUNT_DEFAULT.to_string()
 }
 
 fn normalize_fingerprint(value: &str) -> String {
@@ -78,19 +93,22 @@ fn cert_sha256_hex(pem: &[u8]) -> Option<String> {
 fn expected_fingerprint_from_env() -> Option<String> {
     non_empty(std::env::var("TJG_CLIENT_MTLS_CERT_SHA256").ok())
         .map(|fp| normalize_fingerprint(&fp))
+        .filter(|fp| !fp.is_empty())
 }
 
-fn verify_expected_fingerprint(cert_pem: &[u8]) -> Result<(), String> {
-    let Some(expected) = expected_fingerprint_from_env() else {
+fn verify_certificate_fingerprint(cert_pem: &[u8], expected: Option<&str>) -> Result<(), String> {
+    let Some(expected) = expected
+        .map(normalize_fingerprint)
+        .filter(|fp| !fp.is_empty())
+    else {
         return Ok(());
     };
     let actual =
         cert_sha256_hex(cert_pem).ok_or_else(|| "certificate is not valid PEM".to_string())?;
     if actual != expected {
-        return Err(
-            "client mTLS certificate SHA-256 does not match TJG_CLIENT_MTLS_CERT_SHA256"
-                .to_string(),
-        );
+        return Err(format!(
+            "client mTLS certificate SHA-256 does not match expected fingerprint (expected={expected}, actual={actual})"
+        ));
     }
     Ok(())
 }
@@ -115,9 +133,9 @@ fn decode_keychain_payload(payload: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(desktop)]
-fn load_keychain_bundle(account: &str) -> Result<Option<Vec<u8>>, String> {
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account)
-        .map_err(|e| format!("keychain init failed: {e}"))?;
+fn load_keychain_bundle(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+    let entry =
+        keyring::Entry::new(service, account).map_err(|e| format!("keychain init failed: {e}"))?;
     match entry.get_password() {
         Ok(payload) => decode_keychain_payload(&payload).map(Some).ok_or_else(|| {
             "keychain identity payload is corrupted or fingerprint mismatch".to_string()
@@ -128,15 +146,15 @@ fn load_keychain_bundle(account: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 #[cfg(not(desktop))]
-fn load_keychain_bundle(_account: &str) -> Result<Option<Vec<u8>>, String> {
+fn load_keychain_bundle(_service: &str, _account: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(None)
 }
 
 #[cfg(desktop)]
-fn store_keychain_bundle(account: &str, bundle: &[u8]) -> Result<String, String> {
+fn store_keychain_bundle(service: &str, account: &str, bundle: &[u8]) -> Result<String, String> {
     let payload = encode_keychain_payload(bundle)?;
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account)
-        .map_err(|e| format!("keychain init failed: {e}"))?;
+    let entry =
+        keyring::Entry::new(service, account).map_err(|e| format!("keychain init failed: {e}"))?;
     entry
         .set_password(&payload)
         .map_err(|e| format!("keychain write failed: {e}"))?;
@@ -144,7 +162,7 @@ fn store_keychain_bundle(account: &str, bundle: &[u8]) -> Result<String, String>
 }
 
 #[cfg(not(desktop))]
-fn store_keychain_bundle(_account: &str, _bundle: &[u8]) -> Result<String, String> {
+fn store_keychain_bundle(_service: &str, _account: &str, _bundle: &[u8]) -> Result<String, String> {
     Err("system keychain is only available on desktop".to_string())
 }
 
@@ -178,12 +196,39 @@ pub async fn import_identity_from_files(
     let key_pem = tokio::fs::read(&key_path)
         .await
         .map_err(|e| format!("failed to read private key: {e}"))?;
-    verify_expected_fingerprint(&cert_pem)?;
+    let public_config = resolve_public_config()?.map(|(_, config)| config);
+    if public_config.is_none() && !cfg!(debug_assertions) {
+        return Err(
+            "client mTLS public-config.json is required to import identity in release builds"
+                .to_string(),
+        );
+    }
+    if let (Some(config), Some(requested)) = (public_config.as_ref(), credential_id) {
+        let expected_account = config.keychain_account();
+        let expected_id = config.mtls.credential_id.as_str();
+        if requested != expected_id && requested != expected_account {
+            return Err(format!(
+                "credential_id {requested:?} does not match public-config.json credentialId {expected_id:?}"
+            ));
+        }
+    }
+    let expected_fingerprint = public_config
+        .as_ref()
+        .map(|config| config.mtls.cert_sha256.clone())
+        .or_else(|| {
+            if cfg!(debug_assertions) {
+                expected_fingerprint_from_env()
+            } else {
+                None
+            }
+        });
+    verify_certificate_fingerprint(&cert_pem, expected_fingerprint.as_deref())?;
     let mut bundle = cert_pem;
     bundle.extend_from_slice(&key_pem);
     Identity::from_pem(&bundle).map_err(|e| format!("client mTLS identity is invalid: {e}"))?;
-    let account = keychain_account(credential_id);
-    let fingerprint = store_keychain_bundle(&account, &bundle)?;
+    let service = keychain_service(public_config.as_ref());
+    let account = keychain_account(credential_id, public_config.as_ref());
+    let fingerprint = store_keychain_bundle(&service, &account, &bundle)?;
     if remove_sources {
         let _ = tokio::fs::remove_file(&cert_path).await;
         let _ = tokio::fs::remove_file(&key_path).await;
@@ -204,6 +249,7 @@ struct Configured {
 }
 
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
 static CONFIGURED: OnceLock<RwLock<Option<Configured>>> = OnceLock::new();
 
 fn configured_cell() -> &'static RwLock<Option<Configured>> {
@@ -213,6 +259,20 @@ fn configured_cell() -> &'static RwLock<Option<Configured>> {
 /// 记录应用私有数据目录，用于推导默认证书目录 `<app_data_dir>/client-mtls`。
 pub fn set_app_data_dir(dir: &Path) {
     let _ = APP_DATA_DIR.set(dir.to_path_buf());
+}
+
+/// 记录应用资源目录，用于在发布包中查找构建期 `public-config.json`。
+pub fn set_resource_dir(dir: &Path) {
+    let _ = RESOURCE_DIR.set(dir.to_path_buf());
+}
+
+fn resolve_public_config() -> Result<Option<(PathBuf, ClientPublicConfig)>, String> {
+    client_mtls_public_config::load_configured(
+        std::env::var("TJG_CLIENT_MTLS_PUBLIC_CONFIG").ok(),
+        cfg!(debug_assertions),
+        APP_DATA_DIR.get().map(|d| d.as_path()),
+        RESOURCE_DIR.get().map(|d| d.as_path()),
+    )
 }
 
 /// 证书路径解析结果（便于单测覆盖，不直接依赖进程环境变量）。
@@ -269,9 +329,16 @@ fn resolve_paths_with(
 }
 
 fn resolve_paths() -> MtlsPaths {
-    let cert_env = std::env::var("TJG_CLIENT_MTLS_CERT").ok();
-    let key_env = std::env::var("TJG_CLIENT_MTLS_KEY").ok();
-    let dir_env = std::env::var("TJG_CLIENT_MTLS_DIR").ok();
+    // 发布构建禁止通过运行时环境变量覆盖证书/私钥路径，仅允许应用私有目录回退。
+    let (cert_env, key_env, dir_env) = if cfg!(debug_assertions) {
+        (
+            std::env::var("TJG_CLIENT_MTLS_CERT").ok(),
+            std::env::var("TJG_CLIENT_MTLS_KEY").ok(),
+            std::env::var("TJG_CLIENT_MTLS_DIR").ok(),
+        )
+    } else {
+        (None, None, None)
+    };
     resolve_paths_with(
         cert_env,
         key_env,
@@ -325,22 +392,41 @@ fn clear_configured(reason: &str) {
 ///
 /// 启动完成加载设置后调用一次；后端地址变更时再调用以更新主机名单。
 pub async fn configure(base_url: &str) {
-    let hosts = resolve_hosts_from(base_url, std::env::var("TJG_CLIENT_MTLS_HOSTS").ok());
+    let public_config = match resolve_public_config() {
+        Ok(Some((path, config))) => {
+            info!("client mTLS public config loaded from {}", path.display());
+            Some(config)
+        }
+        Ok(None) => {
+            if cfg!(debug_assertions) {
+                warn!("client mTLS public-config.json not found; using legacy dev configuration");
+                None
+            } else {
+                error!("client mTLS disabled: public-config.json is required in release builds");
+                clear_configured("");
+                return;
+            }
+        }
+        Err(e) => {
+            error!("client mTLS public config rejected: {}", e);
+            clear_configured("");
+            return;
+        }
+    };
+
+    let hosts = match public_config.as_ref() {
+        Some(config) => config.mtls.allowed_hosts.clone(),
+        None => resolve_hosts_from(base_url, std::env::var("TJG_CLIENT_MTLS_HOSTS").ok()),
+    };
     if hosts.is_empty() {
         error!("client mTLS skipped: no allowed host resolved (check backend base_url)");
         clear_configured("");
         return;
     }
 
-    // 优先级：显式环境变量路径（仅 dev/测试覆盖）> 系统钥匙串固定身份 > 历史文件回退。
+    // 优先级：显式环境变量路径（仅 debug/测试覆盖）> 系统钥匙串固定身份 > 历史文件回退。
     // 生产态固定身份由钥匙串加载；文件仅用于尚未迁移的旧安装或显式开发凭证包。
-    let path_override_allowed = cfg!(debug_assertions)
-        || matches!(
-            std::env::var("TJG_CLIENT_MTLS_ALLOW_PATH_OVERRIDE")
-                .ok()
-                .as_deref(),
-            Some("1") | Some("true")
-        );
+    let path_override_allowed = cfg!(debug_assertions);
     let explicit_path_override = path_override_allowed
         && (non_empty(std::env::var("TJG_CLIENT_MTLS_CERT").ok()).is_some()
             || non_empty(std::env::var("TJG_CLIENT_MTLS_KEY").ok()).is_some());
@@ -348,13 +434,14 @@ pub async fn configure(base_url: &str) {
         && (non_empty(std::env::var("TJG_CLIENT_MTLS_CERT").ok()).is_some()
             || non_empty(std::env::var("TJG_CLIENT_MTLS_KEY").ok()).is_some())
     {
-        warn!("client mTLS path override env vars are ignored in release builds by default");
+        warn!("client mTLS path override env vars are ignored in release builds");
     }
-    let account = keychain_account(None);
+    let service = keychain_service(public_config.as_ref());
+    let account = keychain_account(None, public_config.as_ref());
     let mut bundle: Option<Vec<u8>> = None;
     let mut source = "file fallback (migrate with import_client_mtls_identity)";
     if !explicit_path_override {
-        match tokio::task::spawn_blocking(move || load_keychain_bundle(&account)).await {
+        match tokio::task::spawn_blocking(move || load_keychain_bundle(&service, &account)).await {
             Ok(Ok(Some(bytes))) => {
                 bundle = Some(bytes);
                 source = "system keychain";
@@ -429,7 +516,17 @@ pub async fn configure(base_url: &str) {
     }
 
     let bundle = bundle.expect("bundle checked above");
-    if let Err(reason) = verify_expected_fingerprint(&bundle) {
+    let expected_fingerprint = public_config
+        .as_ref()
+        .map(|config| config.mtls.cert_sha256.clone())
+        .or_else(|| {
+            if cfg!(debug_assertions) {
+                expected_fingerprint_from_env()
+            } else {
+                None
+            }
+        });
+    if let Err(reason) = verify_certificate_fingerprint(&bundle, expected_fingerprint.as_deref()) {
         error!("client mTLS fingerprint check failed: {}", reason);
         clear_configured("");
         return;
@@ -455,9 +552,14 @@ pub async fn configure(base_url: &str) {
             allowed_hosts: hosts.clone(),
         });
     }
+    let credential = public_config
+        .as_ref()
+        .map(|config| config.mtls.credential_id.as_str())
+        .unwrap_or("legacy-dev");
     info!(
-        "client mTLS enabled from {} for {} allowed host(s): {}",
+        "client mTLS enabled from {} (credential={}) for {} allowed host(s): {}",
         source,
+        credential,
         hosts.len(),
         hosts.join(", ")
     );
@@ -619,5 +721,47 @@ mod tests {
     #[test]
     fn fingerprint_normalization_accepts_colons_and_uppercase() {
         assert_eq!(normalize_fingerprint("AA:bb:01:ff"), "aabb01ff".to_string());
+    }
+
+    #[test]
+    fn public_config_drives_keychain_names_and_fingerprint_check() {
+        let sha = "e".repeat(64);
+        let raw = format!(
+            r#"{{
+              "schemaVersion": 1,
+              "environment": "prod",
+              "clientProofMode": "enforce",
+              "mtls": {{
+                "credentialId": "desktop.prod.macos",
+                "certSha256": "{sha}",
+                "allowedHosts": ["matrix.test"],
+                "keychainService": "com.tjg.pc.client-mtls.prod",
+                "keychainAccount": "desktop.prod.macos.account"
+              }}
+            }}"#
+        );
+        let config = client_mtls_public_config::parse_and_validate(&raw).expect("public config");
+        assert_eq!(
+            keychain_service(Some(&config)),
+            "com.tjg.pc.client-mtls.prod"
+        );
+        assert_eq!(
+            keychain_account(None, Some(&config)),
+            "desktop.prod.macos.account"
+        );
+        assert_eq!(
+            keychain_account(Some("explicit"), Some(&config)),
+            "explicit"
+        );
+
+        let cert_der = b"unit-test-cert-der";
+        let cert_b64 = base64::engine::general_purpose::STANDARD.encode(cert_der);
+        let cert_pem =
+            format!("-----BEGIN CERTIFICATE-----\n{cert_b64}\n-----END CERTIFICATE-----\n");
+        let actual = cert_sha256_hex(cert_pem.as_bytes()).expect("fingerprint");
+        assert!(verify_certificate_fingerprint(cert_pem.as_bytes(), Some(&actual)).is_ok());
+        assert!(
+            verify_certificate_fingerprint(cert_pem.as_bytes(), Some(&"0".repeat(64))).is_err()
+        );
     }
 }

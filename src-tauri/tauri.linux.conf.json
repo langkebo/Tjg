@@ -13,7 +13,8 @@
     "resources": [
       "tray",
       "configuration",
-      "draco"
+      "draco",
+      "resources"
     ],
     "active": true,
     "targets": [

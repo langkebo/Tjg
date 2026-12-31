@@ -13,7 +13,8 @@
     "active": true,
     "resources": [
       "configuration",
-      "draco"
+      "draco",
+      "resources"
     ],
     "targets": "all",
     "icon": [

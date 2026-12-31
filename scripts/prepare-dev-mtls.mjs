@@ -4,7 +4,7 @@
  *
  * 输入来自团队受控分发的固定开发凭证包（默认 ~/.config/tjg/dev-secrets/dev-local）：
  *   - client-tjg.pem / client-tjg.key
- *   - public-config.json（可选，用于校验 mtls.certSha256）
+ *   - public-config.json（必需，提供 credentialId/certSha256/allowedHosts 等公开配置）
  *
  * 行为：
  *   - 只校验/复制固定凭证，绝不生成新证书或随机密钥；
@@ -22,6 +22,7 @@ import path from 'node:path'
 const BUNDLE_ID = 'com.tjg.pc'
 const CERT_NAME = 'client-tjg.pem'
 const KEY_NAME = 'client-tjg.key'
+const PUBLIC_CONFIG_NAME = 'public-config.json'
 
 function parseArgs(argv) {
   const args = { source: null, force: false, removeSource: false }
@@ -70,13 +71,58 @@ function assertKeyMatchesCert(certPem, keyPem) {
   }
 }
 
-async function loadExpectedFingerprint(bundleDir) {
-  const configPath = path.join(bundleDir, 'public-config.json')
-  if (!existsSync(configPath)) return null
+function validatePublicConfig(parsed) {
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('public-config.json 必须是 JSON 对象')
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new Error(`public-config.json schemaVersion 不受支持：${parsed.schemaVersion}`)
+  }
+  const environment = typeof parsed.environment === 'string' ? parsed.environment.trim().toLowerCase() : ''
+  if (!environment) {
+    throw new Error('public-config.json 缺少 environment')
+  }
+  const mode = typeof parsed.clientProofMode === 'string' ? parsed.clientProofMode.trim().toLowerCase() : ''
+  if (mode && !['off', 'audit', 'enforce'].includes(mode)) {
+    throw new Error(`public-config.json clientProofMode 非法：${mode}`)
+  }
+  if (environment === 'prod' && mode !== 'enforce') {
+    throw new Error('prod 环境的 public-config.json 必须设置 clientProofMode=enforce')
+  }
+  const mtls = parsed.mtls
+  if (!mtls || typeof mtls !== 'object') {
+    throw new Error('public-config.json 缺少 mtls 配置')
+  }
+  const credentialId = typeof mtls.credentialId === 'string' ? mtls.credentialId.trim() : ''
+  if (!credentialId || /\s/.test(credentialId)) {
+    throw new Error('public-config.json 缺少合法 mtls.credentialId')
+  }
+  const expected = normalizeHex(typeof mtls.certSha256 === 'string' ? mtls.certSha256 : '')
+  if (!/^[0-9a-f]{64}$/.test(expected)) {
+    throw new Error('public-config.json mtls.certSha256 必须是 64 位十六进制 SHA-256')
+  }
+  const hosts = Array.isArray(mtls.allowedHosts)
+    ? mtls.allowedHosts.map((host) => (typeof host === 'string' ? host.trim().toLowerCase() : ''))
+    : []
+  if (hosts.length === 0 || hosts.some((host) => !host || /[/@?#\s]/.test(host))) {
+    throw new Error('public-config.json mtls.allowedHosts 必须是非空合法主机列表')
+  }
+  return { expected, credentialId, hosts }
+}
+
+async function loadPublicConfig(bundleDir) {
+  const configPath = path.join(bundleDir, PUBLIC_CONFIG_NAME)
+  if (!existsSync(configPath)) {
+    throw new Error(`缺少公开配置: ${configPath}\n请从团队密钥库获取包含 public-config.json 的固定凭证包后重试。`)
+  }
   const raw = await readFile(configPath, 'utf8')
-  const parsed = JSON.parse(raw)
-  const expected = parsed?.mtls?.certSha256
-  return typeof expected === 'string' && expected.trim() ? normalizeHex(expected) : null
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    throw new Error(`public-config.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
+  }
+  return { raw, ...validatePublicConfig(parsed) }
 }
 
 async function copyMode600(source, target) {
@@ -104,14 +150,15 @@ async function main() {
   assertKeyMatchesCert(certPem, keyPem)
 
   const fingerprint = certFingerprint(certPem)
-  const expected = await loadExpectedFingerprint(sourceDir)
-  if (expected && expected !== fingerprint) {
-    throw new Error(`开发凭证包指纹不一致：期望 ${expected}，实际 ${fingerprint}；请重新从密钥库获取固定凭证包`)
+  const publicConfig = await loadPublicConfig(sourceDir)
+  if (publicConfig.expected !== fingerprint) {
+    throw new Error(`开发凭证包指纹不一致：public-config.json 期望 ${publicConfig.expected}，实际 ${fingerprint}；请重新从密钥库获取固定凭证包`)
   }
 
   const targetDir = path.join(appDataDir(), 'client-mtls')
   const dstCert = path.join(targetDir, CERT_NAME)
   const dstKey = path.join(targetDir, KEY_NAME)
+  const dstPublicConfig = path.join(targetDir, PUBLIC_CONFIG_NAME)
   await mkdir(targetDir, { recursive: true, mode: 0o700 })
   await chmod(targetDir, 0o700)
 
@@ -119,8 +166,10 @@ async function main() {
   const sameExisting =
     dstKeyExists &&
     existsSync(dstCert) &&
+    existsSync(dstPublicConfig) &&
     (await readFile(dstCert, 'utf8')) === certPem &&
-    (await readFile(dstKey, 'utf8')) === keyPem
+    (await readFile(dstKey, 'utf8')) === keyPem &&
+    (await readFile(dstPublicConfig, 'utf8')) === publicConfig.raw
 
   if (sameExisting) {
     console.log(`mTLS dev 凭证已就绪（幂等跳过）：SHA-256 ${fingerprint}`)
@@ -132,7 +181,8 @@ async function main() {
     }
     await copyMode600(srcCert, dstCert)
     await copyMode600(srcKey, dstKey)
-    console.log(`已导入固定 mTLS dev 凭证：${targetDir}（SHA-256 ${fingerprint}）`)
+    await copyMode600(path.join(sourceDir, PUBLIC_CONFIG_NAME), dstPublicConfig)
+    console.log(`已导入固定 mTLS dev 凭证：${targetDir}（credentialId=${publicConfig.credentialId}，SHA-256 ${fingerprint}）`)
   }
 
   if (args.removeSource) {

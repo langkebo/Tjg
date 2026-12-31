@@ -26,6 +26,7 @@ jobs:
         shell: bash
         env:
           ENV_LOCAL_CONTENT: ${{ secrets.ENV_LOCAL_CONTENT }}
+          CLIENT_PUBLIC_CONFIG_JSON: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON }}
           UPDATER_TAURI_KEY: ${{ secrets.UPDATER_TAURI_KEY }}
           YOUDAO_APP_KEY: ${{ secrets.YOUDAO_APP_KEY }}
           YOUDAO_APP_SECRET: ${{ secrets.YOUDAO_APP_SECRET }}
@@ -57,6 +58,7 @@ jobs:
           missing=()
           for name in \
             ENV_LOCAL_CONTENT \
+            CLIENT_PUBLIC_CONFIG_JSON \
             UPDATER_TAURI_KEY \
             YOUDAO_APP_KEY \
             YOUDAO_APP_SECRET \
@@ -414,6 +416,35 @@ jobs:
         env:
           ENV_LOCAL_CONTENT: ${{ secrets.ENV_LOCAL_CONTENT }}
         run: printf '%s' "$ENV_LOCAL_CONTENT" > .env.local
+
+      # 构建期公开配置（只含公开信息）；允许按平台覆盖默认配置
+      - name: Prepare client public config
+        shell: bash
+        env:
+          CLIENT_PUBLIC_CONFIG_JSON: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON }}
+          CLIENT_PUBLIC_CONFIG_JSON_ANDROID: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON_ANDROID }}
+          CLIENT_PUBLIC_CONFIG_JSON_MACOS: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON_MACOS }}
+          CLIENT_PUBLIC_CONFIG_JSON_WINDOWS: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON_WINDOWS }}
+          CLIENT_PUBLIC_CONFIG_JSON_LINUX: ${{ secrets.CLIENT_PUBLIC_CONFIG_JSON_LINUX }}
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+          MATRIX_MOBILE: ${{ matrix.mobile }}
+        run: |
+          set -euo pipefail
+          content="$CLIENT_PUBLIC_CONFIG_JSON"
+          if [[ -n "${MATRIX_MOBILE:-}" && -n "${CLIENT_PUBLIC_CONFIG_JSON_ANDROID:-}" ]]; then
+            content="$CLIENT_PUBLIC_CONFIG_JSON_ANDROID"
+          elif [[ "$MATRIX_PLATFORM" == macos-* && -n "${CLIENT_PUBLIC_CONFIG_JSON_MACOS:-}" ]]; then
+            content="$CLIENT_PUBLIC_CONFIG_JSON_MACOS"
+          elif [[ "$MATRIX_PLATFORM" == windows-* && -n "${CLIENT_PUBLIC_CONFIG_JSON_WINDOWS:-}" ]]; then
+            content="$CLIENT_PUBLIC_CONFIG_JSON_WINDOWS"
+          elif [[ "$MATRIX_PLATFORM" == ubuntu-* && -z "${MATRIX_MOBILE:-}" && -n "${CLIENT_PUBLIC_CONFIG_JSON_LINUX:-}" ]]; then
+            content="$CLIENT_PUBLIC_CONFIG_JSON_LINUX"
+          fi
+          if [[ -z "$content" ]]; then
+            echo "发布门禁：缺少 CLIENT_PUBLIC_CONFIG_JSON；请由后端提供当前平台的 public-config.json 后配置到 GitHub Secrets" >&2
+            exit 1
+          fi
+          CLIENT_PUBLIC_CONFIG_JSON="$content" node scripts/prepare-public-config.mjs
 
       # 首先安装 pnpm
       - name: Install pnpm

@@ -2,6 +2,7 @@
 pub mod android_keystore;
 pub mod client_attestation;
 pub mod client_mtls;
+pub mod client_mtls_public_config;
 pub mod config_loader;
 pub mod crypto;
 pub mod device_identity;

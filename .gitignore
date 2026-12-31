@@ -80,6 +80,8 @@ certs/
 *.keystore
 *.mobileprovision
 keystore.properties
+# Generated from CLIENT_PUBLIC_CONFIG_JSON during release packaging
+src-tauri/resources/public-config.json
 
 # Playwright artifacts
 test-results/

@@ -663,6 +663,9 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
     } else {
         tracing::warn!("[STORAGE] App data dir unavailable, encrypted storage will fall back");
     }
+    if let Ok(dir) = app_handle.path().resource_dir() {
+        crate::utils::client_mtls::set_resource_dir(&dir);
+    }
 
     // D2：Android 上没有 keyring 后端，secure storage 的原生后端改为
     // Android Keystore（经本地插件 tauri-plugin-hula 调用），这里注入 AppHandle。

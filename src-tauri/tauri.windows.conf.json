@@ -14,7 +14,8 @@
       "tray",
       "configuration",
       "draco",
-      "docs"
+      "docs",
+      "resources"
     ],
     "active": true,
     "targets": [
