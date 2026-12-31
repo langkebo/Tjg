@@ -123,7 +123,11 @@ const logger = createLogger('QRCode')
 import { useWindow } from '@/composables/common/useWindow'
 import { TauriCommand } from '@/enums'
 import router from '@/router'
-import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend/config'
+import {
+  resolveMatrixSessionEndpointConfig,
+  saveMatrixHomeserverUrl,
+  saveMatrixSessionEndpointConfig
+} from '@/services/backend/config'
 import { loginCommand } from '@/services/backend/tauriCommand'
 import {
   matrixQrLoginSdkService,
@@ -244,6 +248,7 @@ const handleConfirmed = async (result: NewDeviceLoginResult) => {
       }
     })
 
+    saveMatrixHomeserverUrl(result.homeserver_url)
     saveMatrixSessionEndpointConfig({
       homeserverUrl: result.homeserver_url,
       identityServerUrl: ''
@@ -268,7 +273,7 @@ const handleConfirmed = async (result: NewDeviceLoginResult) => {
 /** 处理二维码显示和刷新 — MSC4108 Login 模式 */
 const handleQRCodeLogin = async () => {
   try {
-    const { homeserverUrl } = resolveMatrixRuntimeEndpointConfig()
+    const { homeserverUrl } = resolveMatrixSessionEndpointConfig()
     if (!homeserverUrl) {
       throw new Error('Homeserver URL not configured')
     }

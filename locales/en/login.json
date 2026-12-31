@@ -19,7 +19,7 @@
     },
     "homeserver": {
       "placeholder": "Server address",
-      "advanced_hint": "Supports Matrix federation protocol. Enter a domain (tjg.im) or full URL.",
+      "advanced_hint": "Supports Matrix federation protocol. Enter a domain (example.com) or full URL.",
       "toggle_title": "Advanced server settings"
     }
   },
@@ -150,7 +150,7 @@
       "suffix": "Suffix"
     },
     "placeholder": {
-      "host": "127.0.0.1 or cjystx.top",
+      "host": "127.0.0.1 or example.com",
       "port": "443",
       "api_suffix": "api",
       "ws_suffix": "websocket"

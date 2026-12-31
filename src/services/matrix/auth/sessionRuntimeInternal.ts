@@ -38,6 +38,8 @@ export interface MatrixPostLoginBootstrapOptions {
 
 export interface MatrixGuestLoginOptions extends MatrixPostLoginBootstrapOptions {
   deviceName?: string | undefined
+  homeserverUrl?: string
+  identityServerUrl?: string
   persistTokens?: boolean
   persistUserInfo?: boolean
   switchDatabase?: boolean

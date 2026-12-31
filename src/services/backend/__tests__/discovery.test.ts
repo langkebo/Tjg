@@ -71,7 +71,7 @@ describe('matrix discovery', () => {
     })
   })
 
-  it('falls back to bundled config when discovery fails', async () => {
+  it('derives the homeserver from the entered server name when discovery fails', async () => {
     mockFetch.mockResolvedValue({
       ok: false
     })
@@ -82,9 +82,9 @@ describe('matrix discovery', () => {
     })
 
     expect(result).toEqual({
-      homeserverUrl: 'https://fallback.example.com',
+      homeserverUrl: 'https://example.com',
       identityServerUrl: 'https://identity.example.com',
-      source: 'fallback',
+      source: 'derived_server_name',
       serverName: 'example.com'
     })
   })
@@ -129,9 +129,9 @@ describe('matrix discovery', () => {
     })
 
     expect(result).toEqual({
-      homeserverUrl: 'https://fallback.example.com',
+      homeserverUrl: 'https://example.com',
       identityServerUrl: '',
-      source: 'fallback',
+      source: 'derived_server_name',
       serverName: 'example.com'
     })
     expect(warnMock).toHaveBeenCalledTimes(1)

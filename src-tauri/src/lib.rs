@@ -712,7 +712,11 @@ fn common_setup(app_handle: AppHandle) -> Result<(), Box<dyn std::error::Error>>
                     let config = settings.read().await;
                     config.backend.base_url.clone()
                 };
-                crate::utils::client_mtls::configure(&backend_base_url).await;
+                // 构建期后端地址可以为空，由前端上报登录框/会话实际使用的 homeserver
+                // 后再初始化 mTLS 允许名单，避免把默认服务器写死在二进制里。
+                if !backend_base_url.trim().is_empty() {
+                    crate::utils::client_mtls::configure(&backend_base_url).await;
+                }
                 init_handle.manage(AppData {
                     db_conn: db,
                     user_info,

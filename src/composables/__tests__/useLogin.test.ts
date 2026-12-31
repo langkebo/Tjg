@@ -145,6 +145,7 @@ vi.mock('../../services/i18n', () => ({
 }))
 
 vi.mock('@/services/backend', () => ({
+  discoverAndSaveMatrixEndpoints: vi.fn(),
   resolveMatrixEndpointConfig: () => ({
     homeserverUrl: 'https://matrix.example.com',
     identityServerUrl: 'https://identity.example.com'
@@ -153,6 +154,18 @@ vi.mock('@/services/backend', () => ({
     homeserverUrl: 'https://matrix.example.com',
     identityServerUrl: 'https://identity.example.com'
   })
+}))
+
+vi.mock('@/services/backend/config', () => ({
+  isPotentialHomeserverInput: (value: string) => /^https?:\/\/\S+$/.test(value.trim()),
+  normalizeHttpUrl: (value: string) => value.trim().replace(/\/+$/, ''),
+  resolveMatrixSessionEndpointConfig: () => ({
+    homeserverUrl: 'https://matrix.example.com',
+    identityServerUrl: 'https://identity.example.com'
+  }),
+  saveMatrixHomeserverUrl: (value: string) => value.trim(),
+  saveMatrixIdentityServerUrl: (value: string) => value.trim(),
+  saveMatrixSessionEndpointConfig: vi.fn()
 }))
 
 vi.mock('@/services/matrix/auth/SessionOrchestrator', () => ({
@@ -229,6 +242,7 @@ describe('useLoginFlow', () => {
       homeserverUrl: 'https://matrix.example.com',
       identityServerUrl: 'https://identity.example.com',
       deviceName: 'Tjg Client',
+      mfaCode: undefined,
       account: 'alice',
       displayName: 'Alice',
       avatar: 'mxc://avatar',

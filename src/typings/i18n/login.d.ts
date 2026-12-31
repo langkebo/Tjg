@@ -24,7 +24,7 @@ export type Messages = {
     },
     "homeserver": {
       "placeholder": "服务器地址",
-      "advanced_hint": "支持 Matrix 联邦协议，可输入域名（tjg.im）或完整 URL",
+      "advanced_hint": "支持 Matrix 联邦协议，可输入域名（example.com）或完整 URL",
       "toggle_title": "高级服务器设置"
     }
   },
@@ -155,7 +155,7 @@ export type Messages = {
       "suffix": "后缀"
     },
     "placeholder": {
-      "host": "127.0.0.1或cjystx.top",
+      "host": "127.0.0.1或example.com",
       "port": "443",
       "api_suffix": "api",
       "ws_suffix": "websocket"

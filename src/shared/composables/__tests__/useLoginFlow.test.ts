@@ -314,6 +314,58 @@ describe('useLoginFlow — 管理员 MFA 登录挑战', () => {
   })
 })
 
+describe('useLoginFlow — 自定义服务器提交与持久化', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('显式地址归一化后同时写入运行时与会话端点', async () => {
+    const flow = useLoginFlow()
+    flow.homeserverUrl.value = 'https://custom.example.com'
+    flow.identityServerUrl.value = 'https://identity.custom.example.com'
+
+    const selected = await flow.commitSelectedHomeserver()
+
+    expect(selected).toBe('https://custom.example.com')
+    expect(localStorage.getItem('tjg-homeserver-url')).toBe('https://custom.example.com')
+    expect(localStorage.getItem('tjg-session-homeserver-url')).toBe('https://custom.example.com')
+    expect(localStorage.getItem('tjg-session-identity-server-url')).toBe('https://identity.custom.example.com')
+  })
+
+  it('空地址提示校验失败且不覆盖已有服务器配置', async () => {
+    localStorage.setItem('tjg-homeserver-url', 'https://keep.example.com')
+    const flow = useLoginFlow()
+    flow.homeserverUrl.value = '   '
+
+    const selected = await flow.commitSelectedHomeserver()
+
+    expect(selected).toBeNull()
+    expect(localStorage.getItem('tjg-homeserver-url')).toBe('https://keep.example.com')
+    expect(h.showFeedback).toHaveBeenCalledWith('login.server_config.homeserver_empty', 'warning')
+  })
+
+  it('密码登录将登录框选中的服务器传给会话服务', async () => {
+    h.loginWithPassword.mockResolvedValueOnce(makeLoginResult('@alice:custom.example.com', 'token'))
+    const flow = useLoginFlow()
+    flow.homeserverUrl.value = 'https://custom.example.com'
+    fillManualForm(flow)
+
+    await flow.normalLogin('PC', true, false)
+
+    expect(h.loginWithPassword).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homeserverUrl: 'https://custom.example.com'
+      })
+    )
+    expect(localStorage.getItem('tjg-session-homeserver-url')).toBe('https://custom.example.com')
+  })
+})
+
 describe('useLoginFlow — 切换账号时不复用旧账号资料（P-28）', () => {
   beforeEach(() => {
     vi.clearAllMocks()

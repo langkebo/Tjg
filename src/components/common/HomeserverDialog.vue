@@ -34,7 +34,8 @@ import {
   MATRIX_DEFAULT_HOMESERVER_EXAMPLE,
   probeMatrixHomeserver,
   resolveMatrixEndpointConfig,
-  saveMatrixIdentityServerUrl
+  saveMatrixIdentityServerUrl,
+  saveMatrixSessionEndpointConfig
 } from '@/services/backend'
 import { createLogger } from '@/utils/Logger'
 
@@ -99,9 +100,14 @@ async function handleSave() {
     if (!discovery.identityServerUrl) {
       saveMatrixIdentityServerUrl('')
     }
+    const identityServerUrl = discovery.identityServerUrl || ''
+    saveMatrixSessionEndpointConfig({
+      homeserverUrl: discovery.homeserverUrl,
+      identityServerUrl
+    })
     emit('save', {
       homeserverUrl: discovery.homeserverUrl,
-      identityServerUrl: discovery.identityServerUrl
+      identityServerUrl
     })
     showFeedback(t('menu.homeserver_saved'), 'success')
     showModal.value = false

@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tauri::State;
 
-use crate::AppData;
 use crate::common::cmd_error::cmd_error;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -15,17 +13,15 @@ pub async fn check_admin_status(
     user_id: String,
     access_token: String,
     homeserver_url: Option<String>,
-    state: State<'_, AppData>,
 ) -> Result<AdminCheckResult, String> {
     if user_id.is_empty() || access_token.is_empty() {
         return Err(cmd_error("ADMIN_NOT_LOGGED_IN"));
     }
 
-    let config = state.config.read().await;
     let homeserver = homeserver_url
         .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| config.backend.base_url.clone());
-    drop(config);
+        .or_else(crate::command::setting_command::get_reported_matrix_homeserver)
+        .ok_or_else(|| "missing homeserver URL for admin verification".to_string())?;
 
     let is_admin = verify_admin_via_matrix(&homeserver, &user_id, &access_token).await?;
 

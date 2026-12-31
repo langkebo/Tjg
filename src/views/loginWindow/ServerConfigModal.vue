@@ -30,7 +30,8 @@ import {
   isPotentialHomeserverInput,
   isValidHttpUrl,
   saveMatrixHomeserverUrl,
-  saveMatrixIdentityServerUrl
+  saveMatrixIdentityServerUrl,
+  saveMatrixSessionEndpointConfig
 } from '@/services/backend'
 import { createLogger } from '@/utils/Logger'
 
@@ -70,6 +71,10 @@ const saveServerConfig = () => {
       identityServerUrl.value = rawIdentityServerUrl
         ? saveMatrixIdentityServerUrl(rawIdentityServerUrl)
         : discovery.identityServerUrl
+      saveMatrixSessionEndpointConfig({
+        homeserverUrl: homeserverUrl.value,
+        identityServerUrl: identityServerUrl.value
+      })
       show.value = false
       showFeedback(t('login.server_config.save_success'), 'success')
     } catch (error) {
@@ -82,6 +87,10 @@ const saveServerConfig = () => {
 const resetServerConfig = () => {
   homeserverUrl.value = saveMatrixHomeserverUrl(DEFAULT_MATRIX_HOMESERVER_URL)
   identityServerUrl.value = saveMatrixIdentityServerUrl(DEFAULT_MATRIX_IDENTITY_SERVER_URL)
+  saveMatrixSessionEndpointConfig({
+    homeserverUrl: homeserverUrl.value,
+    identityServerUrl: identityServerUrl.value
+  })
   showFeedback(t('login.server_config.reset_success'), 'success')
 }
 </script>

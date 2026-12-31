@@ -163,6 +163,10 @@ vi.mock('@/shared/composables/useLoginFlow', () => ({
     passwordLoginSupported: ref(true),
     passwordLoginNotice: ref<string | null>(null),
     loadLoginFlowTypes: vi.fn(async () => {}),
+    homeserverUrl: ref('https://matrix.example.com'),
+    commitSelectedHomeserver: vi.fn(async () => 'https://matrix.example.com'),
+    selectAccount: vi.fn(),
+    deleteAccountHistory: vi.fn(),
     info: ref({
       account: '',
       password: '',

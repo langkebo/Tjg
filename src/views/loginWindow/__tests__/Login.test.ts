@@ -50,10 +50,14 @@ vi.mock('@vueuse/core', () => ({
   })
 }))
 
-vi.mock('pinia', () => ({
-  storeToRefs: (store: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(store).map(([key, value]) => [key, ref(value)]))
-}))
+vi.mock('pinia', async (importOriginal) => {
+  const actual = (await importOriginal()) as any
+  return {
+    ...actual,
+    storeToRefs: (store: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(store).map(([key, value]) => [key, ref(value)]))
+  }
+})
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -114,6 +118,7 @@ vi.mock('@/composables/common/useDriver', () => ({
 vi.mock('@/shared/composables/useLoginFlow', () => ({
   useLoginFlow: () => ({
     normalLogin: normalLoginMock,
+    commitSelectedHomeserver: vi.fn(async () => 'https://matrix.example.com'),
     loading: loginLoadingRef,
     loginText: loginTextRef,
     loginDisabled: loginDisabledRef,
@@ -241,14 +246,20 @@ vi.mock('@/utils/TimerManager', () => ({
   })
 }))
 
-vi.mock('@/enums', () => ({
-  ThemeEnum: {
-    DARK: 'dark'
-  },
-  MittEnum: {
-    MSG_INIT: 'MSG_INIT'
+vi.mock('@/enums', async (importOriginal) => {
+  const actual = (await importOriginal()) as any
+  return {
+    ...actual,
+    ThemeEnum: {
+      ...actual?.ThemeEnum,
+      DARK: 'dark'
+    },
+    MittEnum: {
+      ...actual?.MittEnum,
+      MSG_INIT: 'MSG_INIT'
+    }
   }
-}))
+})
 
 vi.mock('@/components/windows/ActionBar.vue', () => ({
   default: {

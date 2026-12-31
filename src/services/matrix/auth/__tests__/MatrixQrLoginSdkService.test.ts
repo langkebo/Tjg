@@ -39,7 +39,7 @@ vi.mock('../qrLoginHelpers', () => ({
   getRuntimeAwareFetch: mocks.getRuntimeAwareFetch,
   loadSdkRendezvous: mocks.loadSdkRendezvous,
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
-  resolveMatrixRuntimeEndpointConfig: mocks.resolveEndpoint,
+  resolveMatrixSessionEndpointConfig: mocks.resolveEndpoint,
   PREFIX_V3: '/_matrix/client/v3'
 }))
 
@@ -302,7 +302,7 @@ describe('MatrixQrLoginSdkService', () => {
       )
     })
 
-    it('falls back to runtime endpoint config when homeserver_url is missing', async () => {
+    it('falls back to session endpoint config when homeserver_url is missing', async () => {
       const { channel, session } = makeQueue([
         { type: 'm.login.protocols', protocols: ['m.login.token'], homeserver: 'hs' },
         { type: 'm.login.secrets', login_token: 'tok' }

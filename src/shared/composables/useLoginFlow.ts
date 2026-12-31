@@ -16,7 +16,15 @@ import { useMitt } from '@/composables/common/useMitt'
 import { useIsMobile } from '@/composables/usePlatform'
 import { MittEnum } from '@/enums'
 import { getMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
-import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
+import { discoverAndSaveMatrixEndpoints } from '@/services/backend'
+import {
+  isPotentialHomeserverInput,
+  normalizeHttpUrl,
+  resolveMatrixSessionEndpointConfig,
+  saveMatrixHomeserverUrl,
+  saveMatrixIdentityServerUrl,
+  saveMatrixSessionEndpointConfig
+} from '@/services/backend/config'
 import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { useI18nGlobal } from '@/services/i18n'
 import { isAuthRejectionError } from '@/services/matrix/auth/authErrors'
@@ -121,8 +129,53 @@ export const useLoginFlow = () => {
 
   void reportMatrixHomeserver(matrixEndpointConfig.homeserverUrl)
   watch(homeserverUrl, (url) => {
-    void reportMatrixHomeserver(url)
+    if (isPotentialHomeserverInput(url)) {
+      void reportMatrixHomeserver(url)
+    }
   })
+
+  /**
+   * 校验并持久化登录框当前填写的服务器地址，返回归一化后的 homeserver。
+   * 裸域名会通过 .well-known 发现并回退到自身 https 地址，避免沿用默认服务器。
+   */
+  const commitSelectedHomeserver = async (silent = false): Promise<string | null> => {
+    const raw = homeserverUrl.value.trim()
+    if (!raw) {
+      if (!silent) showFeedback(t('login.server_config.homeserver_empty'), 'warning')
+      return null
+    }
+    if (!isPotentialHomeserverInput(raw)) {
+      if (!silent) showFeedback(t('login.server_config.homeserver_invalid'), 'warning')
+      return null
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      const normalized = normalizeHttpUrl(raw)
+      const normalizedIdentity = saveMatrixIdentityServerUrl(identityServerUrl.value)
+      homeserverUrl.value = normalized
+      identityServerUrl.value = normalizedIdentity
+      saveMatrixHomeserverUrl(normalized)
+      saveMatrixSessionEndpointConfig({ homeserverUrl: normalized, identityServerUrl: normalizedIdentity })
+      return normalized
+    }
+
+    try {
+      const discovery = await discoverAndSaveMatrixEndpoints(raw, {
+        identityServerUrl: identityServerUrl.value
+      })
+      homeserverUrl.value = discovery.homeserverUrl
+      identityServerUrl.value = discovery.identityServerUrl
+      saveMatrixSessionEndpointConfig({
+        homeserverUrl: discovery.homeserverUrl,
+        identityServerUrl: discovery.identityServerUrl
+      })
+      return discovery.homeserverUrl
+    } catch (error) {
+      logger.error('解析登录服务器地址失败:', error)
+      if (!silent) showFeedback(t('login.server_config.homeserver_invalid'), 'warning')
+      return null
+    }
+  }
 
   const setLoginState = async () => {
     if (isMobilePlatform.value) {
@@ -315,12 +368,21 @@ export const useLoginFlow = () => {
       return
     }
 
+    const selectedHomeserver = await commitSelectedHomeserver()
+    if (!selectedHomeserver) {
+      loading.value = false
+      loginDisabled.value = !isOnline.value
+      loginText.value = isOnline.value ? t('login.button.login.default') : t('login.button.login.network_error')
+      uiState.value = 'manual'
+      return
+    }
+
     await ensureAppStateReady()
     // 先同步 mTLS 主机名单，再发起登录/校时请求，避免用户修改登录框服务器地址后
     // 请求早于配置到达而返回 M_CLIENT_FORBIDDEN。
-    await reportMatrixHomeserver(homeserverUrl.value)
+    await reportMatrixHomeserver(selectedHomeserver)
     // 登录前主动校准客户端时钟偏移，避免设备时间偏差导致首个 Proof 请求先失败一次。
-    await ensureClientClockCalibrated(homeserverUrl.value)
+    await ensureClientClockCalibrated(selectedHomeserver)
 
     // 记录凭据供 MFA 二次提交复用；自动登录失败后 info.password 可能已被清空。
     if (account && password) lastCredential = { account, password }
@@ -353,7 +415,7 @@ export const useLoginFlow = () => {
           await sessionOrchestrator.loginWithPassword({
             username: account,
             password,
-            homeserverUrl: homeserverUrl.value,
+            homeserverUrl: selectedHomeserver,
             identityServerUrl: identityServerUrl.value,
             deviceName: 'Tjg Client',
             mfaCode,
@@ -369,7 +431,7 @@ export const useLoginFlow = () => {
         await sessionOrchestrator.loginWithPassword({
           username: account,
           password,
-          homeserverUrl: homeserverUrl.value,
+          homeserverUrl: selectedHomeserver,
           identityServerUrl: identityServerUrl.value,
           deviceName: 'Tjg Client',
           mfaCode,
@@ -497,7 +559,17 @@ export const useLoginFlow = () => {
     setLoginInFlight(true)
     try {
       beginLoginAttempt()
+      const selectedHomeserver = await commitSelectedHomeserver()
+      if (!selectedHomeserver) {
+        loading.value = false
+        loginDisabled.value = !isOnline.value
+        loginText.value = isOnline.value ? t('login.button.login.default') : t('login.button.login.network_error')
+        uiState.value = 'manual'
+        return
+      }
       await ensureAppStateReady()
+      await reportMatrixHomeserver(selectedHomeserver)
+      await ensureClientClockCalibrated(selectedHomeserver)
       await run()
       settingStore.setAutoLogin(true)
       markLoginSuccess()
@@ -514,7 +586,9 @@ export const useLoginFlow = () => {
     runTokenLogin('访客', () =>
       sessionOrchestrator.loginAsGuest({
         deviceName: 'Tjg Client Guest',
-        client: isDesktop() ? 'PC' : 'MOBILE'
+        client: isDesktop() ? 'PC' : 'MOBILE',
+        homeserverUrl: homeserverUrl.value,
+        identityServerUrl: identityServerUrl.value
       })
     )
 
@@ -574,6 +648,7 @@ export const useLoginFlow = () => {
     uiState,
     init,
     homeserverUrl,
-    identityServerUrl
+    identityServerUrl,
+    commitSelectedHomeserver
   }
 }

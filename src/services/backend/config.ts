@@ -30,6 +30,14 @@ export const DEFAULT_MATRIX_HOMESERVER_URL =
 export const DEFAULT_MATRIX_IDENTITY_SERVER_URL = ''
 const MATRIX_DEV_PROXY_PORT = '6130'
 const MATRIX_DEV_PROXY_TARGET_PORT = '8008'
+const LEGACY_LOCAL_MATRIX_HOMESERVER_URLS = new Set([
+  MATRIX_DEFAULT_HOMESERVER_EXAMPLE,
+  'http://127.0.0.1:8008',
+  'http://localhost:28008',
+  'http://127.0.0.1:28008',
+  'https://localhost:28008',
+  'https://127.0.0.1:28008'
+])
 
 function getStorage(storage?: StorageLike): StorageLike | undefined {
   if (storage) {
@@ -100,6 +108,19 @@ export function getDefaultMatrixEndpointConfig(): MatrixEndpointConfig {
   }
 }
 
+function shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl: string, defaultHomeserverUrl: string): boolean {
+  if (!LEGACY_LOCAL_MATRIX_HOMESERVER_URLS.has(storedHomeserverUrl)) {
+    return false
+  }
+
+  try {
+    const defaultUrl = new URL(defaultHomeserverUrl)
+    return defaultUrl.hostname !== 'localhost' && defaultUrl.hostname !== '127.0.0.1'
+  } catch {
+    return false
+  }
+}
+
 const HULA_ENVS: readonly HulaEnv[] = ['dev-local', 'dev-shared', 'qa', 'staging', 'preprod', 'prod']
 
 function isHulaEnv(value: string): value is HulaEnv {
@@ -119,23 +140,31 @@ export function resolveHulaEnv(): HulaEnv {
 }
 
 function readStoredHomeserverOverride(targetStorage: StorageLike | undefined, storageKey: string): string | null {
-  const stored = targetStorage?.getItem(storageKey)?.trim()
-  return stored || null
+  return targetStorage?.getItem(storageKey)?.trim() || null
 }
 
 /**
- * 运行时 homeserver 覆盖：homeserver 在登录时由用户选择并持久化，
- * 所有档位（含生产包）都必须尊重该选择，不能被构建期默认地址覆盖。
+ * 运行时 homeserver 覆盖：登录框/服务器配置界面填写的自定义地址在所有环境均生效。
+ * 未配置过覆盖时回退到构建期默认地址（可能为空，由登录页提示用户填写）。
  */
 export function resolveHomeserverOverride(storage?: StorageLike): string | null {
   return readStoredHomeserverOverride(getStorage(storage), MATRIX_HOMESERVER_STORAGE_KEY)
 }
 
-/** 从存储读取端点配置，未选择过服务器时回退构建期默认值 */
+/** 从存储读取端点配置，迁移旧版地址后回退默认值 */
 export function resolveMatrixEndpointConfig(storage?: StorageLike): MatrixEndpointConfig {
   const targetStorage = getStorage(storage)
   const defaults = getDefaultMatrixEndpointConfig()
   const storedHomeserverUrl = readStoredHomeserverOverride(targetStorage, MATRIX_HOMESERVER_STORAGE_KEY)
+
+  if (storedHomeserverUrl && shouldMigrateLegacyHomeserverUrl(storedHomeserverUrl, defaults.homeserverUrl)) {
+    targetStorage?.removeItem(MATRIX_HOMESERVER_STORAGE_KEY)
+
+    return {
+      homeserverUrl: defaults.homeserverUrl,
+      identityServerUrl: targetStorage?.getItem(MATRIX_IDENTITY_SERVER_STORAGE_KEY) || defaults.identityServerUrl
+    }
+  }
 
   return {
     homeserverUrl: storedHomeserverUrl || defaults.homeserverUrl,
@@ -223,16 +252,27 @@ export function resolveMatrixSessionEndpointConfig(storage?: StorageLike): Matri
     return runtimeConfig
   }
 
+  if (shouldMigrateLegacyHomeserverUrl(sessionHomeserverUrl, runtimeConfig.homeserverUrl)) {
+    targetStorage?.removeItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)
+    targetStorage?.removeItem(MATRIX_SESSION_IDENTITY_SERVER_STORAGE_KEY)
+    return runtimeConfig
+  }
+
   return {
     homeserverUrl: resolveMatrixRuntimeHomeserverUrl(sessionHomeserverUrl),
     identityServerUrl: sessionIdentityServerUrl || runtimeConfig.identityServerUrl
   }
 }
 
-/** 归一化并保存用户选择的 homeserver URL（所有档位均持久化） */
+/** 归一化并保存 homeserver URL，所有环境均持久化用户选择的服务器地址 */
 export function saveMatrixHomeserverUrl(url: string, storage?: StorageLike): string {
   const normalizedUrl = normalizeHttpUrl(url)
-  getStorage(storage)?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
+  const targetStorage = getStorage(storage)
+  if (normalizedUrl) {
+    targetStorage?.setItem(MATRIX_HOMESERVER_STORAGE_KEY, normalizedUrl)
+  } else {
+    targetStorage?.removeItem(MATRIX_HOMESERVER_STORAGE_KEY)
+  }
   return normalizedUrl
 }
 
@@ -258,7 +298,11 @@ export function saveMatrixSessionEndpointConfig(
 ): MatrixEndpointConfig {
   const targetStorage = getStorage(storage)
   const normalizedHomeserverUrl = normalizeHttpUrl(config.homeserverUrl)
-  targetStorage?.setItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY, normalizedHomeserverUrl)
+  if (normalizedHomeserverUrl) {
+    targetStorage?.setItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY, normalizedHomeserverUrl)
+  } else {
+    targetStorage?.removeItem(MATRIX_SESSION_HOMESERVER_STORAGE_KEY)
+  }
 
   const normalizedIdentityServerUrl = config.identityServerUrl ? normalizeHttpUrl(config.identityServerUrl) : ''
 

@@ -149,19 +149,11 @@ function buildFallbackConfig(
   serverName: string,
   fallbackConfig?: Partial<MatrixEndpointConfig>
 ): MatrixDiscoveryResult {
-  const fallbackHomeserverUrl = normalizeOptionalHttpUrl(fallbackConfig?.homeserverUrl)
   const fallbackIdentityServerUrl =
     normalizeOptionalHttpUrl(fallbackConfig?.identityServerUrl) || DEFAULT_MATRIX_IDENTITY_SERVER_URL
 
-  if (fallbackHomeserverUrl) {
-    return {
-      homeserverUrl: fallbackHomeserverUrl,
-      identityServerUrl: fallbackIdentityServerUrl,
-      source: 'fallback',
-      serverName
-    }
-  }
-
+  // 用户填写裸域名时，发现失败必须回退到该域名自身的 https 地址；
+  // 不能沿用上一个/构建期默认 homeserver，否则切换自定义服务器会被静默重定向回旧服务器。
   return {
     homeserverUrl: `https://${serverName}`,
     identityServerUrl: fallbackIdentityServerUrl,

@@ -23,7 +23,8 @@ const backend = vi.hoisted(() => ({
     }
   }),
   saveMatrixHomeserverUrl: vi.fn((value: string) => `saved-hs:${value}`),
-  saveMatrixIdentityServerUrl: vi.fn((value: string) => `saved-id:${value}`)
+  saveMatrixIdentityServerUrl: vi.fn((value: string) => `saved-id:${value}`),
+  saveMatrixSessionEndpointConfig: vi.fn()
 }))
 
 const showFeedback = vi.hoisted(() => vi.fn())

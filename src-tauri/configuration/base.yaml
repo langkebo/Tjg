@@ -1,5 +1,6 @@
 database:
   sqlite_file: db.sqlite
 backend:
-  base_url: https://cjystx.top/api
+  base_url: ""
+  ws_url: ""
 active_config: local

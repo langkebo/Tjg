@@ -6,6 +6,7 @@ const {
   invokeMock,
   invokeWithErrorHandlerMock,
   saveMatrixSessionEndpointConfigMock,
+  saveMatrixHomeserverUrlMock,
   getEnhancedFingerprintMock,
   resolveMatrixRuntimeEndpointConfigMock,
   generateQrCodeAsNewDeviceMock,
@@ -18,6 +19,7 @@ const {
   invokeMock: vi.fn(),
   invokeWithErrorHandlerMock: vi.fn(),
   saveMatrixSessionEndpointConfigMock: vi.fn(),
+  saveMatrixHomeserverUrlMock: vi.fn(),
   getEnhancedFingerprintMock: vi.fn(),
   resolveMatrixRuntimeEndpointConfigMock: vi.fn(),
   generateQrCodeAsNewDeviceMock: vi.fn(),
@@ -98,7 +100,9 @@ vi.mock('@/router', () => ({
 
 vi.mock('@/services/backend/config', () => ({
   resolveMatrixRuntimeEndpointConfig: resolveMatrixRuntimeEndpointConfigMock,
-  saveMatrixSessionEndpointConfig: saveMatrixSessionEndpointConfigMock
+  resolveMatrixSessionEndpointConfig: resolveMatrixRuntimeEndpointConfigMock,
+  saveMatrixSessionEndpointConfig: saveMatrixSessionEndpointConfigMock,
+  saveMatrixHomeserverUrl: saveMatrixHomeserverUrlMock
 }))
 
 vi.mock('@/services/secure/fingerprint', () => ({

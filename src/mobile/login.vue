@@ -15,7 +15,7 @@
             class="login-tab z-999 w-100px text-center transition-[width,transform,opacity,color,background-color,border-color,box-shadow] duration-300 ease-out"
             :aria-pressed="activeTab === 'login'"
             :class="activeTab === 'login' ? 'text-(18px [--tjg-text-primary])' : 'text-(16px [--tjg-text-secondary])'"
-            @click="activeTab = 'login'">
+            @click="switchTab('login')">
             {{ t('login.mobile.tabs.login') }}
           </button>
           <button
@@ -26,7 +26,7 @@
             :class="
               activeTab === 'register' ? 'text-(18px [--tjg-text-primary])' : 'text-(16px [--tjg-text-secondary])'
             "
-            @click="activeTab = 'register'">
+            @click="switchTab('register')">
             {{ t('login.mobile.tabs.register') }}
           </button>
           <div
@@ -76,6 +76,7 @@ import { useDebounceFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useMitt } from '@/composables/common/useMitt'
 import router from '@/router'
+import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import type { UserInfoType } from '@/services/types'
 import { useLoginFlow } from '@/shared/composables/useLoginFlow'
 import { useLoginHistoriesStore } from '@/stores/domains/user/loginHistory'
@@ -107,6 +108,7 @@ const {
   loadLoginFlowTypes,
   info: userInfo,
   homeserverUrl,
+  commitSelectedHomeserver,
   selectAccount,
   deleteAccountHistory
 } = useLoginFlow()
@@ -165,7 +167,22 @@ const onRegistered = (account: string) => {
   userInfo.value.account = account
 }
 
-const handleForgetPassword = () => {
+const switchTab = async (tab: 'login' | 'register') => {
+  if (activeTab.value === tab) return
+  if (tab === 'login') {
+    activeTab.value = 'login'
+    return
+  }
+  const selectedHomeserver = await commitSelectedHomeserver()
+  if (!selectedHomeserver) return
+  await reportMatrixHomeserver(selectedHomeserver)
+  activeTab.value = 'register'
+}
+
+const handleForgetPassword = async () => {
+  const selectedHomeserver = await commitSelectedHomeserver()
+  if (!selectedHomeserver) return
+  await reportMatrixHomeserver(selectedHomeserver)
   router.push({
     name: 'mobileForgetPassword'
   })

@@ -13,6 +13,7 @@ const {
   probeMatrixHomeserverMock,
   resolveMatrixEndpointConfigMock,
   saveMatrixIdentityServerUrlMock,
+  saveMatrixSessionEndpointConfigMock,
   isValidHttpUrlMock,
   isPotentialHomeserverInputMock
 } = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const {
   probeMatrixHomeserverMock: vi.fn(),
   resolveMatrixEndpointConfigMock: vi.fn(),
   saveMatrixIdentityServerUrlMock: vi.fn(),
+  saveMatrixSessionEndpointConfigMock: vi.fn(),
   isValidHttpUrlMock: vi.fn(),
   isPotentialHomeserverInputMock: vi.fn()
 }))
@@ -69,6 +71,7 @@ vi.mock('@/services/backend', () => ({
   probeMatrixHomeserver: probeMatrixHomeserverMock,
   resolveMatrixEndpointConfig: resolveMatrixEndpointConfigMock,
   saveMatrixIdentityServerUrl: saveMatrixIdentityServerUrlMock,
+  saveMatrixSessionEndpointConfig: saveMatrixSessionEndpointConfigMock,
   isValidHttpUrl: isValidHttpUrlMock,
   isPotentialHomeserverInput: isPotentialHomeserverInputMock,
   MATRIX_DEFAULT_HOMESERVER_EXAMPLE: 'http://localhost:8008'

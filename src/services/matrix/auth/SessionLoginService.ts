@@ -149,14 +149,19 @@ export class SessionLoginService {
         displayName,
         avatar,
         client,
+        homeserverUrl: selectedHomeserverUrl,
+        identityServerUrl: selectedIdentityServerUrl,
         persistTokens = true,
         persistUserInfo = true,
         switchDatabase = true
       } = options
 
-      const { homeserverUrl, identityServerUrl } = resolveMatrixSessionEndpointConfig()
+      const endpoint = resolveMatrixSessionEndpointConfig()
+      const homeserverUrl = selectedHomeserverUrl?.trim() || endpoint.homeserverUrl
+      const identityServerUrl = selectedIdentityServerUrl ?? endpoint.identityServerUrl
 
       await ensureAppStateReady()
+      saveMatrixSessionEndpointConfig({ homeserverUrl, identityServerUrl })
       await port.matrix.initialize({
         homeserverUrl,
         identityServerUrl,

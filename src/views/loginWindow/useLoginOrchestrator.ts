@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { type DriverStepConfig, useDriver } from '@/composables/common/useDriver'
 import { useWindow } from '@/composables/common/useWindow'
+import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { MatrixAuthService } from '@/services/matrix/auth/MatrixAuthService'
 import {
   ensureClientClockCalibrated,
@@ -57,7 +58,8 @@ export function useLoginOrchestrator() {
     info: loginInfo,
     uiState,
     homeserverUrl,
-    identityServerUrl
+    identityServerUrl,
+    commitSelectedHomeserver
   } = useLoginFlow()
 
   const protocol = ref(true)
@@ -75,6 +77,22 @@ export function useLoginOrchestrator() {
       guestSupported.value = false
     }
   }
+
+  // 用户修改登录框/服务器配置后，同步持久化并刷新登录方式、访客能力与时钟校准，
+  // 保证登录、注册、扫码、找回密码等入口都使用同一个自定义服务器。
+  let serverSelectionTimer: ReturnType<typeof setTimeout> | undefined
+  watch(homeserverUrl, (url) => {
+    if (serverSelectionTimer) clearTimeout(serverSelectionTimer)
+    if (!url.trim()) return
+    serverSelectionTimer = setTimeout(async () => {
+      const savedHomeserver = await commitSelectedHomeserver(true)
+      if (!savedHomeserver) return
+      void reportMatrixHomeserver(savedHomeserver)
+      void ensureClientClockCalibrated(savedHomeserver)
+      void detectGuestSupport()
+      void loadLoginFlowTypes()
+    }, 500)
+  })
 
   const { startAutoLoginCountdown, cancelAutoLogin, clearAutoLoginTimer, handleAutoLoginActivity, triggerAutoLogin } =
     useAutoLogin({
@@ -301,6 +319,7 @@ export function useLoginOrchestrator() {
   }
 
   const cleanup = () => {
+    if (serverSelectionTimer) clearTimeout(serverSelectionTimer)
     window.removeEventListener('keyup', enterKey)
     if (isDesktopClient) {
       window.removeEventListener('pointerdown', handleAutoLoginActivity, true)
@@ -329,6 +348,7 @@ export function useLoginOrchestrator() {
     protocol,
     homeserverUrl,
     identityServerUrl,
+    commitSelectedHomeserver,
     showServerConfig,
     moreShow,
     triggerAutoLogin,

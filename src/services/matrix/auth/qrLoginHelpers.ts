@@ -5,7 +5,7 @@
  * SDK 懒加载、HTTP 请求封装。
  */
 
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend/config'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { getRuntimeAwareFetch } from '@/services/matrix/network/runtimeFetch'
 import { createLogger } from '@/utils/Logger'
 import { bytesToHex } from '@/utils/StringUtils'
@@ -77,4 +77,4 @@ export function generateDeviceId(): string {
   return bytesToHex(random).toUpperCase()
 }
 
-export { getRuntimeAwareFetch, logger, resolveMatrixRuntimeEndpointConfig }
+export { getRuntimeAwareFetch, logger, resolveMatrixSessionEndpointConfig }

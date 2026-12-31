@@ -34,10 +34,10 @@
           class="shrink-0 w-full login-divider"
           :mode="uiState"
           :guest-supported="guestSupported"
-          @switch-to-qr="router.push('/qrCode')"
+          @switch-to-qr="openQrLogin"
           @cancel-auto-login="cancelAutoLoginAndShowManual"
           @remove-account="removeStoredAccount"
-          @open-register="router.push('/register')"
+          @open-register="openRegister"
           @open-forget-password="openForgetPasswordWindow"
           @open-server-config="showServerConfig = true"
           @guest-login="guestLogin" />
@@ -87,6 +87,7 @@ import { darkTheme, lightTheme } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useWindow } from '@/composables/common/useWindow'
 import router from '@/router'
+import { reportMatrixHomeserver } from '@/services/backend/tauriCommand'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useUserStore } from '@/stores/domains/user/user'
 import { hasTauriRuntime } from '@/utils/AppHarness'
@@ -125,6 +126,7 @@ const {
   protocol,
   homeserverUrl,
   identityServerUrl,
+  commitSelectedHomeserver,
   showServerConfig,
   triggerAutoLogin,
   cancelAutoLoginAndShowManual,
@@ -155,8 +157,26 @@ watch(mfaRequired, (required) => {
   if (required) mfaCodeInput.value = ''
 })
 
+const prepareServerForSecondaryFlow = async () => {
+  const selectedHomeserver = await commitSelectedHomeserver()
+  if (!selectedHomeserver) return false
+  await reportMatrixHomeserver(selectedHomeserver)
+  return true
+}
+
+const openRegister = async () => {
+  if (!(await prepareServerForSecondaryFlow())) return
+  await router.push('/register')
+}
+
+const openQrLogin = async () => {
+  if (!(await prepareServerForSecondaryFlow())) return
+  await router.push('/qrCode')
+}
+
 /** 找回密码窗口：允许缩放并内部滚动，小屏/高 DPI 下内容仍可完整触达 */
-const openForgetPasswordWindow = () => {
+const openForgetPasswordWindow = async () => {
+  if (!(await prepareServerForSecondaryFlow())) return
   void createWebviewWindow(t('login.option.items.forget'), 'forgetPassword', 600, 600, undefined, true)
 }
 

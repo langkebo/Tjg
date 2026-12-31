@@ -24,7 +24,7 @@ import {
   getRuntimeAwareFetch,
   loadSdkRendezvous,
   logger,
-  resolveMatrixRuntimeEndpointConfig
+  resolveMatrixSessionEndpointConfig
 } from './qrLoginHelpers'
 import type {
   ExistingDeviceReciprocateResult,
@@ -420,7 +420,14 @@ export class MatrixQrLoginSdkService {
         throw new Error('未收到登录令牌')
       }
 
-      const loginResult = await this.exchangeLoginToken(secretsMsg.login_token, newDeviceId, displayName)
+      const resolvedHomeserverUrl =
+        secretsMsg.homeserver_url?.trim() || resolveMatrixSessionEndpointConfig().homeserverUrl
+      const loginResult = await this.exchangeLoginToken(
+        secretsMsg.login_token,
+        newDeviceId,
+        resolvedHomeserverUrl,
+        displayName
+      )
 
       await this.channel.secureSend<SuccessPayload>({
         type: 'm.login.success',
@@ -431,7 +438,7 @@ export class MatrixQrLoginSdkService {
       this.setStatus('success')
       return {
         ...loginResult,
-        homeserver_url: secretsMsg.homeserver_url ?? resolveMatrixRuntimeEndpointConfig().homeserverUrl
+        homeserver_url: resolvedHomeserverUrl
       }
     } catch (err) {
       this.setStatus('failed')
@@ -446,6 +453,7 @@ export class MatrixQrLoginSdkService {
   private async exchangeLoginToken(
     loginToken: string,
     deviceId: string,
+    homeserverUrl: string,
     displayName?: string
   ): Promise<{
     user_id: string
@@ -454,7 +462,7 @@ export class MatrixQrLoginSdkService {
     refresh_token?: string
     expires_in?: number
   }> {
-    return createTemporaryMatrixClient().loginRequest({
+    return createTemporaryMatrixClient(homeserverUrl).loginRequest({
       type: 'm.login.token',
       token: loginToken,
       device_id: deviceId,

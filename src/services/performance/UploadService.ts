@@ -1,5 +1,5 @@
 import type { UploadSceneEnum } from '@/enums'
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { getMatrixAccessToken } from '@/services/matrix/matrixClientAccessor'
 import { MATRIX_ROOT, PREFIX_V3 } from '@/services/matrix/paths'
 import { HttpClient, HttpClientError } from '@/utils/HttpClient'
@@ -83,7 +83,7 @@ class UploadService {
    * 现在按需解析：homeserver 变化（登录/切换服务器）后自动跟随。
    */
   private get baseUrl(): string {
-    return resolveMatrixRuntimeEndpointConfig().homeserverUrl
+    return resolveMatrixSessionEndpointConfig().homeserverUrl
   }
 
   /**

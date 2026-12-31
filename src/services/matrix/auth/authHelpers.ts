@@ -1,4 +1,4 @@
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend/config'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { getRuntimeAwareFetchFn } from '@/services/matrix/network/runtimeFetch'
 import { createClient } from '@/services/matrix/sdk'
 
@@ -155,7 +155,7 @@ export function generateClientSecret(): string {
  * @param homeserverUrl 可选显式 homeserver 地址；缺省时使用运行时配置
  */
 export function createTemporaryMatrixClient(homeserverUrl?: string) {
-  const targetHomeserverUrl = homeserverUrl ?? resolveMatrixRuntimeEndpointConfig().homeserverUrl
+  const targetHomeserverUrl = homeserverUrl ?? resolveMatrixSessionEndpointConfig().homeserverUrl
   const fetchFn = getRuntimeAwareFetchFn()
   return createClient({
     baseUrl: targetHomeserverUrl,

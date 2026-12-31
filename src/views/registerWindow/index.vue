@@ -200,7 +200,7 @@ import SmsCaptchaField from '@/components/auth/SmsCaptchaField.vue'
 import { isValidSmsCode, isValidSmsPhone } from '@/composables/auth/useSmsCaptcha'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useSessionActions } from '@/composables/user/useSessionActions'
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { resolveMatrixRuntimeEndpointConfig, saveMatrixSessionEndpointConfig } from '@/services/backend'
 import { useCountdown } from '@/shared/composables/useCountdown'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
@@ -263,6 +263,10 @@ const btnDisabled = ref(false)
 const loading = ref(false)
 const registerLoading = ref(false)
 const matrixEndpointConfig = resolveMatrixRuntimeEndpointConfig()
+// 注册窗口内的邮箱验证码、注册请求与临时客户端统一读取会话端点，进入窗口时同步为当前选中的服务器
+if (matrixEndpointConfig.homeserverUrl) {
+  saveMatrixSessionEndpointConfig(matrixEndpointConfig)
+}
 
 // 占位符
 // 前缀显示状态

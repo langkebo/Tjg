@@ -47,14 +47,13 @@ pub async fn update_settings(
     state: State<'_, AppData>,
     settings: UpdateSettingsParams,
 ) -> Result<(), String> {
-    let base_url = settings.base_url.clone();
     {
         let mut config = state.config.write().await;
         config.backend.base_url = settings.base_url.clone();
         config.backend.ws_url = settings.ws_url;
         info!("update settings: {:?}", config);
     }
-    // 后端地址变更后按新主机名单重新装载客户端 mTLS 证书。
-    crate::utils::client_mtls::configure(&base_url).await;
+    // 这里保存的是代理/后端设置，不代表 Matrix homeserver；mTLS 主机名单由前端
+    // 通过 report_matrix_homeserver 单独同步，避免代理地址覆盖 Matrix mTLS 配置。
     Ok(())
 }

@@ -6,14 +6,14 @@
  * 绝对 URL 构造逻辑。
  */
 
-import { resolveMatrixRuntimeEndpointConfig } from '@/services/backend'
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { getMatrixHomeserverUrl } from './matrixClientAccessor'
 
 /**
  * 构造绝对请求 URL（homeserver + path + query）。
  */
 export function buildAbsoluteEndpointUrl(path: string, queryParams?: Record<string, string>): string {
-  const homeserverUrl = getMatrixHomeserverUrl() || resolveMatrixRuntimeEndpointConfig().homeserverUrl
+  const homeserverUrl = getMatrixHomeserverUrl() || resolveMatrixSessionEndpointConfig().homeserverUrl
   const baseUrl = homeserverUrl.replace(/\/$/, '')
   let url = path.startsWith('http') ? path : `${baseUrl}/${path.replace(/^\//, '')}`
   if (queryParams) {

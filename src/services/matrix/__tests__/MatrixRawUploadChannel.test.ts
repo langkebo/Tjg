@@ -9,8 +9,8 @@ vi.mock('../matrixClientAccessor', () => ({
   getMatrixHomeserverUrl: getMatrixHomeserverUrlMock
 }))
 
-vi.mock('@/services/backend', () => ({
-  resolveMatrixRuntimeEndpointConfig: () => ({ homeserverUrl: 'https://fallback.matrix.test' })
+vi.mock('@/services/backend/config', () => ({
+  resolveMatrixSessionEndpointConfig: () => ({ homeserverUrl: 'https://fallback.matrix.test' })
 }))
 
 describe('buildAbsoluteEndpointUrl', () => {
@@ -33,7 +33,7 @@ describe('buildAbsoluteEndpointUrl', () => {
     expect(url).toContain('content_type=text%2Fplain')
   })
 
-  it('homeserver 缺失时回退到运行时配置', () => {
+  it('homeserver 缺失时回退到会话端点配置', () => {
     getMatrixHomeserverUrlMock.mockReturnValue(null)
     expect(buildAbsoluteEndpointUrl('x')).toBe('https://fallback.matrix.test/x')
   })

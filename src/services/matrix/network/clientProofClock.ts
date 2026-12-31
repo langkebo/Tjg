@@ -1,3 +1,4 @@
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { CLIENT_VERSIONS } from '@/services/matrix/paths/prefixes'
 import { hasTauriRuntime } from '@/utils/AppHarness'
 import { createLogger } from '@/utils/Logger'
@@ -10,6 +11,7 @@ const CLOCK_CALIBRATION_TTL_MS = 30 * 60 * 1000
 let clientClockOffsetMs = 0
 let clockCalibrationInFlight: Promise<boolean> | null = null
 let clockCalibratedAt = 0
+let clockCalibratedBaseUrl = ''
 let warnedClockCalibrationUnavailable = false
 
 function parseServerClockMs(raw: string | number | null | undefined): number | null {
@@ -78,7 +80,7 @@ export function calibrateClientClockFromServerTime(serverMs: number): boolean {
 }
 
 function resolveHomeserverBaseUrl(homeserverUrl?: string): string | null {
-  const raw = (homeserverUrl ?? (import.meta.env.VITE_HOMESERVER_URL as string | undefined) ?? '').trim()
+  const raw = (homeserverUrl ?? resolveMatrixSessionEndpointConfig().homeserverUrl).trim()
   return raw.length > 0 ? raw.replace(/\/+$/, '') : null
 }
 
@@ -140,13 +142,19 @@ export async function calibrateClientClockFromServer(
  */
 export async function ensureClientClockCalibrated(homeserverUrl?: string, fetchImpl?: typeof fetch): Promise<boolean> {
   if (!isClientProofEnabled()) return false
+  const baseUrl = resolveHomeserverBaseUrl(homeserverUrl) ?? ''
   if (clockCalibrationInFlight) return clockCalibrationInFlight
-  if (clockCalibratedAt > 0 && Math.abs(Date.now() - clockCalibratedAt) < CLOCK_CALIBRATION_TTL_MS) {
+  if (
+    baseUrl === clockCalibratedBaseUrl &&
+    clockCalibratedAt > 0 &&
+    Math.abs(Date.now() - clockCalibratedAt) < CLOCK_CALIBRATION_TTL_MS
+  ) {
     return false
   }
-  clockCalibrationInFlight = calibrateClientClockFromServer(homeserverUrl, fetchImpl).finally(() => {
+  clockCalibrationInFlight = calibrateClientClockFromServer(baseUrl || undefined, fetchImpl).finally(() => {
     clockCalibrationInFlight = null
     clockCalibratedAt = Date.now()
+    clockCalibratedBaseUrl = baseUrl
   })
   return clockCalibrationInFlight
 }
@@ -161,5 +169,6 @@ export function __resetClientClockOffsetForTests(): void {
   clientClockOffsetMs = 0
   clockCalibrationInFlight = null
   clockCalibratedAt = 0
+  clockCalibratedBaseUrl = ''
   warnedClockCalibrationUnavailable = false
 }

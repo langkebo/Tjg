@@ -1,3 +1,4 @@
+import { resolveMatrixSessionEndpointConfig } from '@/services/backend/config'
 import { type AllowRule, type Env, parseAllowRules } from '@/utils/hostAllowlist'
 
 type AllowlistMode = 'report' | 'enforce'
@@ -62,7 +63,7 @@ export function getAllowlistConfig(env: Env = currentEnv()): AllowlistConfig {
       : (import.meta.env.VITE_HTTP_ALLOWLIST_PROD ?? import.meta.env.VITE_HTTP_ALLOWLIST)
   return resolveAllowlistConfig({
     raw,
-    homeserverUrl: import.meta.env.VITE_HOMESERVER_URL,
+    homeserverUrl: resolveMatrixSessionEndpointConfig().homeserverUrl || import.meta.env.VITE_HOMESERVER_URL,
     mode: import.meta.env.VITE_HTTP_ALLOWLIST_MODE,
     env
   })
