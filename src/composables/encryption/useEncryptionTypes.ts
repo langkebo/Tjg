@@ -32,6 +32,13 @@ export interface UseEncryptionResult {
     setupNewCrossSigning?: boolean
   }) => Promise<void>
   resetCrossSigning: (authParams?: { password?: string; authData?: MatrixAuthData }) => Promise<void>
+  /** 从 4S 导入交叉签名私钥并签名当前设备（不新建/覆盖账号身份） */
+  restoreCrossSigningFromSecretStorage: () => Promise<
+    import('@/services/matrix/crypto/crossSigningRecovery').CrossSigningRestoreResult
+  >
+  storeCrossSigningKeysInSecretStorage: () => Promise<
+    import('@/services/matrix/crypto/cryptoAdapterTypes').StoreCrossSigningKeysResult
+  >
   checkCrossSigningReady: () => Promise<boolean>
 
   setupKeyBackup: (input?: string | SetupKeyBackupOptions) => Promise<string>

@@ -9,7 +9,14 @@ import { ensureCallMediaPermissions } from '@/utils/microphonePermission'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { CallEvent } from '../sdkRuntimeConstants'
 import * as voipDiag from './voipDiagnostics'
-import { buildIncomingCallInfo, findCallInviteEventId, getCallById, hydrateIncomingCall } from './voipHelpers'
+import {
+  buildIncomingCallInfo,
+  findCallInviteEventId,
+  getCallById,
+  hydrateIncomingCall,
+  placeCallWithErrorCapture
+} from './voipHelpers'
+import { type CallMediaFlags, toggleCallMute, toggleCallScreenshare, toggleCallVideo } from './voipMediaControls'
 import { resolveCallState } from './voipState'
 import type { CallInfo, CallOptions, ClientCallEventSource, VoIPCall, VoIPCallFeed } from './voipTypes'
 
@@ -22,7 +29,7 @@ class MatrixVoIPService extends BaseMatrixService {
   private incomingCallCallback: ((callInfo: CallInfo) => void) | null = null
   // v40：本地/远端媒体流由 SDK 在 placeCall/answer 之后通过 feeds_changed 事件下发，
   // 服务层不再自行 getUserMedia 持有流，避免与 SDK 内部采集重复竞争摄像头/麦克风。
-  private callMediaState: Map<string, { audioMuted: boolean; videoMuted: boolean; screensharing: boolean }> = new Map()
+  private callMediaState: Map<string, CallMediaFlags> = new Map()
   // 音质偏好：每次通话只读一次（feeds_changed 会反复触发），每条轨道只施加一次。
   private appliedAudioQualityTracks = new WeakSet<MediaStreamTrack>()
   private callAudioQualityPreferences: Map<string, MediaDevicePreferences> = new Map()
@@ -125,12 +132,14 @@ class MatrixVoIPService extends BaseMatrixService {
 
   /** 向指定房间发起通话，`placeCall(audio, video)` 由 SDK 内部采集本地媒体，成功返回 callId。 */
   async startCall(roomId: string, options: CallOptions): Promise<string> {
+    let failedCallId: string | null = null
     try {
       await ensureCallMediaPermissions({ audio: options.audio, video: options.video })
       const client = await this.getReadyClient()
       const call = client.createCall(roomId, undefined, { audio: options.audio, video: options.video })
       if (!call) throw new Error(this.t('matrix_error.media.voip_call_creation_failed'))
       const callId = call.callId
+      failedCallId = callId
       this.calls.set(callId, {
         callId,
         roomId,
@@ -141,12 +150,14 @@ class MatrixVoIPService extends BaseMatrixService {
       })
       this.callMediaState.set(callId, { audioMuted: false, videoMuted: false, screensharing: false })
       this.setupCallEventHandlers(call, callId)
-      // v40：placeCall(audio, video) 内部按布尔自行 getUserMedia 采集本地媒体并发起邀请；
-      // 切勿传入 MediaStream（旧 API 写法），否则 SDK 会把流对象当作 audio 布尔使用。
-      await call.placeCall(options.audio, options.video)
+      // v40：placeCall(audio, video) 由布尔触发 SDK 内部 getUserMedia 并发起邀请（勿传 MediaStream）。
+      // QA-007：SDK placeCall 内部 catch 后只 emit('error') 不 reject，需捕获发起期错误后抛出，
+      // 否则失败会被当作成功返回，页面永久停在“正在呼叫…”。
+      await placeCallWithErrorCapture(call, options.audio, options.video)
       logger.info(`[VoIP] 发起通话: ${callId}`)
       return callId
     } catch (err) {
+      if (failedCallId) this.clearCallRuntimeState(failedCallId)
       logger.error(`[VoIP] 发起通话失败: ${err}`)
       throw err
     }
@@ -183,11 +194,19 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
-  /** 拒接来电（以 `user_busy` 原因挂断并移除本地通话记录）。 */
+  /** 拒接来电（优先走 SDK 原生 `reject()` 发送 `m.call.reject`，并移除本地通话记录）。 */
   async rejectCall(callId: string): Promise<void> {
     try {
       const call = getCallById(callId, this.getClient())
-      call?.hangup('user_busy')
+      if (call) {
+        // QA-007：SDK 原生 reject() 发送 m.call.reject（MSC2746）才能结束主叫的 InviteSent 通话；
+        // 旧实现 hangup('user_busy') 发 m.call.hangup，主叫因 opponentPartyId 尚未确定会忽略，永久停在“正在呼叫…”。
+        if (typeof call.reject === 'function' && call.state === 'ringing') {
+          call.reject()
+        } else {
+          call.hangup('user_busy')
+        }
+      }
       this.calls.delete(callId)
       logger.info(`[VoIP] 拒绝通话: ${callId}`)
     } catch (err) {
@@ -221,6 +240,7 @@ class MatrixVoIPService extends BaseMatrixService {
       const callInfo = this.calls.get(callId)
       if (callInfo) {
         callInfo.state = 'error'
+        callInfo.lastError = args[0]
         this.notifyCallUpdate(callId)
       }
     })
@@ -283,6 +303,12 @@ class MatrixVoIPService extends BaseMatrixService {
     }
   }
 
+  private clearCallRuntimeState(callId: string): void {
+    this.callMediaState.delete(callId)
+    this.callAudioQualityPreferences.delete(callId)
+    this.calls.delete(callId)
+  }
+
   private cleanupCall(callId: string): void {
     const callInfo = this.calls.get(callId)
     if (callInfo) {
@@ -290,48 +316,23 @@ class MatrixVoIPService extends BaseMatrixService {
       this.notifyCallUpdate(callId)
     }
     // 本地/远端 MediaStream 由 SDK 拥有，挂断时 SDK 自行释放，这里不应 stop 其轨道。
-    this.callMediaState.delete(callId)
-    this.callAudioQualityPreferences.delete(callId)
-    this.calls.delete(callId)
+    this.clearCallRuntimeState(callId)
   }
 
-  // ── 媒体控制 ──
-  /** 切换麦克风静音（经 SDK `setMicrophoneMuted` 作用于真实发送轨道）；通话不存在返回 false。 */
+  // ── 媒体控制（实现在 voipMediaControls）──
+  /** 切换麦克风静音；通话不存在返回 false。 */
   async toggleMute(callId: string): Promise<boolean> {
-    const call = getCallById(callId, this.getClient())
-    if (!call) return false
-    const state = this.callMediaState.get(callId) ?? { audioMuted: false, videoMuted: false, screensharing: false }
-    const next = !state.audioMuted
-    // v40：静音通过 SDK 的 setMicrophoneMuted 作用在真实发送轨道上，而非本地预览轨道。
-    await call.setMicrophoneMuted(next)
-    state.audioMuted = next
-    this.callMediaState.set(callId, state)
-    logger.info(`[VoIP] ${next ? '静音' : '取消静音'}: ${callId}`)
-    return next
+    return (await toggleCallMute(this.getClient(), callId, this.callMediaState)) ?? false
   }
 
-  /** 切换本地视频（经 SDK `setLocalVideoMuted` 作用于真实发送轨道）；通话不存在返回 false。 */
+  /** 切换本地视频；通话不存在返回 false。 */
   async toggleVideo(callId: string): Promise<boolean> {
-    const call = getCallById(callId, this.getClient())
-    if (!call) return false
-    const state = this.callMediaState.get(callId) ?? { audioMuted: false, videoMuted: false, screensharing: false }
-    const next = !state.videoMuted
-    // v40：通过 SDK 的 setLocalVideoMuted 作用在真实发送轨道上。
-    await call.setLocalVideoMuted(next)
-    state.videoMuted = next
-    this.callMediaState.set(callId, state)
-    logger.info(`[VoIP] ${next ? '开启视频' : '关闭视频'}: ${callId}`)
-    return next
+    return (await toggleCallVideo(this.getClient(), callId, this.callMediaState)) ?? false
   }
 
-  /** 切换 1:1 屏幕共享（SDK `setScreensharingEnabled`），返回最新共享状态；通话不存在返回 false。 */
+  /** 切换 1:1 屏幕共享；通话不存在返回 false。 */
   async toggleScreenshare(callId: string): Promise<boolean> {
-    const call = getCallById(callId, this.getClient())
-    if (!call) return false
-    const state = this.callMediaState.get(callId) ?? { audioMuted: false, videoMuted: false, screensharing: false }
-    state.screensharing = Boolean(await call.setScreensharingEnabled(!state.screensharing, { audio: false }))
-    this.callMediaState.set(callId, state)
-    return state.screensharing
+    return (await toggleCallScreenshare(this.getClient(), callId, this.callMediaState)) ?? false
   }
   // ── 通话信息 & 订阅 ──
 

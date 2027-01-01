@@ -115,6 +115,15 @@ vi.mock('@/mobile/composables/useSessionListScrollMemory', () => ({
 vi.mock('@/stores/domains/settings/secretChatSession', () => ({
   isSecretChatUnlocked: () => true
 }))
+vi.mock('@/stores/domains/chat/matrix', () => ({
+  useMatrixStore: () => ({ userId: '@test:matrix.test' })
+}))
+vi.mock('@/mobile/components/encryption/MobileKeyBackupDialog.vue', () => ({
+  default: { name: 'MobileKeyBackupDialog', template: '<div />' }
+}))
+vi.mock('@/mobile/components/encryption/MobileKeyRecoveryGuide.vue', () => ({
+  default: { name: 'MobileKeyRecoveryGuide', template: '<div />' }
+}))
 vi.mock('@/stores/domains/settings/setting', () => ({
   useSettingStore: () => ({ isSecretChatConfigured: () => mocks.configured.value })
 }))

@@ -9,7 +9,6 @@ import { AccountDataEchoTimeoutError } from '@/services/matrix/sdk'
 import type { CryptoApi, GeneratedSecretStorageKey, MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
 import { setSecretStorageKeyFromRecoveryKey } from '../secretStorageKeyVault'
-import { buildSessionUiaAuthData } from './crossSigningLoginCredential'
 import { restoreCrossSigningFromSecretStorage } from './crossSigningRecovery'
 import type {
   CryptoAdapterAccessors,
@@ -18,15 +17,14 @@ import type {
   KeyExportResult,
   KeyImportResult
 } from './cryptoAdapterTypes'
+import { restoreKeyBackupWithSecretStoragePassphrase } from './keyBackupPassphraseRestore'
 import type { KeyBackupSetupInput } from './keyBackupSetupHelpers'
 import {
-  bootstrapSecretStorageVerified,
+  bootstrapSecretStorageWithGeneratedKey,
   ensureBackupKeyStoredInSecretStorage,
-  ensureSyncRunning,
   KEY_BACKUP_RESET_ACCOUNT_DATA_OPTIONS,
   KEY_BACKUP_RESET_ECHO_TIMEOUT_MS,
-  resetKeyBackupWithEchoGuard,
-  uploadSsssKeyDirectly
+  resetKeyBackupWithEchoGuard
 } from './keyBackupSetupHelpers'
 import { parseRoomKeysExport } from './ssssKeyDescription'
 
@@ -61,7 +59,7 @@ export class CryptoKeyBackupAdapter {
       const backupInfo = await crypto.getKeyBackupInfo()
       if (!backupInfo) {
         try {
-          await crypto.resetKeyBackup(this.buildUiaAuthData(), KEY_BACKUP_RESET_ACCOUNT_DATA_OPTIONS)
+          await crypto.resetKeyBackup(undefined, KEY_BACKUP_RESET_ACCOUNT_DATA_OPTIONS)
         } catch (err) {
           if (!(err instanceof AccountDataEchoTimeoutError)) throw err
           const afterInfo = await crypto.getKeyBackupInfo()
@@ -74,12 +72,6 @@ export class CryptoKeyBackupAdapter {
         logger.info('创建新的密钥备份')
       }
     }
-  }
-
-  /** 构造 resetKeyBackup 的 UIA authData（K-55：显式传入优先，否则用会话级登录密码）。 */
-  private buildUiaAuthData(explicit?: MatrixAuthData): MatrixAuthData | undefined {
-    if (explicit) return explicit
-    return buildSessionUiaAuthData(this.accessors.getClient()?.getUserId?.())
   }
 
   /** 设置密钥备份（ISSUE-6.3: 客户端派生，passphrase 不上送服务端）
@@ -140,7 +132,7 @@ export class CryptoKeyBackupAdapter {
 
     const recoveryKey = typeof input === 'string' ? input : input?.recoveryKey
     let generatedKey = typeof input === 'string' ? null : (input?.generatedKey ?? null)
-    const authData = this.buildUiaAuthData(typeof input === 'string' ? undefined : input?.authData)
+    const authData: MatrixAuthData | undefined = typeof input === 'string' ? undefined : input?.authData
 
     if (recoveryKey) {
       log('分支 1: recoveryKey 已提供，调用 crypto.restoreKeyBackup()')
@@ -185,22 +177,15 @@ export class CryptoKeyBackupAdapter {
       //   密钥已存在而跳过重复上传，但仍需等待 sync echo）；超时则二次验证
       //   default_key 是否真的在服务端，验证不到即抛错。
       //   阶段 C：resetKeyBackup 建立备份版本——**必须成功**，否则恢复密钥毫无意义。
-      log('分支 3: 顺序执行 SSSS 上传 → bootstrapSecretStorage → resetKeyBackup（全部 await）')
+      log('分支 3: 顺序执行 SDK bootstrapSecretStorage(SSSS) → resetKeyBackup（全部 await）')
       const t3 = Date.now()
 
       const client = this.accessors.getClient()
 
-      // ── 阶段 A：直接 REST 上传 SSSS 密钥（不依赖 sync echo）──
-      // 不再「失败后兜底继续」：密钥没落到服务端就不能把恢复密钥交给用户。
-      // 只创建这一次 key 描述；后续阶段复用同一 keyId，不再让 SDK 新建描述。
-      const uploadedKey = await uploadSsssKeyDirectly(client, generatedKey)
-      log(`分支 3A 完成: SSSS 密钥已通过 REST 直接上传 (${Date.now() - t3}ms)`)
-
-      // ── 阶段 B：bootstrapSecretStorage 完成 SDK 内部状态注册 ──
-      // 超时后仍会二次验证 default_key 是否在服务端；验证不到就抛错。
-      await ensureSyncRunning(client)
-      await bootstrapSecretStorageVerified(crypto, client, uploadedKey, log)
-      log(`分支 3B 完成 (${Date.now() - t3}ms)`)
+      // ── 阶段 A：SDK bootstrapSecretStorage 创建并上传 SSSS（不等待 sync echo）──
+      // 不再 REST 平行上传：统一复用 SDK 实现；密钥没落到服务端就不能把恢复密钥交给用户。
+      await bootstrapSecretStorageWithGeneratedKey(crypto, client, generatedKey, log)
+      log(`分支 3A 完成: SSSS 密钥已由 SDK 上传并校验 (${Date.now() - t3}ms)`)
 
       // ── 阶段 C：resetKeyBackup —— 备份版本必须真的建起来才允许报成功 ──
       // 历史缺陷（P0-②）：这里原本是 fire-and-forget，UI 拿到恢复密钥就提示成功，
@@ -305,7 +290,13 @@ export class CryptoKeyBackupAdapter {
     await restoreCrossSigningFromSecretStorage(crypto, (msg) => logger.info(msg))
   }
 
-  /** 使用恢复短语从备份恢复密钥
+  /**
+   * 使用安全短语从备份恢复密钥。
+   *
+   * TJG 新建的备份 `auth_data` 不含 `private_key_salt/iterations`，SDK 的
+   * `restoreKeyBackupWithPassphrase` 必然失败。这里改走 SSSS：
+   * 读取默认密钥的 `passphrase` 参数 → PBKDF2-HMAC-SHA512 本地派生 → `checkKey`
+   * 校验 iv/mac（短语错误立即报错）→ 存入内存保险箱 → 由 SDK 解出备份密钥并恢复。
    */
   async restoreFromBackupWithPassphrase(passphrase: string): Promise<KeyBackupRestoreResult> {
     const crypto = this.accessors.getCrypto()
@@ -313,18 +304,9 @@ export class CryptoKeyBackupAdapter {
       throw new Error('CryptoApi 不可用')
     }
 
-    const backupInfo = await crypto.getKeyBackupInfo()
-    if (!backupInfo) {
-      throw new Error('无可用密钥备份')
-    }
+    const result = await restoreKeyBackupWithSecretStoragePassphrase(crypto, this.accessors.getClient(), passphrase)
 
-    if (typeof crypto.restoreKeyBackupWithPassphrase !== 'function') {
-      throw new Error('当前客户端不支持通过安全短语恢复密钥备份')
-    }
-
-    const result = await crypto.restoreKeyBackupWithPassphrase(passphrase)
-
-    // 备份密钥恢复后，若 SSSS 密钥可用且其中已有交叉签名私钥，同样恢复交叉签名身份
+    // 备份密钥恢复后，若 SSSS 中已有交叉签名私钥，同样恢复交叉签名身份
     await this.restoreCrossSigningAfterRestore(crypto)
 
     return {

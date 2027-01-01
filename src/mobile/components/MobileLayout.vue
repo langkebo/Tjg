@@ -30,13 +30,11 @@
 import { useRoute, useRouter } from 'vue-router'
 import { useViewportInset } from '#/composables/useViewportInset'
 import { resolveAlbumMimeType } from '#/services/localAlbumScanner'
-import { useMessageSound } from '@/composables/common/useMessageSound'
 import { useMitt } from '@/composables/common/useMitt'
-import { MittEnum, MsgEnum, NotificationTypeEnum, TauriCommand, ThemeEnum, WsResponseMessageType } from '@/enums'
+import { MittEnum, MsgEnum, TauriCommand, ThemeEnum, WsResponseMessageType } from '@/enums'
 import type { MessageType } from '@/stores/domains/chat/chat'
 import { useChatStore } from '@/stores/domains/chat/chat'
 import { useSettingStore } from '@/stores/domains/settings/setting'
-import { useUserStore } from '@/stores/domains/user/user'
 import { useFileStore } from '@/stores/domains/widget/file'
 import { useGlobalStore } from '@/stores/domains/widget/global'
 import { invokeSilently } from '@/utils/TauriInvokeHandler'
@@ -58,7 +56,6 @@ const route = useRoute()
 const router = useRouter()
 const chatStore = useChatStore()
 const fileStore = useFileStore()
-const userStore = useUserStore()
 const globalStore = useGlobalStore()
 const settingStore = useSettingStore()
 
@@ -80,8 +77,6 @@ const mobileThemeVars = {
   fieldInputTextColor: 'var(--tjg-text-primary)'
 }
 
-const userUid = computed(() => userStore.userInfo?.uid ?? '')
-const { playMessageSound } = useMessageSound()
 const { keyboardInset } = useViewportInset()
 
 const props = withDefaults(defineProps<MobileLayoutProps>(), {
@@ -187,17 +182,10 @@ useMitt.on(WsResponseMessageType.RECEIVE_MESSAGE, async (data: MessageType) => {
 
   // 如果是图片或视频消息，添加到 file store
   addFileToStore(data)
-  if (data.fromUser.uid !== userUid.value) {
-    // 获取该消息的会话信息
-    const session = chatStore.sessionList.find((s) => s.roomId === data.message.roomId)
+  // 消息提示音统一由 pushMsg -> dispatchMessageNotificationForRoute 触发，
+  // 避免这里重复播放（原 RECEIVE_MESSAGE 监听链路已废弃）。
 
-    // 只有非免打扰的会话才播放消息音效
-    if (session && session.muteNotification !== NotificationTypeEnum.NOT_DISTURB) {
-      await playMessageSound()
-    }
-  }
-
-  await globalStore.updateGlobalUnreadCount()
+  globalStore.updateGlobalUnreadCount()
 })
 
 // 当前会话被解散/退出/被踢出后，移动端聊天子路由统一退回消息列表

@@ -28,6 +28,13 @@ const sharedCallInfo = ref<any>(null)
 const sharedIsSpeakerOn = ref(false)
 const sharedState = ref<string | null>(null)
 
+const showDialogMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
+vi.mock('vant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vant')>()
+  return { ...actual, showDialog: showDialogMock }
+})
+
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key })
 }))
@@ -172,6 +179,14 @@ describe('RtcCall (mobile)', () => {
     expect(startCallMock).toHaveBeenCalledWith('!room:example.com', { audio: true, video: false })
   })
 
+  it('去电发起失败（非媒体错误）时弹出可读提示并离开呼叫页，不静默停在正在呼叫', async () => {
+    startCallMock.mockResolvedValueOnce(false)
+    mountRtcCall({ isIncoming: false, callId: '' })
+    await flushPromises()
+
+    expect(showDialogMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'voip.errors.start_failed' }))
+  })
+
   it('通话中界面渲染扬声器和静音按钮', () => {
     sharedCallInfo.value = { state: 'connected', localStream: null, remoteStream: null }
     const wrapper = mountRtcCall()
@@ -247,6 +262,37 @@ describe('RtcCall (mobile)', () => {
     expect(wrapper.html()).not.toBe('')
     wrapper.unmount()
     // 验证组件卸载不会抛出异常
+  })
+
+  it('语音通话把远端流绑定到常驻 audio 元素并播放（修复语音通话无声）', async () => {
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    // jsdom 的 srcObject 未实现，用可读写属性替代以验证绑定结果
+    const srcObjects = new WeakMap<HTMLMediaElement, unknown>()
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return srcObjects.get(this) ?? null
+      },
+      set(this: HTMLMediaElement, value: unknown) {
+        srcObjects.set(this, value)
+      }
+    })
+    const remoteStream = new MediaStream()
+    sharedCallInfo.value = { state: 'connected', localStream: null, remoteStream }
+
+    const wrapper = mountRtcCall({ isVideo: false })
+    await flushPromises()
+
+    const audio = wrapper.find('audio.remote-audio')
+    expect(audio.exists()).toBe(true)
+    expect((audio.element as HTMLAudioElement).srcObject).toBe(remoteStream)
+    expect(playSpy).toHaveBeenCalled()
+
+    wrapper.unmount()
+    expect(pauseSpy).toHaveBeenCalled()
+    playSpy.mockRestore()
+    pauseSpy.mockRestore()
   })
 
   it('远端结束通话时 emit close 并退出页面', async () => {

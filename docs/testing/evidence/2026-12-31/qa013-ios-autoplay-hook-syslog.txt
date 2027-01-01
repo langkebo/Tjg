@@ -1,0 +1,2 @@
+Jan  1 18:52:10.180324 Tjg(Tjg.debug.dylib)[620] <Notice>: [TjgMedia] WKWebView autoplay enabled
+Jan  1 18:52:10.213535 Tjg(Tjg.debug.dylib)[620] <Notice>: [stderr] 2027-01-01 18:52:10.121 Tjg[620:16174] [TjgMedia] WKWebView autoplay enabled

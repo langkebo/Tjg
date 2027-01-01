@@ -271,7 +271,7 @@ describe('KeyBackupRestoreDialog', () => {
     expect(vm.formData.recoveryKey).toBe('')
   })
 
-  it('使用安全短语恢复时调用专用恢复入口', async () => {
+  it('使用安全短语恢复时调用专用恢复入口，且保留短语首尾空白', async () => {
     const wrapper = mountComponent()
     const vm = getVm(wrapper)
     vm.activeTab = 'passphrase'
@@ -280,7 +280,7 @@ describe('KeyBackupRestoreDialog', () => {
     await vm.handleRestore()
     await flushPromises()
 
-    expect(restoreFromBackupWithPassphraseMock).toHaveBeenCalledWith('horse battery')
+    expect(restoreFromBackupWithPassphraseMock).toHaveBeenCalledWith('  horse battery  ')
     expect(restoreFromBackupMock).not.toHaveBeenCalled()
     expect(vm.restoreResult).toEqual({
       success: true,

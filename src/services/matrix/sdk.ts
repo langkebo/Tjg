@@ -158,6 +158,7 @@ export {
   CryptoEvent,
   decodeRecoveryKey,
   decryptAttachment,
+  deriveRecoveryKeyFromPassphrase,
   encodeRecoveryKey,
   encryptAttachment,
   VerificationPhase,

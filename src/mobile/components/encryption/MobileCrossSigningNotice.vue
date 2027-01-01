@@ -21,8 +21,8 @@ import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(
   defineProps<{
-    /** `keys-lost`：O-6 服务端保留旧公钥但本机/4S 私钥丢失，需密码重置交叉签名 */
-    mode?: 'not-setup' | 'keys-lost'
+    /** `keys-lost`：O-6 服务端保留旧公钥但本机/4S 私钥丢失，需密码重置交叉签名；`restore-available`：4S 有私钥应先恢复 */
+    mode?: 'not-setup' | 'keys-lost' | 'restore-available'
   }>(),
   { mode: 'not-setup' }
 )
@@ -34,21 +34,22 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const isKeysLost = computed(() => props.mode === 'keys-lost')
-const title = computed(() =>
-  isKeysLost.value
-    ? t('encryption.device_trust.cross_signing_keys_lost_title')
-    : t('encryption.device_trust.no_cross_signing_title')
-)
-const desc = computed(() =>
-  isKeysLost.value
-    ? t('encryption.device_trust.cross_signing_keys_lost_desc')
-    : t('encryption.device_trust.no_cross_signing_mobile_desc')
-)
-const action = computed(() =>
-  isKeysLost.value
-    ? t('encryption.device_trust.cross_signing_reset_action')
-    : t('encryption.device_trust.no_cross_signing_mobile_action')
-)
+const isRestoreAvailable = computed(() => props.mode === 'restore-available')
+const title = computed(() => {
+  if (isRestoreAvailable.value) return t('encryption.device_trust.cross_signing_restore_available_title')
+  if (isKeysLost.value) return t('encryption.device_trust.cross_signing_keys_lost_title')
+  return t('encryption.device_trust.no_cross_signing_title')
+})
+const desc = computed(() => {
+  if (isRestoreAvailable.value) return t('encryption.device_trust.cross_signing_restore_available_desc')
+  if (isKeysLost.value) return t('encryption.device_trust.cross_signing_keys_lost_desc')
+  return t('encryption.device_trust.no_cross_signing_mobile_desc')
+})
+const action = computed(() => {
+  if (isRestoreAvailable.value) return t('encryption.device_trust.cross_signing_restore_action')
+  if (isKeysLost.value) return t('encryption.device_trust.cross_signing_reset_action')
+  return t('encryption.device_trust.no_cross_signing_mobile_action')
+})
 </script>
 
 <style scoped lang="scss">

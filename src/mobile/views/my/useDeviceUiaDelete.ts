@@ -1,6 +1,5 @@
 import { showToast } from 'vant'
 import { ref } from 'vue'
-import { buildSessionUiaAuthData } from '@/services/matrix/crypto/crossSigningLoginCredential'
 import type { AuthDict } from '@/types/matrix-extensions'
 import type { Logger } from '@/utils/Logger'
 
@@ -93,26 +92,8 @@ export function useDeviceUiaDelete(options: UseDeviceUiaDeleteOptions) {
         return
       }
 
-      // 登录会话内保留了登录密码时，先自动完成 UIA 重试；不可用或失败再弹窗让用户输入密码。
-      const sessionAuth = buildSessionUiaAuthData(currentUserId.value)
-      if (sessionAuth && uia.session) {
-        try {
-          await executeDelete(deviceIds, { ...sessionAuth, session: uia.session })
-          showToast(t(deleteSuccessKey(kind)))
-          return
-        } catch (retryError) {
-          const retryUia = extractUiaData(retryError)
-          if (!retryUia) {
-            logger.error('Failed to delete devices after UIA retry', retryError)
-            showToast(t(deleteFailedKey(kind)))
-            return
-          }
-          pendingUiaSession.value = retryUia.session ?? uia.session
-        }
-      } else {
-        pendingUiaSession.value = uia.session
-      }
-
+      // 不在会话内长期缓存在密码：遇到 UIA 挑战直接弹窗按需收集密码
+      pendingUiaSession.value = uia.session
       pendingDeleteIds.value = deviceIds
       pendingDeleteKind.value = kind
       uiaPassword.value = ''

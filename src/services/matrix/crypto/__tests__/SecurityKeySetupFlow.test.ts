@@ -13,6 +13,14 @@ import { matrixClientService } from '../../MatrixClientService'
 import { MatrixConnectionManager } from '../../MatrixConnectionManager'
 import { cryptoSDKAdapter } from '../CryptoSDKAdapter'
 
+const { safeGetMock } = vi.hoisted(() => ({
+  safeGetMock: vi.fn()
+}))
+
+vi.mock('../../MatrixRequestHelper', () => ({
+  safeGet: safeGetMock
+}))
+
 // Mock Logger
 vi.mock('@/utils/Logger', () => ({
   createLogger: () => ({
@@ -143,6 +151,8 @@ describe('SecurityKeySetupFlow', () => {
     beforeEach(() => {
       // 重置 matrixClientService.getClient mock
       vi.restoreAllMocks()
+      safeGetMock.mockReset()
+      safeGetMock.mockResolvedValue(null)
     })
 
     it('should generate security key when client is ready immediately', async () => {
@@ -150,7 +160,14 @@ describe('SecurityKeySetupFlow', () => {
       const mockClient = {
         getCrypto: vi.fn(() => createMockCrypto()),
         setAccountDataRaw: vi.fn().mockResolvedValue({}),
-        getAccountDataFromServer: vi.fn().mockResolvedValue({ encrypted: {} })
+        getUserId: vi.fn(() => '@u:test'),
+        getAccountDataFromServer: vi.fn(async (type: string) => {
+          if (type === 'm.secret_storage.default_key') return { key: 'test-key-id' }
+          if (type === 'm.secret_storage.key.test-key-id') {
+            return { algorithm: 'm.secret_storage.v1.aes-hmac-sha2', iv: 'iv', mac: 'mac' }
+          }
+          return { encrypted: {} }
+        })
       } as unknown as MatrixClient
       vi.spyOn(matrixClientService, 'getClient').mockReturnValue(mockClient)
       // waitForClientReady 通过 connectionManager 检查 client，但 SecurityKeySetupDialog
@@ -171,7 +188,14 @@ describe('SecurityKeySetupFlow', () => {
       const mockClient = {
         getCrypto: vi.fn(() => createMockCrypto()),
         setAccountDataRaw: vi.fn().mockResolvedValue({}),
-        getAccountDataFromServer: vi.fn().mockResolvedValue({ encrypted: {} })
+        getUserId: vi.fn(() => '@u:test'),
+        getAccountDataFromServer: vi.fn(async (type: string) => {
+          if (type === 'm.secret_storage.default_key') return { key: 'test-key-id' }
+          if (type === 'm.secret_storage.key.test-key-id') {
+            return { algorithm: 'm.secret_storage.v1.aes-hmac-sha2', iv: 'iv', mac: 'mac' }
+          }
+          return { encrypted: {} }
+        })
       } as unknown as MatrixClient
       // 设置流程现在会 **await** REST 直传，必须让 getClient() 指向这台 mock；
       // 否则 `客户端不可用` 会如实抛出（旧实现把这段吞在 fire-and-forget 里）。
@@ -209,7 +233,14 @@ describe('SecurityKeySetupFlow', () => {
       const mockClient = {
         getCrypto: vi.fn(() => mockCrypto),
         setAccountDataRaw: vi.fn().mockResolvedValue({}),
-        getAccountDataFromServer: vi.fn().mockResolvedValue({ encrypted: {} })
+        getUserId: vi.fn(() => '@u:test'),
+        getAccountDataFromServer: vi.fn(async (type: string) => {
+          if (type === 'm.secret_storage.default_key') return { key: 'test-key-id' }
+          if (type === 'm.secret_storage.key.test-key-id') {
+            return { algorithm: 'm.secret_storage.v1.aes-hmac-sha2', iv: 'iv', mac: 'mac' }
+          }
+          return { encrypted: {} }
+        })
       } as unknown as MatrixClient
 
       vi.spyOn(matrixClientService, 'waitForClientReady').mockResolvedValue(mockClient)

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Process
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -67,6 +68,13 @@ class DeviceIdentitySignArgs {
 @InvokeArg
 class ClientAttestationArgs {
   var nonce: String? = null
+}
+
+/** 通话音频路由参数：active=false 退出通话音频模式；active=true 按 speakerOn 切换听筒/扬声器。 */
+@InvokeArg
+class CallAudioRouteArgs {
+  var active: Boolean = false
+  var speakerOn: Boolean = false
 }
 
 @TauriPlugin
@@ -238,6 +246,32 @@ class ExamplePlugin(private val activity: Activity): Plugin(activity) {
             latestLocationError = "position_unavailable"
         }
         invoke.resolve(JSObject())
+    }
+
+    /**
+     * 切换通话音频路由。
+     *
+     * WebView 自身无法切换听筒/扬声器：进入 MODE_IN_COMMUNICATION 后由 AudioManager
+     * 控制输出设备；结束时恢复 MODE_NORMAL，避免影响后续媒体播放。
+     */
+    @Command
+    @Synchronized
+    @Suppress("DEPRECATION")
+    fun setCallAudioRoute(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(CallAudioRouteArgs::class.java)
+            val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (args.active) {
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                audioManager.isSpeakerphoneOn = args.speakerOn
+            } else {
+                audioManager.isSpeakerphoneOn = false
+                audioManager.mode = AudioManager.MODE_NORMAL
+            }
+            invoke.resolve(JSObject())
+        } catch (error: Exception) {
+            invoke.reject(error.message ?: "setCallAudioRoute failed")
+        }
     }
 
     /** 停止前台定位服务并清空位置快照。 */

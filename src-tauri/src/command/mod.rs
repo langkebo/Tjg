@@ -128,6 +128,29 @@ pub async fn get_viewport_insets(
     })
 }
 
+/// 切换移动端通话音频路由（Android：MODE_IN_COMMUNICATION + 听筒/扬声器）。
+///
+/// 语音/视频通话页进入通话态后以 `active=true` 调用，并按扬声器开关实时切换；
+/// 挂断/离开通话页时以 `active=false` 恢复系统默认音频模式。iOS 暂为空实现。
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn set_call_audio_route(
+    app: AppHandle,
+    active: bool,
+    speaker_on: bool,
+) -> Result<(), String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        app.hula().set_call_audio_route(active, speaker_on)
+    })
+    .await
+    .map_err(|err| format!("set_call_audio_route join error: {err}"))?;
+
+    result.map_err(|err| {
+        tracing::warn!("set_call_audio_route failed: {err}");
+        err.to_string()
+    })
+}
+
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn take_notification_tap(

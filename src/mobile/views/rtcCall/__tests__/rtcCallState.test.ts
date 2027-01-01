@@ -25,6 +25,14 @@ describe('resolveCallState', () => {
   it('不关心的 SDK 状态不改变当前状态', () => {
     expect(resolveCallState('wait_local_media', 'ringing', 'ringing')).toBeNull()
   })
+
+  it('去电发出邀请后进入 ringing，主叫才能播放拨号回铃音', () => {
+    expect(resolveCallState('invite_sent', 'connecting', 'connecting')).toBe('ringing')
+  })
+
+  it('SDK 直接上报 ringing 同样归一到 ringing', () => {
+    expect(resolveCallState('ringing', 'invite_sent', 'ringing')).toBe('ringing')
+  })
 })
 
 describe('classifyMediaError', () => {
@@ -33,6 +41,11 @@ describe('classifyMediaError', () => {
   it('权限被拒', () => {
     expect(classifyMediaError(namedError('NotAllowedError'))).toBe('permission_denied')
     expect(classifyMediaError(namedError('PermissionDeniedError'))).toBe('permission_denied')
+  })
+
+  it('SDK 丢失 name 时按消息识别权限拒绝', () => {
+    expect(classifyMediaError(new Error('Permission denied'))).toBe('permission_denied')
+    expect(classifyMediaError(new Error('NotAllowedError: Permission dismissed'))).toBe('permission_denied')
   })
 
   it('设备不存在', () => {
@@ -199,6 +212,23 @@ describe('RtcCall 重连与错误提示', () => {
 
     expect(showDialogMock).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'voip.errors.call_failed', confirmButtonText: 'common.close' })
+    )
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('麦克风权限被拒导致的通话错误展示权限引导而非通用错误', async () => {
+    const wrapper = mountRtcCall()
+    await flushPromises()
+    sharedLastError.value = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' })
+
+    sharedState.value = 'error'
+    await flushPromises()
+
+    expect(showDialogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'voip.errors.mic_permission_denied\nvoip.errors.mic_permission_guide',
+        confirmButtonText: 'common.close'
+      })
     )
     expect(wrapper.emitted('close')).toHaveLength(1)
   })

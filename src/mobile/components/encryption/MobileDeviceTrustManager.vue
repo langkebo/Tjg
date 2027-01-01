@@ -76,6 +76,10 @@
                 mode="keys-lost"
                 @setup="emit('setup-cross-signing')" />
               <MobileCrossSigningNotice
+                v-else-if="crossSigningRestoreAvailable"
+                mode="restore-available"
+                @setup="emit('setup-cross-signing')" />
+              <MobileCrossSigningNotice
                 v-else-if="crossSigningEstablished === false"
                 @setup="emit('setup-cross-signing')" />
 
@@ -238,6 +242,7 @@ const crossSigningEstablished = computed<boolean | null>(() =>
   crossSigningState.value === null ? null : isCrossSigningEstablished(crossSigningState.value)
 )
 const crossSigningKeysLost = computed(() => isCrossSigningKeysLost(crossSigningState.value ?? 'unknown'))
+const crossSigningRestoreAvailable = computed(() => crossSigningState.value === 'restore-available')
 
 async function loadCrossSigningStatus(): Promise<void> {
   try {
@@ -335,6 +340,11 @@ function openVerifyDialog(userId: string, deviceId: string) {
   // 先引导用户到「安全设置」用密码重置交叉签名。
   if (crossSigningKeysLost.value) {
     showToast(t('mobile_cross_signing.reset_warning'))
+    emit('setup-cross-signing')
+    return
+  }
+  if (crossSigningRestoreAvailable.value) {
+    showToast(t('encryption.device_trust.cross_signing_restore_available_title'))
     emit('setup-cross-signing')
     return
   }

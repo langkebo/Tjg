@@ -1,0 +1,15 @@
+iOS 真机 iPhone 14 (iPhone14,7) / iOS 27.2.1 / debug 包 com.ljf.tjg.ios
+
+[1] 启动日志（App 日志文件 logs/logs.log，2027-01-01 01:00:19 一次冷启动）
+process start: pid=5652 version=3.0.10  [01:00:19]
+MatrixClient 客户端启动成功                [01:00:19.747]
+WindowSessionReady 窗口会话状态: ready     [01:00:19.811]
+SessionRestoreService waitSyncPrepared 超时 8000ms，使用当前状态继续 bootstrap [01:00:28.061] WARN
+
+[2] 空闲态进程采样（xcrun xctrace record --template 'Activity Monitor' --attach Tjg，8s）
+采集时间 2027-01-01 01:03:50 ~ 01:03:59，样本约 1s/次：
+- Physical footprint: 23.02 ~ 23.16 MiB
+- Real Memory: 70.14 ~ 70.27 MiB（起始 81.06 MiB，随后稳定）
+- Threads: 18 ~ 20
+- CPU: 0.0% ~ 1.7%
+说明：该采样仅覆盖 Tjg 宿主进程，WKWebView 独立 WebContent 进程内存未包含在内。

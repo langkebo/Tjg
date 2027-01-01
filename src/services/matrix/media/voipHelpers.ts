@@ -88,21 +88,14 @@ async function findInviteInTimeline(
 const HYDRATE_READY_TIMEOUT_MS = 10_000
 const HYDRATE_READY_POLL_MS = 50
 
-interface DecryptionReadinessClient {
-  getCrypto?: () => unknown
-  getSyncState?: () => string | null
-}
-
 function isDecryptionReady(client: MatrixClient): boolean {
-  const raw = client as unknown as DecryptionReadinessClient
-  const { getCrypto, getSyncState } = raw
-  const hasCryptoProbe = typeof getCrypto === 'function'
-  const hasSyncProbe = typeof getSyncState === 'function'
+  const hasCryptoProbe = typeof client.getCrypto === 'function'
+  const hasSyncProbe = typeof client.getSyncState === 'function'
   if (!hasCryptoProbe && !hasSyncProbe) return true
-  const syncState = hasSyncProbe ? getSyncState.call(raw) : null
+  const syncState: string | null = hasSyncProbe ? client.getSyncState() : null
   if (syncState === 'ERROR') return true
   if (hasSyncProbe && !syncState) return false
-  if (hasCryptoProbe && !getCrypto.call(raw)) return false
+  if (hasCryptoProbe && !client.getCrypto()) return false
   return true
 }
 
@@ -361,4 +354,24 @@ export async function checkVoipAvailability(client: MatrixClient): Promise<{
   }
 
   return { voipAvailable: true, turnAvailable: true }
+}
+
+/**
+ * QA-007：SDK `placeCall()` 内部 catch 后只 emit('error') 不 reject。
+ * 捕获发起期间的首个 error 并在 placeCall 结束后抛出，避免发起失败被当作成功。
+ */
+export async function placeCallWithErrorCapture(call: VoIPCall, audio: boolean, video: boolean): Promise<void> {
+  let placeError: unknown = null
+  const onError = (...args: unknown[]) => {
+    placeError ??= args[0] ?? new Error('placeCall failed')
+  }
+  call.on('error', onError)
+  try {
+    await call.placeCall(audio, video)
+  } finally {
+    call.off('error', onError)
+  }
+  if (placeError) {
+    throw placeError instanceof Error ? placeError : new Error(String(placeError))
+  }
 }

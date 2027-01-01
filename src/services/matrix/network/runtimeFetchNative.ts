@@ -18,6 +18,32 @@ import { createLogger } from '@/utils/Logger'
 
 const logger = createLogger('RuntimeFetch')
 const RELAXED_TLS_HOST_SUFFIXES = ['.test', '.localhost', '.local']
+
+/** debug 构建连接本地自签名后端时，与 Rust 侧 relaxed_tls_target 保持一致地放开证书校验。 */
+export function relaxedDevTlsTarget(url: string, debug = import.meta.env.TAURI_ENV_DEBUG === 'true'): boolean {
+  if (!debug) return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:') return false
+    const { hostname } = parsed
+    if (RELAXED_TLS_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix))) return true
+    if (hostname === 'localhost' || hostname === '[::1]') return true
+    if (/^127(?:\.\d{1,3}){3}$/.test(hostname)) return true
+    if (/^10(?:\.\d{1,3}){3}$/.test(hostname)) return true
+    if (/^192\.168(?:\.\d{1,3}){2}$/.test(hostname)) return true
+    return /^172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}$/.test(hostname)
+  } catch {
+    return false
+  }
+}
+
+function withDevTlsOptions(url: string, init?: RequestInit): RequestInit | undefined {
+  if (!relaxedDevTlsTarget(url)) return init
+  return {
+    ...init,
+    danger: { acceptInvalidCerts: true, acceptInvalidHostnames: true }
+  } as RequestInit
+}
 export const FETCH_RETRY_COUNT = 2
 export const FETCH_RETRY_BASE_DELAY_MS = 200
 /**
@@ -146,8 +172,9 @@ async function nativeFetchOnce(
   init: RequestInit | undefined,
   url: string
 ): Promise<Response> {
+  const tlsInit = withDevTlsOptions(url, init)
   if (!isCryptoCriticalRequest(url)) {
-    return nativeFetch(input as URL | Request | string, init)
+    return nativeFetch(input as URL | Request | string, tlsInit)
   }
   const callerSignal = init?.signal ?? undefined
   if (callerSignal?.aborted) {
@@ -162,7 +189,7 @@ async function nativeFetchOnce(
     controller.abort()
   }, CRYPTO_CRITICAL_REQUEST_TIMEOUT_MS)
   try {
-    return await nativeFetch(input as URL | Request | string, { ...init, signal: controller.signal })
+    return await nativeFetch(input as URL | Request | string, { ...tlsInit, signal: controller.signal })
   } catch (error) {
     if (timedOut) {
       metricsForUrl(url).cryptoTimeouts += 1

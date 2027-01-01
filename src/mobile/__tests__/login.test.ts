@@ -153,6 +153,7 @@ vi.mock('@/utils/Validate', () => ({
 const mobileLoadingRef = ref(false)
 const mobileLoginTextRef = ref('登录')
 const mobileLoginDisabledRef = ref(false)
+const mobileLoginErrorRef = ref<string | null>(null)
 
 vi.mock('@/shared/composables/useLoginFlow', () => ({
   useLoginFlow: () => ({
@@ -162,6 +163,7 @@ vi.mock('@/shared/composables/useLoginFlow', () => ({
     loginDisabled: mobileLoginDisabledRef,
     passwordLoginSupported: ref(true),
     passwordLoginNotice: ref<string | null>(null),
+    lastLoginError: mobileLoginErrorRef,
     loadLoginFlowTypes: vi.fn(async () => {}),
     homeserverUrl: ref('https://matrix.example.com'),
     commitSelectedHomeserver: vi.fn(async () => 'https://matrix.example.com'),
@@ -198,6 +200,31 @@ describe('mobile login', () => {
     mobileLoadingRef.value = false
     mobileLoginTextRef.value = '登录'
     mobileLoginDisabledRef.value = false
+    mobileLoginErrorRef.value = null
+  })
+
+  it('登录失败时在表单下方持续展示错误文案（OA-01），而非仅短暂 toast', async () => {
+    mobileLoginErrorRef.value = '账号或密码错误'
+
+    const wrapper = shallowMount(MobileLogin, {
+      global: {
+        stubs: {
+          MobileLayout: {
+            template: '<div><slot /></div>'
+          },
+          Validation: true,
+          'van-field': true,
+          'van-button': true,
+          'van-checkbox': true
+        }
+      }
+    })
+    await flushPromises()
+
+    const alert = wrapper.find('[data-testid="mobile-login-error"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.attributes('role')).toBe('alert')
+    expect(alert.text()).toBe('账号或密码错误')
   })
 
   it('restores the last chat room on cold start when an authenticated session exists', async () => {

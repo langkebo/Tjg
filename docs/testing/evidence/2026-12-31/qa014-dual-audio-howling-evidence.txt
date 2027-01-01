@@ -1,0 +1,38 @@
+QA-014 双路出声审查与通话啸叫回归证据（2027-01-01 19:32-19:36，Android Redmi 2312DRAABC + iPhone 14）
+
+一、修复前（旧包，Android 默认扬声器）
+- 语音通话接通后 Android CDP：仅 1 个音频元素 `remote-audio`（paused=false, muted=false, hasStream=true），`ringAudio=0`，无重复音频元素。
+- 同期 `dumpsys audio` 路由历史记录显示应用调用 `setSpeakerphoneOn(true)`：移动端默认外放。
+- 结论：旧包并非双路音频元素残留，而是移动端 `isSpeakerOn` 全局默认 true 导致语音通话默认走扬声器；两台手机靠近时外放声进入对方麦克风形成声学正反馈（啸叫）。
+
+二、修复后（新包，Android 默认听筒 + iOS 原生 AVAudioSession 路由）
+1. Android 语音通话接通（CDP）：
+   {"path":"/mobile/rtcCall","text":"testuser1-T15J4|通话中","media":[{"tag":"AUDIO","cls":"remote-audio","muted":false,"paused":false,"hasStream":true,"tracks":1}]}
+2. Android 音频路由（dumpsys audio）：
+   - Requested mode = MODE_IN_COMMUNICATION / Actual mode = MODE_IN_COMMUNICATION
+   - 2027-01-01 19:32:30:187 setCommunicationRouteForClient ... from API: setSpeakerphoneOn(false) from u/pid:10329/30994（默认听筒）
+   - 点击扬声器后 19:32:46:539 ... from API: setSpeakerphoneOn(true) from u/pid:10329/30994（切换外放生效）
+   - 再次点击 19:32:54:700 ... from API: setSpeakerphoneOn(false) from u/pid:10329/30994（切回听筒生效）
+   - 挂断后 19:33:28:864 In setCommunicationDevice(), device = null ... clearCommunicationDevice()；Requested/Actual mode 恢复 MODE_NORMAL
+
+3. iOS 真机 syslog（[TjgAudio] AVAudioSession 路由）：
+   2027-01-01 19:32:28.412 [TjgAudio] request active=true speakerOn=false
+   2027-01-01 19:32:28.606 [TjgAudio] route active=true speakerOn=false outputs=Receiver
+   2027-01-01 19:33:05.644 [TjgAudio] request active=true speakerOn=true
+   2027-01-01 19:33:05.647 [TjgAudio] route active=true speakerOn=true outputs=Speaker
+   2027-01-01 19:33:27.213 [TjgAudio] request active=false speakerOn=false
+   2027-01-01 19:33:27.218 [TjgAudio] route active=false speakerOn=false outputs=Speaker
+   说明：iPhone 端默认输出 Receiver（听筒），点击扬声器切至 Speaker，挂断释放路由并打印最终输出路线。
+
+4. Android 视频通话双路出声检查（CDP）：
+   - 媒体元素：remote-audio（audio，muted=false, paused=false, hasStream=true）；remote-video（video，muted=true, paused=false, hasStream=true）；local-video（video，muted=true, paused=false, hasStream=true）。
+   - 所有 srcObject 均含 audio+video 两条 track，但只有 remote-audio 是未静音且播放中的元素。
+   - audible（!muted && !paused && srcObject）= 1。
+   - 结论：视频通话声音仅走 `remote-audio` 一条路径，远端/本地 `<video>` 均静音，不存在双路出声。
+
+5. 跨端抓取附带发现：因 adb 断连导致一次呼叫失败，Android 控制台报 `Failed to send invite: Event blocked by other events not yet sent`；重启 App 后事件队列恢复，随后多次语音/视频通话/接听/挂断均正常（非本修复引入，记录备用）。
+
+三、关于啸叫是否只是距离问题
+- 距离近是触发啸叫的必要外部条件之一，但本次复现的软件根因是：上一轮修复桌面无声时把 `useVoIPCallFlow.isSpeakerOn` 默认改成 true，移动端也继承了该默认值，且 Android 原生显式 `setSpeakerphoneOn(true)`，形成“默认外放”。
+- 修复：`useVoIPCallFlow` 增加 `defaultSpeakerOn` 选项（桌面默认 true 保持出声，移动端 rtcCall 传 false 默认听筒）；iOS 实现 `setCallAudioRoute`（AVAudioSession playAndRecord/voiceChat，默认 Receiver，用户开扬声器时 override .speaker）；浮层接听/拒接按钮补充 `role="button"` 与 `aria-label`。
+- 因此：默认状态下两台手机贴近不再默认外放；若用户在两端都手动开启扬声器并贴近，仍会出现物理声学啸叫，属于距离/外放叠加现象，拉远距离、关闭一侧扬声器或佩戴耳机即可消除，非残留双路音频。

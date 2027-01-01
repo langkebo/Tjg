@@ -1,5 +1,7 @@
-import type { CryptoCallbacks } from '@/services/matrix/sdk'
+import { type CryptoCallbacks, MatrixEvent } from '@/services/matrix/sdk'
 import { createLogger } from '@/utils/Logger'
+import { unknownToObject } from '@/utils/typeGuard'
+import { getMatrixClient } from './matrixClientAccessor'
 import { getSecretStorageKey, storeSecretStorageKey } from './secretStorageKeyVault'
 
 const logger = createLogger('SecretStorageCallbacks')
@@ -23,9 +25,19 @@ export function createSecretStorageCryptoCallbacks(): CryptoCallbacks {
       }
       return found
     },
-    cacheSecretStorageKey: (keyId: string, _keyInfo: unknown, key: Uint8Array) => {
+    cacheSecretStorageKey: (keyId: string, keyInfo: unknown, key: Uint8Array) => {
       // SDK 在校验通过后回调，此处缓存到内存（绝不落盘）
       storeSecretStorageKey(keyId, key)
+      // SDK bootstrapSecretStorage 设置 waitForAccountDataEcho:false 时不会更新本地
+      // account data 缓存；在 setDefaultKeyId 之后立即回种，避免后续 storeSecret 用旧 keyId。
+      const store = getMatrixClient()?.store
+      const info = unknownToObject(keyInfo)
+      if (store?.storeAccountDataEvents && info) {
+        store.storeAccountDataEvents([
+          new MatrixEvent({ type: `m.secret_storage.key.${keyId}`, content: { ...info } }),
+          new MatrixEvent({ type: 'm.secret_storage.default_key', content: { key: keyId } })
+        ])
+      }
     }
   }
 }

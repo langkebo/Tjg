@@ -1,0 +1,19 @@
+Test Case '-[TjgUITests.TjgUITests testIncomingVideoAccept]' started.
+INCOMING_VIDEO_SEEN=true
+VIDEO_PAGE_ANSWER_TAPPED
+    t =    35.96s Failed to construct element query matching interruption. Interrupting element Alert, identifier: 'kTCCServiceCamera-alert', foreground application Application 'com.apple.springboard', element application: (null). If your test failed after this unhandled interruption, please file a bug and attach your .xcresult bundle.
+VIDEO_CONNECTED=false
+VIDEO_MUTE_TAPPED
+VIDEO_SPEAKER_TAPPED
+VIDEO_FLIP_CAMERA_TAPPED
+VIDEO_UNMUTE_TAPPED
+VIDEO_HANGUP_TAPPED
+BACK_TO_LIST=true
+Test Case '-[TjgUITests.TjgUITests testIncomingVideoAccept]' passed (87.028 seconds).
+Test Suite 'TjgUITests' passed at 2027-01-01 07:31:06.811.
+	 Executed 1 test, with 0 failures (0 unexpected) in 87.028 (87.029) seconds
+Test Suite 'TjgUITests.xctest' passed at 2027-01-01 07:31:06.812.
+	 Executed 1 test, with 0 failures (0 unexpected) in 87.028 (87.030) seconds
+Test Suite 'Selected tests' passed at 2027-01-01 07:31:06.812.
+	 Executed 1 test, with 0 failures (0 unexpected) in 87.028 (87.031) seconds
+EXIT=0

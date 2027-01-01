@@ -1,7 +1,6 @@
 import { ref } from 'vue'
 import { cryptoHealthMonitor } from '@/services/matrix/crypto/CryptoHealthMonitor'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
-import { buildSessionUiaAuthData, getSessionUiaPassword } from '@/services/matrix/crypto/crossSigningLoginCredential'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixEncryptionContextService } from '@/services/matrix/crypto/MatrixEncryptionContextService'
 import {
@@ -17,7 +16,6 @@ import {
   matrixVerificationService,
   type VerificationTransaction
 } from '@/services/matrix/crypto/MatrixVerificationService'
-import { getMatrixClient } from '@/services/matrix/matrixClientAccessor'
 import type { MatrixAuthData } from '@/types/matrix-extensions'
 import { unknownToObject } from '@/utils/typeGuard'
 import type { UseEncryptionResult } from './useEncryptionTypes'
@@ -82,6 +80,14 @@ export function useEncryption(): UseEncryptionResult {
     await cryptoSDKAdapter.resetEncryption(authParams)
   }
 
+  async function restoreCrossSigningFromSecretStorage() {
+    return cryptoSDKAdapter.restoreCrossSigningFromSecretStorage()
+  }
+
+  async function storeCrossSigningKeysInSecretStorage() {
+    return cryptoSDKAdapter.storeCrossSigningKeysInSecretStorage()
+  }
+
   async function checkCrossSigningReady() {
     // 交叉签名私钥仅在 SSSS 中时全局 ready 为 true，但本机尚不能立即签名；
     // 此处作为验证/签名前置检查，必须使用本地就绪判定。
@@ -114,11 +120,9 @@ export function useEncryption(): UseEncryptionResult {
     return cryptoSDKAdapter.restoreFromBackupWithPassphrase(passphrase)
   }
 
-  async function deleteKeyBackup() {
+  async function deleteKeyBackup(auth?: MatrixAuthData) {
     const backup = await matrixKeyBackupService.checkKeyBackup()
     if (!backup) return
-    const userId = getMatrixClient()?.getUserId?.() ?? null
-    const auth = getSessionUiaPassword() ? buildSessionUiaAuthData(userId) : undefined
     if (auth) {
       await matrixKeyBackupService.deleteKeyBackupVersion(backup.version, auth)
     } else {
@@ -274,6 +278,8 @@ export function useEncryption(): UseEncryptionResult {
     getCrossSigningStatus,
     setupCrossSigning,
     resetCrossSigning,
+    restoreCrossSigningFromSecretStorage,
+    storeCrossSigningKeysInSecretStorage,
     checkCrossSigningReady,
     setupKeyBackup,
     getKeyBackupInfo,

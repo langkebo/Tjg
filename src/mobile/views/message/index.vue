@@ -60,6 +60,13 @@
       </template>
     </NavBar>
 
+    <!-- QA-004：新设备/清数据后登录存在无法解密会话时，给出密钥备份恢复引导 -->
+    <MobileKeyRecoveryGuide
+      v-if="keyRecoveryGuideVisible"
+      @restore="showKeyBackupRestore = true"
+      @settings="openEncryptionSettings"
+      @dismiss="dismissKeyRecoveryGuide" />
+
     <MobileSessionList
       :filtered-session-list="filteredSessionList"
       :load-error="loadError"
@@ -122,13 +129,18 @@
       v-model:create-group-member-ids="createGroupMemberIds"
       :before-close-new-chat="beforeCloseNewChat"
       :before-close-create-group="beforeCloseCreateGroup" />
+
+    <MobileKeyBackupDialog v-model="showKeyBackupRestore" mode="restore" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import NavBar from '#/layout/navBar/index.vue'
+import { MOBILE_SETTINGS_ENCRYPTION_PATH } from '#/views/my/settingsRoutes'
 import { openSecretChatNotConfiguredGuide, openSecretChatUnlock } from '@/composables/secretChat/useSecretChatGate'
+import MobileKeyBackupDialog from '@/mobile/components/encryption/MobileKeyBackupDialog.vue'
+import MobileKeyRecoveryGuide from '@/mobile/components/encryption/MobileKeyRecoveryGuide.vue'
 import MobileArchivedEntryButton from '@/mobile/components/message/MobileArchivedEntryButton.vue'
 import MobileArchivedSessionsSheet from '@/mobile/components/message/MobileArchivedSessionsSheet.vue'
 import MobileCreateDialogs from '@/mobile/components/message/MobileCreateDialogs.vue'
@@ -136,6 +148,7 @@ import MobileRoomTagsSheet from '@/mobile/components/message/MobileRoomTagsSheet
 import MobileSessionHeader from '@/mobile/components/message/MobileSessionHeader.vue'
 import MobileSessionList from '@/mobile/components/message/MobileSessionList.vue'
 import MobileSessionMenu from '@/mobile/components/message/MobileSessionMenu.vue'
+import { useKeyRecoveryGuide } from '@/mobile/composables/useKeyRecoveryGuide'
 import { useMobileCreateDialogs } from '@/mobile/composables/useMobileCreateDialogs'
 import { useMobileLongPress } from '@/mobile/composables/useMobileLongPress'
 import { useMobileMessageActions } from '@/mobile/composables/useMobileMessageActions'
@@ -144,6 +157,7 @@ import { useMobileSessionList } from '@/mobile/composables/useMobileSessionList'
 import { useSessionListScrollMemory } from '@/mobile/composables/useSessionListScrollMemory'
 import { clearMobileLastChatRoom } from '@/mobile/platform/lastChatRoomStorage'
 import type { SessionItem } from '@/stores/domains/chat/chat'
+import { useMatrixStore } from '@/stores/domains/chat/matrix'
 import { isSecretChatUnlocked } from '@/stores/domains/settings/secretChatSession'
 import { useSettingStore } from '@/stores/domains/settings/setting'
 import { useTimerManager } from '@/utils/TimerManager'
@@ -179,6 +193,16 @@ const {
   loadError,
   isLoading
 } = useMobileSessionList()
+
+// QA-004：无法解密会话的密钥恢复引导（按账号记忆关闭状态）
+const matrixStore = useMatrixStore()
+const showKeyBackupRestore = ref(false)
+const { visible: keyRecoveryGuideVisible, dismiss: dismissKeyRecoveryGuide } = useKeyRecoveryGuide({
+  sessions: filteredSessionList,
+  marker: () => t('room_preview.media.decrypt_failed'),
+  scope: matrixStore.userId ?? ''
+})
+const openEncryptionSettings = () => router.push(MOBILE_SETTINGS_ENCRYPTION_PATH)
 
 // 标签管理 / 已归档会话恢复面板
 const showTagsSheet = ref(false)

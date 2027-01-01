@@ -142,6 +142,11 @@ import { NButton, NCheckbox, NInput, NModal, NSpin } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import {
+  ensureCrossSigningStored,
+  setupCrossSigningAndStore,
+  toSafeUiErrorMessage
+} from '@/composables/encryption/crossSigningBackupGuards'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
@@ -244,7 +249,7 @@ function downloadKey() {
 
 async function handleNext() {
   if (currentStep.value === 'securityKey') {
-    if (!currentPassword.value.trim()) {
+    if (!currentPassword.value) {
       showFeedback(t('setting.account.current_password_required'), 'warning')
       return
     }
@@ -272,11 +277,11 @@ async function setupCrossSigning() {
   crossSigningDone.value = false
   crossSigningError.value = ''
   try {
-    await cryptoSDKAdapter.setupCrossSigning({ password: currentPassword.value.trim() })
+    await setupCrossSigningAndStore('E2EEOnboarding', currentPassword.value)
     crossSigningDone.value = true
   } catch (err: unknown) {
     logger.error('Failed to setup cross-signing:', err)
-    const errorMessage = err instanceof Error ? err.message : t('encryption.onboarding.cross_signing_failed')
+    const errorMessage = toSafeUiErrorMessage(err, t('encryption.onboarding.cross_signing_failed'))
     crossSigningError.value = errorMessage
     showFeedback(t('encryption.onboarding.cross_signing_failed'), 'error')
   } finally {
@@ -290,13 +295,14 @@ async function setupBackup() {
   backupError.value = ''
   try {
     await cryptoSDKAdapter.setupKeyBackupWithOptions({
-      password: currentPassword.value.trim(),
+      password: currentPassword.value,
       generatedKey: generatedRecoveryKey.value
     })
+    await ensureCrossSigningStored(t('encryption.cross_signing.recovery_setup_required'))
     backupDone.value = true
   } catch (err: unknown) {
     logger.error('Failed to setup key backup:', err)
-    const errorMessage = err instanceof Error ? err.message : t('encryption.onboarding.backup_failed')
+    const errorMessage = toSafeUiErrorMessage(err, t('encryption.onboarding.backup_failed'))
     backupError.value = errorMessage
     showFeedback(t('encryption.onboarding.backup_failed'), 'error')
   } finally {
@@ -313,9 +319,7 @@ function handleComplete() {
 watch(
   () => props.show,
   (val) => {
-    if (!val) {
-      resetState()
-    }
+    if (!val) resetState()
   }
 )
 </script>

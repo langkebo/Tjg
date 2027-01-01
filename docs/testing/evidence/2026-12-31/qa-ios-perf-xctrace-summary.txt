@@ -1,0 +1,17 @@
+# iOS 性能采样（iPhone 14, iOS 27.2.1, com.ljf.tjg.ios, xctrace）
+采集时间：2027-01-01 05:24-05:26 (Asia/Shanghai)
+
+## Activity Monitor (40s, --launch)
+命令：xcrun xctrace record --template 'Activity Monitor' --device 00008110-000A41C92140A01E --time-limit 40s --output /tmp/ios_am.trace --launch -- com.ljf.tjg.ios
+活动进程账本 activity-monitor-process-live 行数：40
+采样进程（被启动的 Tjg，xctrace 以 responsible process 聚合）：
+- memory-physical-footprint 首行 35.18 MiB，末行 21.38 MiB，区间内峰值约 39.3 MiB，末段稳定在 21.4-21.5 MiB（无单向增长趋势）
+- memory-real 区间 80.6 - 93.7 MiB
+说明：WebContent 独立进程未被单独列出（Activity Monitor 模板在真机以 responsible process 聚合展示）。
+
+## Animation Hitches (25s, --launch, 启动+空闲窗口，未注入滚动交互)
+命令：xcrun xctrace record --template 'Animation Hitches' --device ... --time-limit 25s --output /tmp/ios_hitch.trace --launch -- com.ljf.tjg.ios
+- displayed-surfaces-per-second（Built-In Display）：[8, 34, 14, 0, 12] avg 13.6 swaps/s（启动后 25s 内仅启动动画，随后页面静止，非滑动帧率基准）
+- hitches 表：1 条，duration 16.67 ms（Tjg）
+- hitches-frame-lifetimes：83 帧，帧生命周期 avg 27.35 ms / max 50.01 ms（含空闲间隔，不代表持续渲染帧耗时）
+结论：启动窗口无卡顿堆积；滑动场景 FPS 需在端侧注入持续滚动时同步录 trace，本轮未采集（记为待补）。

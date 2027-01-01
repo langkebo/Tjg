@@ -60,6 +60,15 @@
         @to-service-agreement="toServiceAgreement"
         @to-privacy-agreement="toPrivacyAgreement" />
 
+      <!-- OA-01：登录失败原因在表单下方持续展示，不再只依赖短暂 toast -->
+      <p
+        v-if="activeTab === 'login' && lastLoginError"
+        data-testid="mobile-login-error"
+        role="alert"
+        class="w-80% max-w-375px text-center text-13px color-[--tjg-color-danger-600] m-0 px-8px">
+        {{ lastLoginError }}
+      </p>
+
       <!-- 注册表单 -->
       <MobileRegisterForm
         v-if="activeTab === 'register'"
@@ -105,6 +114,7 @@ const {
   loginDisabled,
   passwordLoginSupported,
   passwordLoginNotice,
+  lastLoginError,
   loadLoginFlowTypes,
   info: userInfo,
   homeserverUrl,

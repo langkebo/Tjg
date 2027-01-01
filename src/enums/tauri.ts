@@ -48,5 +48,7 @@ export enum TauriCommand {
   /** 停止 Android 消息同步保活前台服务 */
   STOP_MESSAGE_KEEP_ALIVE = 'stop_message_keep_alive',
   /** 读取移动端原生安全区与 IME 高度（D-44：旧 WebView env()/visualViewport 失效兜底） */
-  GET_VIEWPORT_INSETS = 'get_viewport_insets'
+  GET_VIEWPORT_INSETS = 'get_viewport_insets',
+  /** 切换移动端通话音频路由（Android 听筒/扬声器） */
+  SET_CALL_AUDIO_ROUTE = 'set_call_audio_route'
 }

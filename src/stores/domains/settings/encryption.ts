@@ -104,6 +104,8 @@ export const useEncryptionStore = defineStore(StoresEnum.ENCRYPTION, () => {
   const securityKeyEstablished = computed(() => securityKeyConfigured.value || crossSigningSetup.value)
   /** 服务端保留旧交叉签名公钥但本机/4S 无私钥（O-6），需密码重置交叉签名 */
   const crossSigningKeysLost = computed(() => isCrossSigningKeysLost(crossSigningState.value))
+  /** 本机无私钥但 4S 有私钥：应先从安全备份恢复，禁止直接重置 */
+  const crossSigningRestoreAvailable = computed(() => crossSigningState.value === 'restore-available')
 
   let cryptoStateSubscribed = false
 
@@ -289,8 +291,11 @@ export const useEncryptionStore = defineStore(StoresEnum.ENCRYPTION, () => {
     try {
       const state = matrixClientService.getRustCryptoDebugState()
       // 仅当尝试过初始化（attempted=true）但未成功（initialized=false）时判定为失败，
-      // 排除"未登录"（skippedReason='missing-client-or-access-token'）等正常跳过情况
-      const failed = state.attempted && !state.initialized
+      // 排除"未登录"（skippedReason='missing-client-or-access-token'）等正常跳过情况；
+      // QA-004：重连/解锁后 ensureCrypto 进行中会写 attempted=true/initialized=false 且
+      // error 与 skippedReason 均为 null 的中间态，不能当作失败（否则误报 unknown）。
+      const initializing = state.attempted && !state.initialized && !state.error && !state.skippedReason
+      const failed = state.attempted && !state.initialized && !initializing
       cryptoInitFailed.value = failed
       cryptoInitError.value = failed ? (state.error ?? state.skippedReason ?? 'unknown') : null
       // Batch 4.1：把生命周期失配也接到这个刷新点上（此前只在日志里可见）。
@@ -364,6 +369,7 @@ export const useEncryptionStore = defineStore(StoresEnum.ENCRYPTION, () => {
     setupProgress,
     securityKeyEstablished,
     crossSigningKeysLost,
+    crossSigningRestoreAvailable,
     // Actions
     loadEncryptionStatus,
     loadSecurityKeyStatus,

@@ -1,0 +1,16 @@
+Test Case '-[TjgUITests.TjgUITests testIncomingVoiceAccept]' started.
+INCOMING_VOICE_SEEN=true
+VOICE_PAGE_ANSWER_TAPPED
+VOICE_CONNECTED=true
+MUTE_TAPPED
+SPEAKER_TAPPED
+HANGUP_TAPPED
+BACK_TO_LIST=true
+Test Case '-[TjgUITests.TjgUITests testIncomingVoiceAccept]' passed (53.071 seconds).
+Test Suite 'TjgUITests' passed at 2027-01-01 07:26:09.576.
+	 Executed 1 test, with 0 failures (0 unexpected) in 53.071 (53.078) seconds
+Test Suite 'TjgUITests.xctest' passed at 2027-01-01 07:26:09.578.
+	 Executed 1 test, with 0 failures (0 unexpected) in 53.071 (53.080) seconds
+Test Suite 'Selected tests' passed at 2027-01-01 07:26:09.580.
+	 Executed 1 test, with 0 failures (0 unexpected) in 53.071 (53.083) seconds
+EXIT=0

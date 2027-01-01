@@ -2,4 +2,5 @@ database:
   sqlite_file: db.sqlite
 backend:
   base_url: ""
+  ws_url: ""
 active_config: local

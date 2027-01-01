@@ -76,6 +76,14 @@ pub struct NotificationTapResponse {
     pub action_id: Option<String>,
 }
 
+/// 通话音频路由参数（Android/iOS）：active=false 退出通话音频模式；active=true 按 speaker_on 切换听筒/扬声器。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallAudioRouteRequest {
+    pub active: bool,
+    pub speaker_on: bool,
+}
+
 /// 仅返回空对象的插件命令响应。
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct EmptyResponse {}

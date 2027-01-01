@@ -1192,15 +1192,16 @@ async function main(argv = process.argv.slice(2)) {
     severity: 'low'
   })
 
-  const gone = await req('POST', '/_matrix/client/v3/keys/backup/secure/1/verify', {
+  const removedBackup = await req('POST', '/_matrix/client/v3/keys/backup/secure/1/verify', {
     token: A,
     body: { passphrase: 'x' }
   })
-  recordErrorCodeSample('已下线备份密钥验证端点', gone)
-  expectEq({ name: '410 端点状态码', expected: 410, actualExtract: () => gone.status, severity: 'low' })
-  expectTrue({
-    name: '410 响应保持 {errcode,error} 外壳（BE-9）',
-    actual: typeof gone.json?.errcode === 'string',
+  recordErrorCodeSample('已下线自定义安全备份端点', removedBackup)
+  expectEq({ name: '已下线端点返回 404', expected: 404, actualExtract: () => removedBackup.status, severity: 'low' })
+  expectEq({
+    name: '已下线端点 errcode',
+    expected: 'M_UNRECOGNIZED',
+    actualExtract: () => removedBackup.json?.errcode,
     severity: 'low'
   })
 

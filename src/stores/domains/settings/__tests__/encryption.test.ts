@@ -313,6 +313,22 @@ describe('useEncryptionStore · loadEncryptionStatus', () => {
     expect(store.cryptoInitError).toBe('indexeddb-blocked')
   })
 
+  it('crypto 正在初始化（attempted=true/initialized=false 且无 error/skippedReason）⇒ 不算失败，不刷失败日志（QA-004 重连竞态）', async () => {
+    getCurrentSessionContextMock.mockReturnValue({ isCryptoEnabled: false })
+    getRustCryptoDebugStateMock.mockReturnValue({
+      attempted: true,
+      initialized: false,
+      skippedReason: null,
+      error: null
+    })
+
+    const store = useEncryptionStore()
+    await store.loadEncryptionStatus()
+
+    expect(store.cryptoInitFailed).toBe(false)
+    expect(store.cryptoInitError).toBeNull()
+  })
+
   it('crypto 尚未尝试初始化（如未登录 / 在途）⇒ 不算失败，避免误锁只读', async () => {
     getCurrentSessionContextMock.mockReturnValue({ isCryptoEnabled: false })
     getRustCryptoDebugStateMock.mockReturnValue({

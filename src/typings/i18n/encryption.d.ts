@@ -226,6 +226,7 @@ export type Messages = {
     "verifying": "正在验证设置...",
     "verification_success": "所有加密设置已完成",
     "verification_partial": "部分设置未完成",
+    "verification_failed": "验证设置状态失败",
     "verification_missing": "以下项目尚未完成：{items}",
     "cross_signing_label": "交叉签名",
     "key_backup_label": "密钥备份",
@@ -275,6 +276,7 @@ export type Messages = {
     "copy_public_keys": "复制公钥",
     "copy_public_keys_desc": "复制交叉签名公钥到剪贴板，用于验证其他用户。",
     "exists": "已配置",
+    "finish_recovery_setup": "完成密钥恢复设置",
     "keys": "密钥",
     "keys_lost": "交叉签名私钥丢失",
     "keys_lost_desc": "服务端已有交叉签名公钥，但本机与密钥存储中都没有对应私钥，需要输入账号密码重置交叉签名。",
@@ -286,11 +288,17 @@ export type Messages = {
     "missing": "未配置",
     "not_setup": "未设置交叉签名",
     "not_setup_desc": "你的设备尚未配置交叉签名，消息无法被其他用户验证。建议立即设置。",
+    "recovery_setup_required": "交叉签名已创建，但私钥尚未写入安全备份。请完成密钥恢复设置，否则换机或清除数据后将无法恢复。",
     "reset": "重置",
     "reset_cross_signing": "重置交叉签名",
     "reset_cross_signing_desc": "重置将撤销当前交叉签名并重新生成，所有已信任的设备将变为未信任状态。",
     "reset_failed": "重置交叉签名失败",
     "reset_success": "交叉签名重置成功",
+    "restore_available": "交叉签名私钥可恢复",
+    "restore_available_desc": "本机尚无交叉签名私钥，但安全备份（4S）中已保存。请先恢复私钥再验证设备，无需重置交叉签名。",
+    "restore_action": "恢复交叉签名",
+    "restore_success": "已从安全备份恢复交叉签名私钥",
+    "restore_failed": "恢复交叉签名私钥失败，请确认已解锁安全备份或改用安全密钥恢复",
     "self_signing_key": "自签名密钥",
     "setup": "设置",
     "setup_cross_signing": "设置交叉签名",
@@ -359,6 +367,9 @@ export type Messages = {
     "no_cross_signing_action": "完成安全检查",
     "no_cross_signing_mobile_desc": "未完成安全检查时，所有设备都会显示为「未验证」。完成检查后，受信任的设备之间才能互相认可。",
     "no_cross_signing_mobile_action": "完成安全检查",
+    "cross_signing_restore_available_title": "交叉签名私钥可恢复",
+    "cross_signing_restore_available_desc": "安全备份（4S）中已保存你的交叉签名私钥。请先恢复私钥再完成设备验证，无需重置交叉签名。",
+    "cross_signing_restore_action": "恢复交叉签名",
     "cross_signing_keys_lost_title": "交叉签名私钥丢失",
     "cross_signing_keys_lost_desc": "服务端仍保留旧的交叉签名公钥，但本机与密钥存储中都没有对应私钥，因此无法确认任何设备的验证状态。请输入账号密码重置交叉签名。",
     "cross_signing_reset_action": "重置交叉签名",
@@ -644,6 +655,7 @@ export type KeyPaths =
   | "encryption.bootstrap.verifying"
   | "encryption.bootstrap.verification_success"
   | "encryption.bootstrap.verification_partial"
+  | "encryption.bootstrap.verification_failed"
   | "encryption.bootstrap.verification_missing"
   | "encryption.bootstrap.cross_signing_label"
   | "encryption.bootstrap.key_backup_label"
@@ -689,6 +701,7 @@ export type KeyPaths =
   | "encryption.cross_signing.copy_public_keys"
   | "encryption.cross_signing.copy_public_keys_desc"
   | "encryption.cross_signing.exists"
+  | "encryption.cross_signing.finish_recovery_setup"
   | "encryption.cross_signing.keys"
   | "encryption.cross_signing.keys_lost"
   | "encryption.cross_signing.keys_lost_desc"
@@ -700,11 +713,17 @@ export type KeyPaths =
   | "encryption.cross_signing.missing"
   | "encryption.cross_signing.not_setup"
   | "encryption.cross_signing.not_setup_desc"
+  | "encryption.cross_signing.recovery_setup_required"
   | "encryption.cross_signing.reset"
   | "encryption.cross_signing.reset_cross_signing"
   | "encryption.cross_signing.reset_cross_signing_desc"
   | "encryption.cross_signing.reset_failed"
   | "encryption.cross_signing.reset_success"
+  | "encryption.cross_signing.restore_available"
+  | "encryption.cross_signing.restore_available_desc"
+  | "encryption.cross_signing.restore_action"
+  | "encryption.cross_signing.restore_success"
+  | "encryption.cross_signing.restore_failed"
   | "encryption.cross_signing.self_signing_key"
   | "encryption.cross_signing.setup"
   | "encryption.cross_signing.setup_cross_signing"
@@ -769,6 +788,9 @@ export type KeyPaths =
   | "encryption.device_trust.no_cross_signing_action"
   | "encryption.device_trust.no_cross_signing_mobile_desc"
   | "encryption.device_trust.no_cross_signing_mobile_action"
+  | "encryption.device_trust.cross_signing_restore_available_title"
+  | "encryption.device_trust.cross_signing_restore_available_desc"
+  | "encryption.device_trust.cross_signing_restore_action"
   | "encryption.device_trust.cross_signing_keys_lost_title"
   | "encryption.device_trust.cross_signing_keys_lost_desc"
   | "encryption.device_trust.cross_signing_reset_action"

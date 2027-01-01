@@ -1,0 +1,10 @@
+Test Case '-[TjgUITests.TjgUITests testIncomingReject]' started.
+INCOMING_REJECT_SEEN=true
+Test Case '-[TjgUITests.TjgUITests testIncomingReject]' passed (26.403 seconds).
+Test Suite 'TjgUITests' passed at 2027-01-01 07:36:56.574.
+	 Executed 1 test, with 0 failures (0 unexpected) in 26.403 (26.404) seconds
+Test Suite 'TjgUITests.xctest' passed at 2027-01-01 07:36:56.575.
+	 Executed 1 test, with 0 failures (0 unexpected) in 26.403 (26.405) seconds
+Test Suite 'Selected tests' passed at 2027-01-01 07:36:56.575.
+	 Executed 1 test, with 0 failures (0 unexpected) in 26.403 (26.406) seconds
+EXIT=0

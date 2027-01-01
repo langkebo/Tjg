@@ -182,18 +182,28 @@ const { toggleMute } = useCallControls({
   connectionStatus
 })
 // ── 铃声管理 ──
-const BELL_URL = '/sound/tjg_bell.mp3'
+// 来电使用来电铃声，去电（呼叫端）使用拨号回铃音
+const BELL_URL = isReceiver ? '/sound/tjg_bell.mp3' : '/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3'
 let bellAudio: HTMLAudioElement | null = null
 
 const startBell = () => {
+  // 重复触发（如状态抖动）时先停掉上一路，避免两路铃声叠放
+  stopBell()
   const audio = new Audio(BELL_URL)
   audio.loop = true
   bellAudio = audio
-  audio.play?.().catch(() => {})
+  try {
+    const result = audio.play()
+    if (result && typeof result.catch === 'function') result.catch(() => {})
+  } catch {
+    // ignore
+  }
 }
 
 const stopBell = () => {
-  bellAudio?.pause?.()
+  if (!bellAudio) return
+  bellAudio.pause()
+  bellAudio.currentTime = 0
   bellAudio = null
 }
 
@@ -201,7 +211,8 @@ const stopBell = () => {
 watch(
   state,
   (s) => {
-    if (isReceiver && s === 'ringing' && !isCallAccepted.value) {
+    // 来电与去电响铃阶段都播放提示音，接通/结束时立即停止
+    if (s === 'ringing' && !isCallAccepted.value) {
       startBell()
     } else {
       stopBell()

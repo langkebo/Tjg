@@ -179,23 +179,39 @@ describe('CryptoKeyBackupAdapter.restoreFromBackup 安全性', () => {
 
   it('安全短语恢复成功后同样从 4S 导入交叉签名私钥', async () => {
     const bootstrapCrossSigning = vi.fn(async () => undefined)
-
-    const adapter = new CryptoKeyBackupAdapter(
-      makeAccessors({
+    const secretStorage = {
+      getKey: vi.fn(async () => [
+        'key-1',
+        {
+          algorithm: 'm.secret_storage.v1.aes-hmac-sha2',
+          iv: 'iv',
+          mac: 'mac',
+          passphrase: { algorithm: 'm.pbkdf2', salt: 'salt', iterations: 1, bits: 256 }
+        }
+      ]),
+      checkKey: vi.fn(async () => true)
+    }
+    const accessors = {
+      ...makeAccessors({
         getKeyBackupInfo: vi.fn(async () => ({ version: '1' })),
-        restoreKeyBackupWithPassphrase: vi.fn(async () => ({ imported: 3, total: 3 })),
+        getSecretStorageStatus: vi.fn(async () => ({ defaultKeyId: 'key-1' })),
+        loadSessionBackupPrivateKeyFromSecretStorage: vi.fn(async () => undefined),
+        restoreKeyBackup: vi.fn(async () => ({ imported: 3, total: 3 })),
         getCrossSigningStatus: vi.fn(async () => ({
           publicKeysOnDevice: true,
           privateKeysInSecretStorage: true,
           privateKeysCachedLocally: { masterKey: false, selfSigningKey: false, userSigningKey: false }
         })),
         bootstrapCrossSigning
-      } as unknown as Partial<CryptoApi>)
-    )
+      } as unknown as Partial<CryptoApi>),
+      getClient: () => ({ secretStorage, getUserId: () => '@u:test' }) as never
+    }
 
+    const adapter = new CryptoKeyBackupAdapter(accessors)
     const result = await adapter.restoreFromBackupWithPassphrase('my-pass')
 
     expect(result).toEqual({ imported: 3, total: 3 })
+    expect(secretStorage.checkKey).toHaveBeenCalled()
     expect(bootstrapCrossSigning).toHaveBeenCalledTimes(1)
     expect((bootstrapCrossSigning.mock.calls[0] as unknown[])[0]).toEqual(
       expect.objectContaining({ setupNewCrossSigning: false })

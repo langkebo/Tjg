@@ -24,4 +24,9 @@ impl<R: Runtime> Hula<R> {
   pub fn take_notification_tap(&self) -> crate::Result<NotificationTapResponse> {
     Ok(NotificationTapResponse::default())
   }
+
+  /// 桌面端通话音频路由由浏览器/系统管理，无需原生切换。
+  pub fn set_call_audio_route(&self, _active: bool, _speaker_on: bool) -> crate::Result<()> {
+    Ok(())
+  }
 }

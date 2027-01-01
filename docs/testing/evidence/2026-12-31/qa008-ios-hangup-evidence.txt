@@ -1,0 +1,15 @@
+== ios accept flow ==
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' started.
+TAPPED_FLOAT_ACCEPT
+TAPPED_PAGE_ACCEPT
+FLOW_DONE
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' passed (21.166 seconds).
+** TEST SUCCEEDED **
+== ios hangup flow ==
+Test Case '-[TjgUITests.TjgUITests testCallControlsAndHangup]' started.
+TAPPED_MUTE
+TAPPED_SPEAKER
+TAPPED_HANGUP
+HANGUP_DONE
+Test Case '-[TjgUITests.TjgUITests testCallControlsAndHangup]' passed (10.760 seconds).
+** TEST SUCCEEDED **

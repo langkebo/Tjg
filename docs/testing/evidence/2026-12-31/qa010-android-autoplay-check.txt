@@ -1,0 +1,2 @@
+no-gesture play => "played paused=false"
+bell play => "bell played paused=false"

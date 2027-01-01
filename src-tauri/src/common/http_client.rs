@@ -47,12 +47,15 @@ pub fn relaxed_tls_target(url: &str) -> bool {
         return false;
     };
 
-    if host
-        .parse::<std::net::IpAddr>()
-        .map(|addr| addr.is_loopback())
-        .unwrap_or(false)
-    {
-        return true;
+    if let Ok(addr) = host.parse::<std::net::IpAddr>() {
+        if addr.is_loopback() {
+            return true;
+        }
+        // 真机（iOS/Android）无法使用宿主回环地址，需允许同一局域网内的开发机私有 IP。
+        let is_private_v4 = matches!(addr, std::net::IpAddr::V4(v4) if v4.is_private());
+        if is_private_v4 {
+            return true;
+        }
     }
 
     const RESERVED_DEV_SUFFIXES: [&str; 3] = [".test", ".localhost", ".local"];
@@ -113,7 +116,7 @@ mod tests {
         assert!(!relaxed_tls_target("https://test.com"));
         assert!(!relaxed_tls_target("https://notlocal.local.example.com"));
         assert!(!relaxed_tls_target("https://matrix.example.com"));
-        assert!(!relaxed_tls_target("https://10.0.0.1"));
+        assert!(!relaxed_tls_target("https://8.8.8.8"));
         assert!(!relaxed_tls_target("not a url"));
         assert!(!relaxed_tls_target(""));
     }

@@ -190,6 +190,8 @@ describe('MatrixVoIPService media layer (SDK v40 契约)', () => {
       }),
       off: vi.fn(),
       hangup: vi.fn(),
+      reject: vi.fn(),
+      state: 'ringing',
       answer: vi.fn().mockResolvedValue(undefined),
       placeCall: vi.fn().mockResolvedValue(undefined),
       setLocalVideoMuted: vi.fn().mockResolvedValue(true),
@@ -236,6 +238,19 @@ describe('MatrixVoIPService media layer (SDK v40 契约)', () => {
     expect(typeof firstArg).toBe('boolean')
   })
 
+  it('placeCall 内部失败（SDK 吞错并触发 error 事件）时 startCall 应抛错并清理失败通话', async () => {
+    const mockCall = makeMockCall('call-fail')
+    mockCall.placeCall.mockImplementationOnce(async () => {
+      mockCall.handlers.get('error')?.(new TypeError("Cannot read properties of undefined (reading 'calls')"))
+    })
+    vi.spyOn(matrixClientService, 'getClient').mockReturnValue(makeClient(mockCall))
+
+    await expect(matrixVoIPService.startCall('!room:example.com', { audio: true, video: false })).rejects.toThrow()
+
+    expect(matrixVoIPService.getCall('call-fail')).toBeUndefined()
+    expect(matrixVoIPService.getActiveCalls().map((c) => c.callId)).not.toContain('call-fail')
+  })
+
   it('startCall 在独立通话窗口客户端尚未就绪时应等待 ready 后再发起邀请', async () => {
     const mockCall = makeMockCall('call-ready')
     const client = makeClient(mockCall)
@@ -260,6 +275,28 @@ describe('MatrixVoIPService media layer (SDK v40 契约)', () => {
 
     expect(mockCall.answer).toHaveBeenCalledTimes(1)
     expect(mockCall.answer).toHaveBeenCalledWith(true, false)
+  })
+
+  it('rejectCall 应调用 SDK 原生 reject() 发送 m.call.reject，而不是 hangup(user_busy)', async () => {
+    const mockCall = makeMockCall('call-1')
+    vi.mocked(matrixClientService.getClient).mockReturnValue(makeClient(mockCall))
+
+    await matrixVoIPService.rejectCall('call-1')
+
+    expect(mockCall.reject).toHaveBeenCalledTimes(1)
+    expect(mockCall.hangup).not.toHaveBeenCalled()
+    expect(matrixVoIPService.getCall('call-1')).toBeUndefined()
+  })
+
+  it('rejectCall 在非 ringing 状态回退到 hangup(user_busy)', async () => {
+    const mockCall = makeMockCall('call-2')
+    mockCall.state = 'invite_sent'
+    vi.mocked(matrixClientService.getClient).mockReturnValue(makeClient(mockCall))
+
+    await matrixVoIPService.rejectCall('call-2')
+
+    expect(mockCall.reject).not.toHaveBeenCalled()
+    expect(mockCall.hangup).toHaveBeenCalledWith('user_busy')
   })
 
   it('feeds_changed 应按 isLocal() 拆分本地预览流与远端流', async () => {

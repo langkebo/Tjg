@@ -1,0 +1,32 @@
+QA-015 主叫拨号回铃音修复与真机回归证据（2027-01-01 19:52-19:58，Android Redmi 2312DRAABC / Android 15 + iPhone 14 / iOS 27.2.1）
+
+问题：语音通话主叫（呼叫端）等待接听期间没有拨号回铃音。
+根因：
+1. 移动端 rtcCall 与桌面 callWindow 均仅在通话状态为 ringing 时播放提示音；
+2. startCall 初始状态为 connecting，SDK 发出 invite_sent 后 resolveCallState 只映射 connected/connecting，invite_sent 返回 null，主叫状态永远到不了 ringing；
+3. useCallRingtone 仅支持单一来电铃声 /sound/tjg_bell.mp3，且总是带振动。
+
+修复：
+- src/services/matrix/media/voipState.ts：resolveCallState 将 invite_sent / ringing 映射为 ringing；
+- src/mobile/composables/useCallRingtone.ts：导出 CALL_RINGTONE_INCOMING_SRC=/sound/tjg_bell.mp3、CALL_RINGTONE_OUTGOING_SRC=/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3；支持 { src, vibrate } 选项；按 src 分别缓存 Audio 与 token 引用计数，互不串源、同源不叠响；
+- src/mobile/views/rtcCall/index.vue：来电传来电铃声 + vibrate=true，去电传拨号回铃音 + vibrate=false；
+- src/views/callWindow/index.vue：桌面 BELL_URL 按 isReceiver 区分来电 /sound/tjg_bell.mp3 与去电 /sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3。
+
+Android 真机验证（新构建 app-universal-debug.apk，testuser2 -> testuser1 私聊「更多」→ 语音 → 语音通话，CDP 注入 window.Audio 探针）：
+- 呼叫页路径 /mobile/rtcCall，文本「testuser1-T15J4 | 正在呼叫...」；
+- 探针日志：
+  {"t":4700,"ev":"new","src":"/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":false,"volume":1}
+  {"t":4701,"ev":"play","src":"http://tauri.localhost/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":true,"volume":0.8}
+  持续等待 25s 以上未出现暂停或 play_err；
+- 点击「取消呼叫」返回聊天页后探针记录：
+  {"t":36229,"ev":"pause","src":"http://tauri.localhost/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","cur":2.707512,"pausedBefore":false}
+  说明回铃音在等待接听期间真实播放（currentTime 已推进至 2.71s 且暂停前 paused=false），取消去电后立即停止并归零。
+
+截图：docs/testing/evidence/2026-12-31/qa015-android-outgoing-ringing.png
+原始探针输出：/tmp/ringtone_android_verify.out、/tmp/ringtone_android_cancel.out（均已于本文件摘录）
+
+iOS 真机验证（新构建 Tjg debug 包，testuser1 -> testuser2 语音通话，XCUITest 点击「更多」→「语音」→「语音通话」→「取消呼叫」，idevicesyslog 采集）：
+- 呼叫页显示「testuser2-LIVE-ISS29 | 正在呼叫...」（截图 qa015-ios-outgoing-ringing.png）；
+- WebKit syslog（元素 5A87B0263D2485FF）：20:35:16.975 `HTMLMediaElement::play`，20:35:20.354 出现 `current time (3.030204) is greater then duration (3.030204), looping`，随后 20:35:23.513、20:35:26.677、20:35:29.828 每 ~3.03s 循环一次（rate 0→1），媒体时长 3.030204s 与指定的 tukuppt_ec483046fcf34117e632c19be64d0672.mp3 完全一致（来电铃声 32s，明显非来电铃声）；
+- 20:35:31 点击「取消呼叫」后循环停止（下一次应在 20:35:32.9 的循环未再出现），媒体元素状态为 Audio, Paused；XCUITest 退出成功（** TEST SUCCEEDED **）。
+- 摘录见 qa015-ios-ring-syslog-excerpt.txt；截图见 qa015-ios-outgoing-ringing.png。

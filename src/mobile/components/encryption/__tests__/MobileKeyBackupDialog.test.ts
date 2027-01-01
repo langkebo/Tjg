@@ -12,6 +12,7 @@ const mockPassphrase = ref('')
 const mockCreateBackup = vi.fn()
 const mockConfirmKeySaved = vi.fn()
 const mockImportFromRecoveryKey = vi.fn()
+const mockImportFromPassphrase = vi.fn()
 const mockReset = vi.fn()
 
 vi.mock('@/composables/encryption/useKeyBackupFlow', () => ({
@@ -27,6 +28,7 @@ vi.mock('@/composables/encryption/useKeyBackupFlow', () => ({
     createBackup: mockCreateBackup,
     confirmKeySaved: mockConfirmKeySaved,
     importFromRecoveryKey: mockImportFromRecoveryKey,
+    importFromPassphrase: mockImportFromPassphrase,
     reset: mockReset
   })
 }))
@@ -170,9 +172,21 @@ describe('MobileKeyBackupDialog', () => {
     mockImportFromRecoveryKey.mockResolvedValue(true)
     const wrapper = createWrapper({ mode: 'restore' })
     ;(wrapper.vm as any).recoveryKeyInput = 'RECOVERY-KEY-123'
-    const buttons = wrapper.findAll('.van-button-stub')
-    await buttons[buttons.length - 1].trigger('click')
+    await wrapper.find('[data-test="restore-recovery-key-submit"]').trigger('click')
     expect(mockImportFromRecoveryKey).toHaveBeenCalledWith('RECOVERY-KEY-123')
+  })
+
+  it('renders passphrase tab and calls importFromPassphrase with exact input', async () => {
+    mockImportFromPassphrase.mockImplementation(() => {
+      mockStep.value = 'success'
+      return Promise.resolve(true)
+    })
+    const wrapper = createWrapper({ mode: 'restore' })
+    expect(wrapper.find('[data-test="restore-passphrase-submit"]').exists()).toBe(true)
+    ;(wrapper.vm as any).passphraseRestoreInput = '  correct horse battery staple  '
+    await wrapper.find('[data-test="restore-passphrase-submit"]').trigger('click')
+    expect(mockImportFromPassphrase).toHaveBeenCalledWith('  correct horse battery staple  ')
+    expect(wrapper.emitted('complete')).toHaveLength(1)
   })
 
   it('emits complete on successful setup', async () => {
@@ -194,8 +208,7 @@ describe('MobileKeyBackupDialog', () => {
     })
     const wrapper = createWrapper({ mode: 'restore' })
     ;(wrapper.vm as any).recoveryKeyInput = 'RECOVERY-KEY-123'
-    const buttons = wrapper.findAll('.van-button-stub')
-    await buttons[buttons.length - 1].trigger('click')
+    await wrapper.find('[data-test="restore-recovery-key-submit"]').trigger('click')
     expect(wrapper.emitted('complete')).toHaveLength(1)
   })
 

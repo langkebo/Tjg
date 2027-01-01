@@ -189,6 +189,11 @@ import {
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import {
+  ensureCrossSigningStored,
+  setupCrossSigningAndStore,
+  toSafeUiErrorMessage
+} from '@/composables/encryption/crossSigningBackupGuards'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixE2EEBootstrapService } from '@/services/matrix/crypto/MatrixE2EEBootstrapService'
@@ -225,7 +230,7 @@ const generatedRecoveryKey = ref<GeneratedSecretStorageKey | null>(null)
 const canProceed = computed(() => {
   if (currentStep.value === 0) return true
   if (stepResult.value === 'success') return true
-  if (currentStep.value === 1 && stepResult.value === 'idle' && currentPassword.value.trim()) return true
+  if (currentStep.value === 1 && stepResult.value === 'idle' && currentPassword.value) return true
   if (currentStep.value === 2 && stepResult.value === 'idle') return true
   if (currentStep.value === 3 && stepResult.value === 'idle') return true
   return false
@@ -319,12 +324,12 @@ async function runCrossSigningSetup() {
   stepResult.value = 'idle'
   stepError.value = ''
   try {
-    await cryptoSDKAdapter.setupCrossSigning({ password: currentPassword.value.trim() })
+    await setupCrossSigningAndStore('E2EEBootstrapWizard', currentPassword.value)
     stepResult.value = 'success'
     showFeedback(t('encryption.bootstrap.cross_signing_success'), 'success')
   } catch (err: unknown) {
     logger.error('Cross signing setup failed:', err)
-    stepError.value = err instanceof Error ? err.message : String(err)
+    stepError.value = toSafeUiErrorMessage(err, t('encryption.bootstrap.cross_signing_failed'))
     stepResult.value = 'error'
     showFeedback(t('encryption.bootstrap.cross_signing_failed'), 'error')
   } finally {
@@ -343,14 +348,15 @@ async function runKeyBackupSetup() {
       generatedRecoveryKey.value = recoveryKeyResult
     }
     await cryptoSDKAdapter.setupKeyBackupWithOptions({
-      password: currentPassword.value.trim(),
+      password: currentPassword.value,
       generatedKey: generatedRecoveryKey.value
     })
+    await ensureCrossSigningStored(t('encryption.cross_signing.recovery_setup_required'))
     stepResult.value = 'success'
     showFeedback(t('encryption.bootstrap.key_backup_success'), 'success')
   } catch (err: unknown) {
     logger.error('Key backup setup failed:', err)
-    stepError.value = err instanceof Error ? err.message : String(err)
+    stepError.value = toSafeUiErrorMessage(err, t('encryption.bootstrap.key_backup_failed'))
     stepResult.value = 'error'
     showFeedback(t('encryption.bootstrap.key_backup_failed'), 'error')
   } finally {
@@ -363,12 +369,12 @@ async function runSecureBackupSetup() {
   stepResult.value = 'idle'
   stepError.value = ''
   try {
-    await matrixCryptoService.createSecureBackup(currentPassword.value.trim())
+    await matrixCryptoService.createSecureBackup(currentPassword.value)
     stepResult.value = 'success'
     showFeedback(t('encryption.bootstrap.secure_backup_success'), 'success')
   } catch (err: unknown) {
     logger.error('Secure backup setup failed:', err)
-    stepError.value = err instanceof Error ? err.message : String(err)
+    stepError.value = toSafeUiErrorMessage(err, t('encryption.bootstrap.secure_backup_failed'))
     stepResult.value = 'error'
     showFeedback(t('encryption.bootstrap.secure_backup_failed'), 'error')
   } finally {
@@ -393,7 +399,7 @@ async function runVerification() {
     }
   } catch (err: unknown) {
     logger.error('Verification failed:', err)
-    stepError.value = err instanceof Error ? err.message : String(err)
+    stepError.value = toSafeUiErrorMessage(err, t('encryption.bootstrap.verification_failed'))
     stepResult.value = 'error'
   } finally {
     stepLoading.value = false
@@ -403,9 +409,7 @@ async function runVerification() {
 watch(
   () => props.show,
   (val) => {
-    if (!val) {
-      resetState()
-    }
+    if (!val) resetState()
   }
 )
 </script>

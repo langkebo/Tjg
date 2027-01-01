@@ -4,8 +4,13 @@ import { matrixClientService } from '../../MatrixClientService'
 import { cryptoSDKAdapter } from '../CryptoSDKAdapter'
 
 // 使用 vi.hoisted 创建 logSpy，确保在 vi.mock 工厂执行前就已存在
-const { logSpy } = vi.hoisted(() => ({
-  logSpy: vi.fn()
+const { logSpy, safeGetMock } = vi.hoisted(() => ({
+  logSpy: vi.fn(),
+  safeGetMock: vi.fn()
+}))
+
+vi.mock('../../MatrixRequestHelper', () => ({
+  safeGet: safeGetMock
 }))
 
 // Mock Logger，使 error 方法指向 logSpy 以便断言 catch 块是否记录日志
@@ -479,6 +484,15 @@ describe('CryptoSDKAdapter', () => {
 
     beforeEach(() => {
       logSpy.mockClear()
+      safeGetMock.mockReset()
+      safeGetMock.mockResolvedValue(null)
+      mockClient.getAccountDataFromServer = vi.fn(async (type: string) => {
+        if (type === 'm.secret_storage.default_key') return { key: 'test-key-id' }
+        if (type === 'm.secret_storage.key.test-key-id') {
+          return { algorithm: 'm.secret_storage.v1.aes-hmac-sha2', iv: 'iv', mac: 'mac' }
+        }
+        return { encrypted: {} }
+      })
     })
 
     it('should generate random key + bootstrapSecretStorage when no input (generate mode)', async () => {
@@ -498,11 +512,15 @@ describe('CryptoSDKAdapter', () => {
       await vi.waitFor(() => {
         expect(mockCrypto.bootstrapSecretStorage).toHaveBeenCalledTimes(1)
       })
-      expect(mockCrypto.bootstrapSecretStorage).toHaveBeenCalledWith({
-        setupNewSecretStorage: false,
-        setupNewKeyBackup: false,
-        waitForAccountDataEcho: false
-      })
+      expect(mockCrypto.bootstrapSecretStorage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          setupNewSecretStorage: true,
+          setupNewKeyBackup: false,
+          waitForAccountDataEcho: false,
+          accountDataEchoTimeoutMs: 10_000,
+          createSecretStorageKey: expect.any(Function)
+        })
+      )
 
       // 验证：后台 resetKeyBackup 被调用（fire-and-forget，需等待微任务完成）
       await vi.waitFor(() => {
@@ -560,6 +578,7 @@ describe('CryptoSDKAdapter', () => {
       const mockCrypto = createMockCrypto()
       mockCrypto.bootstrapSecretStorage = vi.fn().mockRejectedValue(new Error('Server error'))
       mockClient.getCrypto = vi.fn(() => mockCrypto)
+      mockClient.getAccountDataFromServer = vi.fn().mockResolvedValue(null)
 
       await expect(cryptoSDKAdapter.setupKeyBackupWithOptions()).rejects.toThrow(/未能确认落到服务端/)
       // 密钥没就绪就不该建备份版本，更不能把密钥交给用户
@@ -568,21 +587,12 @@ describe('CryptoSDKAdapter', () => {
 
     it('continues when bootstrapSecretStorage fails but the key is already on the server', async () => {
       const mockCrypto = createMockCrypto()
-      // sliding sync 下 sync echo 超时很常见：REST 已上传时仍应继续
+      // SDK 内部注册可能因 sync echo 超时而 reject，但只要服务端已有 default_key 与描述就继续
       mockCrypto.bootstrapSecretStorage = vi.fn().mockRejectedValue(new Error('sync echo timeout'))
       mockClient.getCrypto = vi.fn(() => mockCrypto)
-      const uploaded: { defaultKey: { key?: string } | null } = { defaultKey: null }
-      mockClient.setAccountDataRaw = vi.fn(async (type: string, content: unknown) => {
-        if (type === 'm.secret_storage.default_key') uploaded.defaultKey = content as { key?: string }
-        return {}
-      })
-      mockClient.getAccountDataFromServer = vi.fn(async (type: string) =>
-        type === 'm.secret_storage.default_key' ? uploaded.defaultKey : { encrypted: {} }
-      )
 
       const result = await cryptoSDKAdapter.setupKeyBackupWithOptions()
       expect(result).toBe(mockEncodedKey)
-      expect(uploaded.defaultKey?.key).toMatch(/^[0-9a-f]{32}$/)
       expect(mockCrypto.resetKeyBackup).toHaveBeenCalled()
     })
 

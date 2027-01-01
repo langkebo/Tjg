@@ -18,6 +18,10 @@
     "title_keys_lost": "Cross-signing private keys are lost, so this device cannot verify devices",
     "desc_keys_lost": "The server still has old cross-signing public keys, but the private keys are in neither this device nor secret storage. Enter your account password to reset cross-signing; the old keys are rotated and existing trust must be rebuilt.",
     "action_reset": "Reset cross-signing",
+    "title_restore_available": "Cross-signing private keys can be restored",
+    "desc_restore_available": "Your cross-signing private keys are stored in secret storage (4S), but not yet restored on this device. Restore them before verifying devices; resetting is not needed.",
+    "action_restore": "Restore cross-signing",
+    "collapsed_restore_available": "Cross-signing private keys can be restored. Click to expand.",
     "collapsed": "{count} unverified device(s) in this room. Click to expand."
   }
 }

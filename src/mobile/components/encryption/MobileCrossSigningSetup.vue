@@ -4,7 +4,7 @@
     :title="dialogTitle"
     :show-cancel-button="false"
     :show-confirm-button="false"
-    :close-on-click-overlay="!loading"
+    :close-on-click-overlay="!loading && !needsSecurityKey"
     @closed="handleClosed">
     <div class="px-4 py-4">
       <!-- intro：说明 + 密码（UIA m.login.password） -->
@@ -55,7 +55,7 @@
           @click="handleFinishRecoverySetup">
           {{ t('mobile_cross_signing.finish_recovery') }}
         </van-button>
-        <van-button block :type="needsSecurityKey ? 'default' : 'primary'" @click="visible = false">
+        <van-button v-else block type="primary" @click="visible = false">
           {{ t('common.done') }}
         </van-button>
       </div>
@@ -75,7 +75,9 @@
 import { showToast } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toSafeUiErrorMessage } from '@/composables/encryption/uiErrorMessage'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
+import type { StoreCrossSigningKeysResult } from '@/services/matrix/crypto/cryptoAdapterTypes'
 import { useEncryptionStore } from '@/stores/domains/settings/encryption'
 import { createLogger } from '@/utils/Logger'
 
@@ -170,15 +172,14 @@ function formatError(err: unknown): string {
   if (/M_FORBIDDEN|invalid password|unauthori[sz]ed|\b401\b/i.test(message)) {
     return t('mobile_cross_signing.wrong_password')
   }
-  const generic = t('mobile_cross_signing.failed')
-  return message ? `${generic}: ${message}` : generic
+  return toSafeUiErrorMessage(err, t('mobile_cross_signing.failed'))
 }
 
 async function handleSubmit(): Promise<void> {
   if (loading.value) return
 
-  const trimmed = password.value.trim()
-  if (!trimmed) {
+  const inputPassword = password.value
+  if (!inputPassword) {
     errorMessage.value = t('mobile_cross_signing.password_required')
     step.value = 'error'
     return
@@ -188,17 +189,25 @@ async function handleSubmit(): Promise<void> {
   try {
     // reset 模式必须让 SDK 重建并上传新的交叉签名密钥，否则旧私钥丢失时只是空跑
     await cryptoSDKAdapter.setupCrossSigning({
-      password: trimmed,
+      password: inputPassword,
       ...(isReset.value ? { setupNewCrossSigning: true } : {})
     })
     // 成功即清空，避免密码在组件生命周期内残留
     password.value = ''
 
-    // 状态必须重新读：needsSecurityKey 决定「只差最后一步」的提示是否出现
-    const status = await cryptoSDKAdapter.getCrossSigningStatus()
-    needsSecurityKey.value = !status.privateKeysInSecretStorage
+    // 创建/重置成功后立即强制补存 4S；写入失败或 4S 未建立时保持「需要安全密钥」状态
+    let storeResult: StoreCrossSigningKeysResult = 'failed'
+    try {
+      storeResult = await encryptionStore.storeCrossSigningKeysInSecretStorage()
+    } catch (err) {
+      logger.error('storeCrossSigningKeysInSecretStorage failed:', err)
+    }
+    needsSecurityKey.value = storeResult !== 'stored' && storeResult !== 'already-stored'
     step.value = 'success'
     emit('completed')
+    if (storeResult === 'needs-setup') {
+      emit('needs-security-key')
+    }
   } catch (err) {
     logger.error('setupCrossSigning failed:', err)
     errorMessage.value = formatError(err)

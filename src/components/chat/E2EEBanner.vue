@@ -23,6 +23,14 @@
         {{ t('e2ee.unverified.action_reset') }}
       </button>
       <button
+        v-else-if="crossSigningRestoreAvailable"
+        type="button"
+        class="e2ee-notice__action e2ee-notice__action--primary"
+        data-testid="e2ee-notice-restore-cross-signing"
+        @click="emit('restoreCrossSigning')">
+        {{ t('e2ee.unverified.action_restore') }}
+      </button>
+      <button
         v-else-if="status === 'failed'"
         type="button"
         class="e2ee-notice__action e2ee-notice__action--primary"
@@ -126,6 +134,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   manageDevices: []
   resetCrossSigning: []
+  restoreCrossSigning: []
 }>()
 
 const { isRoomEncrypted, getCrossSigningStatus } = useEncryption()
@@ -136,6 +145,8 @@ const isEncrypted = ref(false)
 /** 交叉签名健康状态（O-6）：公钥存在但私钥丢失时提示重置，而不是笼统说「未验证」 */
 const crossSigningState = ref<CrossSigningState>('unknown')
 const crossSigningKeysLost = computed(() => isCrossSigningKeysLost(crossSigningState.value))
+const crossSigningRestoreAvailable = computed(() => crossSigningState.value === 'restore-available')
+const crossSigningIssue = computed(() => crossSigningKeysLost.value || crossSigningRestoreAvailable.value)
 const dismissed = ref(false)
 /**
  * 未验证设备提示折叠状态按房间持久化：折叠后仍保留紧凑的安全提示，
@@ -148,14 +159,15 @@ const STORAGE_KEY = computed(() => `tjg-e2ee-banner-dismissed-${props.roomId}`)
 
 const hasUnverified = computed(() => status.value === 'ready' && (unverifiedCount.value ?? 0) > 0)
 const noticeVisible = computed(
-  () => !noticeCollapsed.value && (hasUnverified.value || status.value === 'failed' || crossSigningKeysLost.value)
+  () => !noticeCollapsed.value && (hasUnverified.value || status.value === 'failed' || crossSigningIssue.value)
 )
 const collapsedNoticeVisible = computed(
-  () => noticeCollapsed.value && (hasUnverified.value || status.value === 'failed' || crossSigningKeysLost.value)
+  () => noticeCollapsed.value && (hasUnverified.value || status.value === 'failed' || crossSigningIssue.value)
 )
 const showBanner = computed(() => !dismissed.value)
 
 const noticeTitle = computed(() => {
+  if (crossSigningRestoreAvailable.value) return t('e2ee.unverified.title_restore_available')
   if (crossSigningKeysLost.value) return t('e2ee.unverified.title_keys_lost')
   if (status.value === 'failed') return t('e2ee.unverified.query_failed_title')
   if ((unverifiedBreakdown.value?.currentDeviceCount ?? 0) > 0) return t('e2ee.unverified.title_self')
@@ -163,7 +175,7 @@ const noticeTitle = computed(() => {
 })
 
 const breakdownText = computed(() => {
-  if (crossSigningKeysLost.value) return ''
+  if (crossSigningIssue.value) return ''
   if (status.value !== 'ready' || !unverifiedBreakdown.value) return ''
   const breakdown = unverifiedBreakdown.value
   return t('e2ee.unverified.breakdown', {
@@ -174,6 +186,7 @@ const breakdownText = computed(() => {
 })
 
 const noticeDesc = computed(() => {
+  if (crossSigningRestoreAvailable.value) return t('e2ee.unverified.desc_restore_available')
   if (crossSigningKeysLost.value) return t('e2ee.unverified.desc_keys_lost')
   if (status.value === 'failed') return t('e2ee.unverified.query_failed_desc')
   if (strictActive.value) {
@@ -183,6 +196,7 @@ const noticeDesc = computed(() => {
 })
 
 const collapsedLabel = computed(() => {
+  if (crossSigningRestoreAvailable.value) return t('e2ee.unverified.collapsed_restore_available')
   if (crossSigningKeysLost.value) return t('e2ee.unverified.title_keys_lost')
   if (status.value === 'failed') return t('e2ee.unverified.query_failed_title')
   return t('e2ee.unverified.collapsed', { count: unverifiedCount.value ?? 0 })

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
+import { toSafeUiErrorMessage } from '@/composables/encryption/uiErrorMessage'
 import { useBackupDeleteWithUia } from '@/composables/encryption/useBackupDeleteWithUia'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import matrixCryptoService from '@/services/matrix/crypto/MatrixCryptoService'
@@ -151,6 +152,33 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     }
   }
 
+  const importFromPassphrase = async (passphraseInput: string): Promise<boolean> => {
+    if (loading.value) return false
+    loading.value = true
+    step.value = 'restore'
+    errorMessage.value = null
+    try {
+      const result = await cryptoSDKAdapter.restoreFromBackupWithPassphrase(passphraseInput)
+      lastImportResult.value = { count: result.imported, failed: 0, total: result.total }
+      step.value = 'success'
+      showFeedback(
+        t('encryption.backup.restore_success', { imported: result.imported, total: result.total }),
+        'success'
+      )
+      return true
+    } catch (err) {
+      logger.error('importFromPassphrase failed', err)
+      const message = toSafeUiErrorMessage(err, t('encryption.backup.failed'))
+
+      errorMessage.value = message
+      step.value = 'error'
+      showFeedback(message, 'error')
+      return false
+    } finally {
+      loading.value = false
+    }
+  }
+
   // 删除备份版本可能触发 UIA：成功后刷新状态并提示，需要认证时由 UI 渲染密码弹窗
   const { uiaDialogVisible, uiaPassword, uiaSubmitting, requestDelete, confirmUia, cancelUia } = useBackupDeleteWithUia(
     {
@@ -206,6 +234,7 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     confirmKeySaved,
     restoreFromBackup,
     importFromRecoveryKey,
+    importFromPassphrase,
     deleteBackupVersion,
     uiaDialogVisible,
     uiaPassword,

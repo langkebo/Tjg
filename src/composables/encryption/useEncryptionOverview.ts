@@ -19,8 +19,10 @@ export function useEncryptionOverview() {
   const serverBackupExists = toRef(store, 'serverBackupExists')
   const serverBackupVersion = toRef(store, 'serverBackupVersion')
   const crossSigningSetup = toRef(store, 'crossSigningSetup')
+  const crossSigningKeysLocalOnly = toRef(store, 'crossSigningKeysLocalOnly')
   const crossSigningState = toRef(store, 'crossSigningState')
   const crossSigningKeysLost = toRef(store, 'crossSigningKeysLost')
+  const crossSigningRestoreAvailable = toRef(store, 'crossSigningRestoreAvailable')
   const needsRotation = toRef(store, 'needsRotation')
   const e2eeFullySetup = toRef(store, 'e2eeFullySetup')
   const loading = toRef(store, 'loading')
@@ -72,8 +74,10 @@ export function useEncryptionOverview() {
     serverBackupExists,
     serverBackupVersion,
     crossSigningSetup,
+    crossSigningKeysLocalOnly,
     crossSigningState,
     crossSigningKeysLost,
+    crossSigningRestoreAvailable,
     needsRotation,
     e2eeFullySetup,
     loading,

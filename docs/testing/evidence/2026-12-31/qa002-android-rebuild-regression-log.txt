@@ -1,0 +1,7 @@
+# QA-002 Android 重建包回归日志摘录（2027-01-01 05:04-05:06 Asia/Shanghai）
+# 重建包：app-universal-debug.apk 04:56（含 loginServerEndpoint 修复，VITE_HOMESERVER_URL=https://127.0.0.1:9443, VITE_IDENTITY_SERVER_URL=http://127.0.0.1:8008）
+[2027-01-01][05:04:33][ERROR][2026-12-31T21:04:33.065Z] [ERROR] [MatrixClient] 登录失败: _d.POST /login failed: fetch failed: undefined
+[2027-01-01][05:04:33][ERROR][2026-12-31T21:04:33.070Z] [ERROR] [MatrixStore] 登录失败: _d.POST /login failed: fetch failed: undefined
+[2027-01-01][05:04:33][ERROR][2026-12-31T21:04:33.075Z] [ERROR] [SessionLoginService] 密码登录失败: Error: _d.POST /login failed: fetch failed: undefined
+[2027-01-01][05:05:54][INFO][2026-12-31T21:05:54.549Z] [INFO] [SyncManager] Sliding Sync created (network=4g, rooms=30, timeline=5, timeout=25000ms, homeserver=https://127.0.0.1:9443)
+# 结果：05:04:33 首次提交因宿主 TCP 代理未启动 fetch failed；代理恢复后重试提交成功（05:05:54 Sliding Sync created），进入 /mobile/message，localStorage hs=https://127.0.0.1:9443, identity=null，日志无 Insecure idBaseUrl

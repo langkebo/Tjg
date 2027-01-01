@@ -80,37 +80,11 @@
             @click="showDehydratedDevice = true" />
         </van-cell-group>
 
-        <!-- 交叉签名状态 -->
-        <van-cell-group :title="t('setting.encryption.cross_signing_section')" inset>
-          <van-cell :title="t('setting.encryption.cross_signing_status')">
-            <template #right-icon>
-              <van-tag
-                :type="crossSigningConfigured ? 'success' : crossSigningKeysLost ? 'danger' : 'warning'"
-                size="medium">
-                {{
-                  crossSigningConfigured
-                    ? t('setting.encryption.cross_signing_configured')
-                    : crossSigningKeysLost
-                      ? t('setting.encryption.cross_signing_keys_lost_tag')
-                      : t('setting.encryption.cross_signing_not_setup')
-                }}
-              </van-tag>
-            </template>
-          </van-cell>
-          <!-- O-6：公钥存在但本机/4S 无私钥：直达密码重置交叉签名流程 -->
-          <van-cell
-            v-if="crossSigningKeysLost"
-            :title="t('setting.encryption.cross_signing_reset_action')"
-            :label="t('setting.encryption.cross_signing_keys_lost_desc')"
-            is-link
-            @click="handleSetupCrossSigning" />
-          <van-cell
-            v-else-if="!crossSigningConfigured"
-            :title="t('setting.encryption.cross_signing_setup')"
-            :label="t('setting.encryption.cross_signing_not_setup_desc')"
-            is-link
-            @click="handleSetupCrossSigning" />
-        </van-cell-group>
+        <!-- 交叉签名状态（含 keys-lost / restore-available 入口） -->
+        <MobileCrossSigningSection
+          @setup="handleSetupCrossSigning"
+          @restore="handleRestoreCrossSigning"
+          @completed="handleCrossSigningCompleted" />
 
         <!-- 安全密钥（SSSS 恢复密钥）入口：方案 4.2 -->
         <van-cell-group :title="t('mobile_security_key.title')" inset>
@@ -207,12 +181,14 @@ import { useEncryptionSettings } from '@/composables/encryption/useEncryptionSet
 import { useKeyBackupFlow } from '@/composables/encryption/useKeyBackupFlow'
 import AutoFixHeightPage from '@/mobile/components/chat-room/AutoFixHeightPage.vue'
 import HeaderBar from '@/mobile/components/chat-room/HeaderBar.vue'
+import MobileCrossSigningSection from '@/mobile/components/encryption/MobileCrossSigningSection.vue'
 import MobileCrossSigningSetup from '@/mobile/components/encryption/MobileCrossSigningSetup.vue'
 import MobileDehydratedDeviceDialog from '@/mobile/components/encryption/MobileDehydratedDeviceDialog.vue'
 import MobileDeviceTrustManager from '@/mobile/components/encryption/MobileDeviceTrustManager.vue'
 import MobileDeviceVerifyDialog from '@/mobile/components/encryption/MobileDeviceVerifyDialog.vue'
 import MobileKeyBackupDialog from '@/mobile/components/encryption/MobileKeyBackupDialog.vue'
 import MobileUiaPasswordDialog from '@/mobile/components/encryption/MobileUiaPasswordDialog.vue'
+import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import MobileCryptoPreferenceCells from './components/MobileCryptoPreferenceCells.vue'
 import EncryptionDeviceDetailSheet from './EncryptionDeviceDetailSheet.vue'
 import EncryptionDeviceSection from './EncryptionDeviceSection.vue'
@@ -231,8 +207,8 @@ const {
   backupEnabled,
   backupVersion,
   serverBackupExists,
-  securityKeyEstablished: crossSigningConfigured,
   crossSigningKeysLost,
+  crossSigningRestoreAvailable,
   loadOverview,
   refreshBackup,
   devicesLoading: loading,
@@ -266,7 +242,19 @@ const showCrossSigningSetup = ref(false)
  */
 function handleSetupCrossSigning() {
   showDeviceTrustManager.value = false
+  if (crossSigningRestoreAvailable.value) {
+    void handleRestoreCrossSigning()
+    return
+  }
   showCrossSigningSetup.value = true
+}
+
+/** 4S 已存私钥但本机未恢复：先恢复，禁止把用户导向会覆盖身份的创建/重置流程 */
+async function handleRestoreCrossSigning() {
+  const result = await cryptoSDKAdapter.restoreCrossSigningFromSecretStorage()
+  const restored = result === 'restored'
+  showToast(restored ? t('encryption.cross_signing.restore_success') : t('encryption.cross_signing.restore_failed'))
+  if (restored) await handleCrossSigningCompleted()
 }
 
 // 交叉签名建立后重算结论，避免把过期的「全红」设备列表留在界面上

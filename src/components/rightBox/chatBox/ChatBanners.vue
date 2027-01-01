@@ -49,7 +49,8 @@
     :key="currentRoomId"
     :room-id="currentRoomId"
     @manage-devices="handleManageDevices"
-    @reset-cross-signing="handleSetupCrossSigning" />
+    @reset-cross-signing="handleSetupCrossSigning"
+    @restore-cross-signing="handleSetupCrossSigning" />
 
   <DeviceTrustManager
     v-if="showDeviceManager"

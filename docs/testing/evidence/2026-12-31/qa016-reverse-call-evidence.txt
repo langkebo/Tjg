@@ -1,0 +1,28 @@
+QA-016 补充验证：iOS 主叫(testuser1) → Android 被叫(testuser2) 语音通话全链路
+时间：2027-01-01 20:5x，iPhone 14 iOS 27.2.1 + Redmi 2312DRAABC Android 15
+
+iOS XCUITest 日志摘录：
+IOS_TAPPED_VOICE_CALL
+                          StaticText, 0x118fbb980, {{161.0, 475.0}, {68.0, 21.0}}, label: '正在呼叫...', value: 正在呼叫..., Focused
+IOS_CONNECTED=true hangup=true
+                          StaticText, 0x118fba080, {{174.0, 434.0}, {42.0, 21.0}}, label: '通话中', value: 通话中, Focused
+                          StaticText, 0x118fbb200, {{174.0, 434.0}, {42.0, 21.0}}, label: '通话中', value: 通话中, Focused
+IOS_TAPPED_HANGUP
+** TEST SUCCEEDED **
+
+Android CDP 脚本输出摘录：
+FOUND_INCOMING /mobile/chatRoom/chatMain/!8fPJGlrb5khDITnOq7wNaEDugYGXujN6U1mX1ElzwO0 testuser1|交叉签名私钥丢失，本机无法验证设备|服务端仍有旧的交叉签名公钥，但本机与密钥存储中都没有私钥。请输入账号密码重置交叉签名；旧密钥会被轮换，既有信任需要重建。|重置交叉签名|开始讨论串|以下为新消息|开始讨论串|开始讨论串|开始讨论串|开始讨论串|2 分钟前|开始讨论串|7 分钟前|开始讨论串|18:57|IOS-AUDIO-TEST-185746|开始讨论串|开始讨论串|密钥备份未开启，换设备后将无法解密历史消息|testuser1-T15J4
+AFTER_FLOAT_ANSWER /mobile/rtcCall [ '拒绝', '接听' ]
+TAPPED_FULL_ANSWER
+IN_CALL /mobile/rtcCall testuser1-T15J4|通话中
+MEDIA [{"tag":"AUDIO","cls":"remote-audio","paused":false,"muted":false,"cur":0.06,"hasStream":true}]
+ANDROID_ENDED /mobile/chatRoom/chatMain/!8fPJGlrb5khDITnOq7wNaEDugYGXujN6U1mX1ElzwO0 testuser1|交叉签名私钥丢失，本机无法验证设备|服务端仍有旧的交叉签名公钥，但本机与密钥存储中都没有私钥。请输入账号密码重置交叉签名；旧密钥会被轮换，既有信任需要重建。|重置交叉签名|18:57|IOS-AUDIO-TEST-185746|开始讨论串|8 分钟前|开始讨论串|3 分钟前|开始讨论串|开始讨论串|开始讨论串|开始讨论串|开始讨论串|开始讨论串|开始讨论串|以下为新消息|开始讨论串|开始讨论串|密钥备份未开启，换设备后将无法解密历史消息
+
+结论：iOS 主叫成功进入正在呼叫并接通；Android 来电浮层点击接听进入全屏呼叫页，再点接听后双方进入通话中，Android remote-audio 绑定远端流且 paused=false 播放；iOS 点击挂断后 Android 退出呼叫页返回聊天室。
+
+同轮安全/性能补充采集（Android）：
+- logcat 4000 行内应用日志敏感词命中数：0（仅统计数量，不输出值）
+- localStorage 键元数据：无 access_token/refresh_token/password 明文命中；setting 中 lockScreen.passwordHash、secretChat.passwordHash 长度均为 0（空值，非明文密码）；sessionStorage 为空，cookie 数量 0
+- 运行时权限：CAMERA/RECORD_AUDIO/POST_NOTIFICATIONS 已授予（通话与通知必需）；ACCESS_FINE/COARSE_LOCATION 未授予（按需申请）
+- 冷启动：com.tjg.app/.MainActivity TotalTime=1009ms WaitTime=1027ms（debug 包）
+- 内存：dumpsys meminfo TOTAL PSS=317305 KB，TOTAL RSS=511833 KB（debug 包，处于聊天室）

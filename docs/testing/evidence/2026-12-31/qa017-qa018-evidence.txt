@@ -1,0 +1,24 @@
+QA-017 / QA-018 真机补充测试（2027-01-01 晚）
+设备：Redmi 2312DRAABC（Android 15，testuser2，debug 包） + iPhone 14（iOS 27.2.1，testuser1）
+
+一、QA-017 Android 拒绝麦克风权限后发起语音通话的降级提示（已修复并验证）
+1. 复现（旧包，修复前）：撤销 RECORD_AUDIO 后从私聊「更多 → 语音 → 语音通话」发起呼叫，系统弹出麦克风授权弹窗（qa017-android-permission-prompt.png）；点击「拒绝/拒绝且不再询问」后页面提示「通话出现错误，已结束」通用文案，没有指向系统设置的权限引导。
+2. 根因：SDK 在 getUserMedia 被拒后通过异步 call 'error' 事件上报，错误对象未写入通话状态；页面 watch(state==='error') 只能回退到 voip.errors.call_failed；且权限拒绝时错误对象 name 可能丢失。
+3. 修复：
+   - MatrixVoIPService error 回调记录 `callInfo.lastError`，useVoIPCallFlow 在 state=error 时同步为 lastError；
+   - rtcCall/index.vue 抽 `showCallErrorDialog`，state=error 与 startCall 返回 false 共用同一弹窗任务，优先 `showMediaErrorDialog`（按错误分类展示权限/设备引导），非媒体错误才回退通用文案，避免重复弹窗；
+   - mediaError.ts classifyMediaError 增加按 message 兜底识别（NotAllowed/Permission denied/Permission dismissed 等）。
+4. 验证（新 debug 包，本机 20:56 构建安装）：
+   - RECORD_AUDIO 处于 denied（dumpsys 确认 granted=false），发起语音通话 → 系统授权弹窗 → 点击「拒绝且不再询问」→ 应用展示「麦克风权限被拒绝 / 请在系统设置中允许麦克风权限后重试 / 关闭」（qa017-android-permission-guide.png）；点击关闭后回到聊天室（/mobile/chatRoom/chatMain/!8fPJGlrb5khDITnOq7wNaEDUGYGXujN6U1mX1ElzwO0）。
+   - 单元测试：rtcCallState.test.ts（新增 resolveCallState invite_sent/ringing→ringing、消息兜底分类、权限引导弹窗用例）、index.test.ts、useVoIPCallFlow.test.ts 全部通过；vue-tsc --noEmit 通过；check:ratchet 通过。
+   - 测试后已恢复 RECORD_AUDIO 授权（pm grant）。
+
+二、QA-018 Android 后台来电无来电通知（新发现，未闭环，P2）
+1. 复现步骤：
+   - Android（testuser2）App 在线后按 Home 切到后台（顶部常驻通知「天机阁正在运行 / 保持后台消息同步，及时接收新消息」）；
+   - iOS（testuser1）在私聊中「更多 → 语音 → 语音通话」呼叫 testuser2，主叫页保持「正在呼叫...」约 18s（XCUITest 日志 IOS_TAPPED_VOICE_CALL → IOS_CANCELLED，测试退出 0）；
+   - Android 下拉通知栏与 `dumpsys notification --noredact` 检查：仅存在 com.tjg.app 常驻前台服务通知（id=10087「天机阁正在运行」），无任何来电通知/横幅/铃声振动提示（qa018-android-bg-no-call-notification.png）；Android 进程 pid 仍在运行（23436）。
+2. 影响：应用退后台或锁屏时，被叫用户看不到/听不到来电，直接漏接；前台来电浮层/来电页功能正常（QA-007/008/016 已证）。
+3. 原因分析（代码检索）：来电仅通过 SDK `Call.incoming` → `MatrixVoIPService.handleIncomingCall` → `incomingCallCallback`（前端路由/浮层）驱动，移动端未接入原生通知（NotificationCompat 来电通知 + 全屏 Intent/铃声）或后台保活呼叫通道；App 在后台时该链路的 UI 与提示音不可见。
+4. 建议修复方案（待排期）：在 Android 原生/插件层为 `m.call.invite` 增加来电通知（高优先级 channel + 铃声/振动 + 全屏 Intent，接听/拒接 Action 直达 `answerCall/rejectCall`），iOS 侧对应接入 CallKit/本地通知；同时补充后台/锁屏来电真机回归用例。
+5. 当前状态：未修复，已记录台账待跟进。

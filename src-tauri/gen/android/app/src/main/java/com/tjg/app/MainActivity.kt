@@ -11,6 +11,9 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     appWebView = webView
+    // 消息提示音/来电铃声由 JS 在收到事件时播放，没有用户手势也必须允许出声；
+    // WebView 默认 mediaPlaybackRequiresUserGesture=true 会直接拒绝 play()。
+    webView.settings.mediaPlaybackRequiresUserGesture = false
   }
 
   override fun onPause() {

@@ -1,0 +1,5 @@
+530:[2027-01-01][00:55:17][INFO][tjg_app_lib::utils::client_mtls] client mTLS identity imported to system secure storage (credential_id=default, sha256=88476f1882a01b4043ddb87843d2a2e9e1a0a4ced033706ab32f08ff725d8541)
+531:[2027-01-01][00:55:17][WARN][tjg_app_lib::utils::client_mtls] client mTLS public-config.json not found; using legacy dev configuration
+532:[2027-01-01][00:55:17][INFO][tjg_app_lib::utils::client_mtls] client mTLS enabled from system secure storage (credential=legacy-dev) for 1 allowed host(s): 10.168.1.231
+535:[2027-01-01][00:55:18][WARN][tjg_app_lib::utils::client_mtls] client mTLS public-config.json not found; using legacy dev configuration
+536:[2027-01-01][00:55:18][INFO][tjg_app_lib::utils::client_mtls] client mTLS enabled from system secure storage (credential=legacy-dev) for 1 allowed host(s): 10.168.1.231:9443

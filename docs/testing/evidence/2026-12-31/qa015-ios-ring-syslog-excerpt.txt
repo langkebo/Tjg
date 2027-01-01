@@ -1,0 +1,32 @@
+iOS 真机 syslog 摘录（testuser1 -> testuser2 语音通话，主叫等待接听，元素 5A87B0263D2485FF）
+Jan  1 20:35:16.975546 Tjg(WebKit)[842] <Info>: WebContent[880]: HTMLMediaElement::play(5A87B0263D2485FF) (DOM)
+Jan  1 20:35:20.354286 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:20.354553 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerTimeChanged(5A87B0263D2485FF) current time (3.030204) is greater then duration (3.030204), looping
+Jan  1 20:35:20.359724 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:20.382032 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:20.383124 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:20.396520 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 1.000000
+Jan  1 20:35:23.513076 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:23.513195 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerTimeChanged(5A87B0263D2485FF) current time (3.030204) is greater then duration (3.030204), looping
+Jan  1 20:35:23.513323 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:23.532861 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:23.532910 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:23.554463 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 1.000000
+Jan  1 20:35:26.677073 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:26.677482 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerTimeChanged(5A87B0263D2485FF) current time (3.030204) is greater then duration (3.030204), looping
+Jan  1 20:35:26.680177 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:26.690923 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:26.692389 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:26.709183 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 1.000000
+Jan  1 20:35:29.828073 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:29.829109 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerTimeChanged(5A87B0263D2485FF) current time (3.030204) is greater then duration (3.030204), looping
+Jan  1 20:35:29.834813 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:29.840290 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:29.840321 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 0.000000
+Jan  1 20:35:29.859763 Tjg(WebKit)[842] <Notice>: WebContent[880]: HTMLMediaElement::mediaPlayerRateChanged(5A87B0263D2485FF) rate: 1.000000
+Jan  1 20:35:31.121855 Tjg(WebKit)[842] <Notice>: WebContent[880] HTMLMediaElement::setWirelessPlaybackTarget(5A87B0263D2485FF) true
+Jan  1 20:35:31.153873 Tjg(WebKit)[842] <Notice>: WebContent[880] HTMLMediaElement::setWirelessPlaybackTarget(5A87B0263D2485FF) true
+Jan  1 20:35:31.189584 Tjg(WebKit)[842] <Notice>: WebContent[880] HTMLMediaElement::setWirelessPlaybackTarget(5A87B0263D2485FF) true
+Jan  1 20:35:31.220688 Tjg(WebKit)[842] <Notice>: WebContent[880] HTMLMediaElement::setWirelessPlaybackTarget(5A87B0263D2485FF) true
+
+取消呼叫后 DOM 媒体状态（XCUITest dumpUI）:

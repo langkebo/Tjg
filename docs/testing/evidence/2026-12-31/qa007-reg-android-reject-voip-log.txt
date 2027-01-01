@@ -1,0 +1,3 @@
+[2027-01-01][07:36:49][INFO][webview:s.logToTauriPlugin@http://tauri.localhost/static/js/logger-KkkYYrYk.js:1:4808] [2026-12-31T23:36:49.211Z] [INFO] [MatrixVoIP] [VoIP] 发起通话: 1798760209091C4qcJZLkfqlG7nRv
+[2027-01-01][07:36:54][INFO][webview:s.logToTauriPlugin@http://tauri.localhost/static/js/logger-KkkYYrYk.js:1:4808] [2026-12-31T23:36:54.540Z] [INFO] [MatrixVoIP] [VoIP] 通话结束: 1798760209091C4qcJZLkfqlG7nRv
+[2027-01-01][07:36:54][INFO][webview:s.logToTauriPlugin@http://tauri.localhost/static/js/logger-KkkYYrYk.js:1:4808] [2026-12-31T23:36:54.612Z] [INFO] [MatrixVoIP] [VoIP] 挂断通话: 1798760209091C4qcJZLkfqlG7nRv

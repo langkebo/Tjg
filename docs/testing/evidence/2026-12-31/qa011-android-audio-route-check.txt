@@ -1,0 +1,10 @@
+href= http://tauri.localhost/mobile/message
+hasInvoke= function
+invoke on= ok
+state=0 media els
+- Requested mode = MODE_IN_COMMUNICATION
+- Actual mode = MODE_IN_COMMUNICATION
+on(speaker=false)= ok
+off= ok
+- Requested mode = MODE_NORMAL
+- Actual mode = MODE_NORMAL

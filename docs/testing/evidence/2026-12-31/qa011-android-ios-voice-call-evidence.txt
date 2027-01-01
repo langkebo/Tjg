@@ -1,0 +1,17 @@
+== android dial log ==
+more labels: ["图片","文件","视频消息","语音","视频","链接预览"]
+tap item: { x: 337.95454025268555, y: 581.8182182312012 }
+tap 语音通话 { x: 196.5454559326172, y: 709.0909423828125 }
+after dial path: /mobile/rtcCall
+after dial text: testuser1-T15J4|正在呼叫...
+== ios accept flow xcodebuild ==
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' started.
+TAPPED_FLOAT_ACCEPT
+TAPPED_PAGE_ACCEPT
+FLOW_DONE
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' passed (21.166 seconds).
+** TEST SUCCEEDED **
+== android connected state (from CDP) ==
+{"path":"/mobile/rtcCall","text":"testuser1-T15J4|通话中","audio":[{"cls":"remote-audio","paused":false,"muted":false,"hasStream":true,"tracks":[{"enabled":true,"muted":false,"state":"live"}]}],"video":[]}
+== android audio mode (dumpsys audio) ==
+Requested mode = MODE_IN_COMMUNICATION / Actual mode = MODE_IN_COMMUNICATION

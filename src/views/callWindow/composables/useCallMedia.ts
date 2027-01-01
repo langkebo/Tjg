@@ -30,13 +30,14 @@ export const useCallMedia = (params: UseCallMediaParams) => {
   }
 
   const updateRemoteVideoAudio = () => {
-    const shouldMute = !params.isSpeakerOn.value
-    logger.info(`updateRemoteVideoAudio, shouldMute: ${shouldMute}`)
+    // 远端声音统一由隐藏 <audio>（remoteAudioRef）输出；video 始终静音，
+    // 否则同一路远端流会被 video 与 audio 两个元素同时播放，形成重音。
+    logger.info('updateRemoteVideoAudio, video muted (audio handled by audio element)')
     if (params.mainVideoRef.value && params.mainVideoRef.value.srcObject === params.remoteStream.value) {
-      params.mainVideoRef.value.muted = shouldMute
+      params.mainVideoRef.value.muted = true
     }
     if (params.pipVideoRef.value && params.pipVideoRef.value.srcObject === params.remoteStream.value) {
-      params.pipVideoRef.value.muted = shouldMute
+      params.pipVideoRef.value.muted = true
     }
   }
 
@@ -56,9 +57,9 @@ export const useCallMedia = (params: UseCallMediaParams) => {
   const assignDualVideoStreams = () => {
     if (isLocalVideoMain.value) {
       setVideoElement(params.mainVideoRef.value, params.localStream.value, true)
-      setVideoElement(params.pipVideoRef.value, params.remoteStream.value)
+      setVideoElement(params.pipVideoRef.value, params.remoteStream.value, true)
     } else {
-      setVideoElement(params.mainVideoRef.value, params.remoteStream.value)
+      setVideoElement(params.mainVideoRef.value, params.remoteStream.value, true)
       setVideoElement(params.pipVideoRef.value, params.localStream.value, true)
     }
   }
@@ -79,7 +80,7 @@ export const useCallMedia = (params: UseCallMediaParams) => {
     } else if (hasLocalVideo.value) {
       assignSingleVideoStream(params.localStream.value, true)
     } else if (hasRemoteVideo.value) {
-      assignSingleVideoStream(params.remoteStream.value, false)
+      assignSingleVideoStream(params.remoteStream.value, true)
     }
   }
 

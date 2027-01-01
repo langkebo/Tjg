@@ -1,0 +1,13 @@
+== ios reject flow xcodebuild ==
+Test Case '-[TjgUITests.TjgUITests testRejectIncomingFlow]' started.
+TAPPED_FLOAT_REJECT
+REJECT_DONE
+Test Case '-[TjgUITests.TjgUITests testRejectIncomingFlow]' passed (14.763 seconds).
+** TEST SUCCEEDED **
+== ios accept flow xcodebuild ==
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' started.
+TAPPED_FLOAT_ACCEPT
+TAPPED_PAGE_ACCEPT
+FLOW_DONE
+Test Case '-[TjgUITests.TjgUITests testIncomingAcceptFlow]' passed (21.166 seconds).
+** TEST SUCCEEDED **

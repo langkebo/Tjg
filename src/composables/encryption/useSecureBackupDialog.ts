@@ -118,7 +118,7 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
   }
 
   async function handleCreateBackup() {
-    if (!currentPassword.value.trim()) {
+    if (!currentPassword.value) {
       showFeedback(t('setting.account.current_password_required'), 'warning')
       return
     }
@@ -138,7 +138,7 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
       }
 
       await encryption.setupKeyBackup({
-        password: currentPassword.value.trim(),
+        password: currentPassword.value,
         generatedKey: generatedRecoveryKey.value
       })
 

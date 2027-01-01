@@ -1,5 +1,7 @@
 <template>
   <div class="rtc-call-mobile" :class="{ 'is-video': isVideo }">
+    <!-- 远端音频统一由隐藏 audio 播放（语音/视频共用），video 仅负责画面 -->
+    <audio ref="remoteAudioRef" class="remote-audio" autoplay playsinline />
     <!-- 来电界面 -->
     <div v-if="isIncoming && !isCallActive" class="incoming-call-screen">
       <div class="caller-info">
@@ -47,7 +49,7 @@
         :is-video="isVideo" />
       <template v-if="isVideo">
         <div class="video-container">
-          <video ref="remoteVideoRef" class="remote-video" autoplay playsinline />
+          <video ref="remoteVideoRef" class="remote-video" autoplay playsinline muted />
           <video ref="localVideoRef" class="local-video" autoplay playsinline muted />
         </div>
       </template>
@@ -68,10 +70,16 @@
 
 <script setup lang="ts">
 import { showDialog } from 'vant'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useVoIPCallFlow } from '@/composables/useVoIPCallFlow'
+import {
+  CALL_RINGTONE_INCOMING_SRC,
+  CALL_RINGTONE_OUTGOING_SRC,
+  useCallRingtone
+} from '@/mobile/composables/useCallRingtone'
+import { setCallAudioRoute } from '@/mobile/platform/callAudioRoute'
 import router from '@/router'
 import { profileService } from '@/services/matrix/user/MatrixProfileService'
 import { AvatarUtils } from '@/utils/AvatarUtils'
@@ -122,10 +130,19 @@ const {
 } = useVoIPCallFlow({
   // exactOptionalPropertyTypes 下可选属性不接受显式 undefined，缺省时整体省略
   ...(initialCallId ? { initialCallId } : {}),
-  ...(props.roomId ? { initialRoomId: props.roomId } : {})
+  ...(props.roomId ? { initialRoomId: props.roomId } : {}),
+  // 移动端默认走听筒，用户点击扬声器后再切外放，避免两台手机靠近互相拾音啸叫
+  defaultSpeakerOn: false
+})
+
+// 响铃期间循环播放提示音：来电用铃声并振动，去电用拨号回铃音（不振动），接通/挂断即停
+useCallRingtone(() => state.value === 'ringing', {
+  src: props.isIncoming ? CALL_RINGTONE_INCOMING_SRC : CALL_RINGTONE_OUTGOING_SRC,
+  vibrate: props.isIncoming
 })
 
 // --- Refs ---
+const remoteAudioRef = ref<HTMLAudioElement>()
 const remoteVideoRef = ref<HTMLVideoElement>()
 const localVideoRef = ref<HTMLVideoElement>()
 const cameraFacingMode = ref<'user' | 'environment'>('user')
@@ -167,17 +184,48 @@ const isCallActive = computed(() => {
   return currentState === 'connected' || currentState === 'connecting' || currentState === 'reconnecting'
 })
 
-// --- Stream binding ---
-// 两条流是同一个关注点（把流绑到对应的 <video>），合成一个 watch：
-// ref 在非视频通话下不存在，故逐个判空；immediate 保证挂载即绑。
+// 接通后进入 Android 通话音频模式，并按扬声器开关切换听筒/外放；离开通话态恢复默认
 watch(
-  [localStream, remoteStream],
-  ([local, remote]) => {
-    if (localVideoRef.value) localVideoRef.value.srcObject = local
-    if (remoteVideoRef.value) remoteVideoRef.value.srcObject = remote
+  [isCallActive, isSpeakerOn],
+  ([active, speakerOn]) => {
+    void setCallAudioRoute(active, active ? speakerOn : false)
   },
   { immediate: true }
 )
+
+// --- Stream binding ---
+const playRemoteAudio = (audio: HTMLAudioElement | undefined, remote: MediaStream | null) => {
+  if (!audio) return
+  if (audio.srcObject !== remote) audio.srcObject = remote
+  if (!remote) {
+    audio.pause()
+    return
+  }
+  try {
+    const result = audio.play()
+    if (result && typeof result.catch === 'function') {
+      result.catch((error) => logger.warn('Failed to play remote audio', error))
+    }
+  } catch (error) {
+    logger.warn('Failed to play remote audio', error)
+  }
+}
+
+const bindStreamsToMedia = () => {
+  const local = localStream.value
+  const remote = remoteStream.value
+  if (localVideoRef.value) localVideoRef.value.srcObject = local
+  if (remoteVideoRef.value) remoteVideoRef.value.srcObject = remote
+  playRemoteAudio(remoteAudioRef.value, remote)
+}
+
+// 远端流同时绑定 audio（通话声音）与 video（仅画面，已 muted 防止双路出声）。
+// flush:'post' 保证 active-call 分支的 video 元素渲染完成后再绑定；audio 常驻根节点。
+// immediate 在 setup 阶段执行时模板 ref 尚未赋值，因此挂载后再绑定一次，覆盖“进入页面时流已就绪”的场景。
+watch([localStream, remoteStream, isCallActive], bindStreamsToMedia, { immediate: true, flush: 'post' })
+onMounted(() => {
+  bindStreamsToMedia()
+})
 
 // --- Actions ---
 
@@ -197,6 +245,24 @@ const showMediaErrorDialog = async (err: unknown, target: MediaErrorTarget): Pro
     closeOnClickOverlay: false
   }).catch(() => {})
   return true
+}
+
+// 发起/通话错误可能同时由 startCall 返回 false 与 state=error 两条路径触发，
+// 复用同一个弹窗任务，确保权限/设备类错误只展示一次可读引导。
+let callErrorDialogTask: Promise<void> | null = null
+const showCallErrorDialog = (fallbackKey: string): Promise<void> => {
+  if (callErrorDialogTask) return callErrorDialogTask
+  callErrorDialogTask = (async () => {
+    const handled = await showMediaErrorDialog(lastError.value, props.isVideo ? 'av' : 'mic')
+    if (!handled) {
+      await showDialog({
+        message: t(fallbackKey),
+        confirmButtonText: t('common.close'),
+        closeOnClickOverlay: false
+      }).catch(() => {})
+    }
+  })()
+  return callErrorDialogTask
 }
 
 const handleSwitchCamera = async () => {
@@ -253,11 +319,7 @@ watch(state, async (next) => {
     return
   }
   if (next === 'error') {
-    await showDialog({
-      message: t('voip.errors.call_failed'),
-      confirmButtonText: t('common.close'),
-      closeOnClickOverlay: false
-    }).catch(() => {})
+    await showCallErrorDialog('voip.errors.call_failed')
     emit('close')
     leaveCallPage()
   }
@@ -306,20 +368,27 @@ onMounted(async () => {
   }
   const started = await startCall(props.roomId, { audio: true, video: props.isVideo })
   if (!started) {
-    await showMediaErrorDialog(lastError.value, props.isVideo ? 'av' : 'mic')
+    // QA-007：非媒体类发起失败（SDK 内部错误等）也必须给出可读弹窗，不允许静默退出或停在“正在呼叫…”
+    await showCallErrorDialog('voip.errors.start_failed')
     leaveCallPage()
   }
 })
 
 // --- Cleanup on unmount ---
-onUnmounted(() => {
+// 必须在 DOM 卸载前清理：onUnmounted 阶段模板 ref 已被置空，无法暂停远端音频
+onBeforeUnmount(() => {
   // 卸载后 startCall 才 rejected（如页面已被返回键关闭）时，续体不能再触发一次回退
   hasLeft = true
+  void setCallAudioRoute(false, false)
   if (localVideoRef.value) {
     localVideoRef.value.srcObject = null
   }
   if (remoteVideoRef.value) {
     remoteVideoRef.value.srcObject = null
+  }
+  if (remoteAudioRef.value) {
+    remoteAudioRef.value.pause()
+    remoteAudioRef.value.srcObject = null
   }
 })
 </script>

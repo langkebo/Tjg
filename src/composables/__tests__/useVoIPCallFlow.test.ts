@@ -362,4 +362,34 @@ describe('useVoIPCallFlow 卸载清理', () => {
     expect(flow!.callId.value).toBeNull()
     expect(hangupCallMock).not.toHaveBeenCalled()
   })
+
+  it('defaultSpeakerOn 默认 true，移动端可传 false 并在挂断时恢复初始听筒状态', async () => {
+    let desktopFlow: ReturnType<typeof useVoIPCallFlow> | null = null
+    mount(
+      defineComponent({
+        setup() {
+          desktopFlow = useVoIPCallFlow()
+          return () => null
+        }
+      })
+    )
+    expect(desktopFlow!.isSpeakerOn.value).toBe(true)
+
+    let mobileFlow: ReturnType<typeof useVoIPCallFlow> | null = null
+    mount(
+      defineComponent({
+        setup() {
+          mobileFlow = useVoIPCallFlow({ initialCallId: 'call-1', defaultSpeakerOn: false })
+          return () => null
+        }
+      })
+    )
+    expect(mobileFlow!.isSpeakerOn.value).toBe(false)
+
+    await mobileFlow!.toggleSpeaker()
+    expect(mobileFlow!.isSpeakerOn.value).toBe(true)
+
+    await mobileFlow!.hangup()
+    expect(mobileFlow!.isSpeakerOn.value).toBe(false)
+  })
 })

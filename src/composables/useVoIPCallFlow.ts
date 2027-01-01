@@ -11,6 +11,12 @@ interface UseVoIPCallFlowOptions {
   initialCallId?: string
   initialRoomId?: string
   initialInviteEventId?: string
+  /**
+   * 通话开始时扬声器默认开关。
+   * 桌面端需默认开启（远端音频元素以 `muted = !isSpeakerOn` 控制播放，默认关闭会无声）；
+   * 移动端默认听筒（false），避免两台手机靠近时外放互相拾音产生啸叫。
+   */
+  defaultSpeakerOn?: boolean
 }
 
 /**
@@ -26,7 +32,8 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
   const callInfo = shallowRef<CallInfo | null>(null)
   const isAudioMuted = ref(false)
   const isVideoEnabled = ref(false)
-  const isSpeakerOn = ref(false)
+  const initialSpeakerOn = options.defaultSpeakerOn ?? true
+  const isSpeakerOn = ref(initialSpeakerOn)
   const isScreensharing = ref(false)
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -59,6 +66,10 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
       unsubscribeCallUpdate()
     }
     unsubscribeCallUpdate = matrixVoIPService.onCallUpdate(callId.value, (info: CallInfo) => {
+      // SDK 异步 error 事件可能发生在 startCall 返回之后，需要把原始异常带到宿主页面做媒体错误分类
+      if (info.state === 'error' && info.lastError) {
+        lastError.value = info.lastError
+      }
       // 服务层原地修改同一个对象后再次通知（answerCall 改 state、feeds_changed 改 stream），
       // shallowRef 收到同一引用不会失效，必须换新对象才能让 computed 重新计算。
       callInfo.value = { ...info }
@@ -182,7 +193,7 @@ export function useVoIPCallFlow(options: UseVoIPCallFlowOptions = {}) {
         callInfo.value = null
         isAudioMuted.value = false
         isVideoEnabled.value = false
-        isSpeakerOn.value = false
+        isSpeakerOn.value = initialSpeakerOn
         isScreensharing.value = false
         if (unsubscribeCallUpdate) {
           unsubscribeCallUpdate()

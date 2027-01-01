@@ -9,6 +9,8 @@ import type { CryptoApi, MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
 import { CrossSigningKey } from '../sdkRuntimeConstants'
 import { type CrossSigningRestoreResult, restoreCrossSigningFromSecretStorage } from './crossSigningRecovery'
+import { classifyCrossSigningState } from './crossSigningState'
+import { storeCrossSigningKeysInSecretStorage as storeCrossSigningKeysToSecretStorage } from './crossSigningStorage'
 import type {
   CrossSigningAutoSetupStatus,
   CrossSigningStatusResult,
@@ -175,21 +177,7 @@ export class CryptoSecurityAdapter {
     if (!crypto || typeof crypto.bootstrapSecretStorage !== 'function') return 'failed'
     if (!(await this.isSecretStorageReady())) return 'needs-setup'
 
-    let wasStored = false
-    try {
-      const status = await crypto.getCrossSigningStatus()
-      wasStored = Boolean(status.privateKeysInSecretStorage)
-    } catch (err) {
-      logger.warn('Read cross-signing status before store failed:', err)
-    }
-
-    try {
-      await crypto.bootstrapSecretStorage({})
-      return wasStored ? 'already-stored' : 'stored'
-    } catch (err) {
-      logger.error('Store cross-signing keys in secret storage failed:', err)
-      return 'failed'
-    }
+    return storeCrossSigningKeysToSecretStorage(crypto, this.accessors.getClient(), (msg) => logger.info(msg))
   }
 
   /**
@@ -253,13 +241,12 @@ export class CryptoSecurityAdapter {
 
   /** 由密码构造 UIA 认证数据；缺密码或缺少当前用户 ID 时返回 undefined。 */
   private buildPasswordAuthData(password?: string, session?: string): MatrixAuthData | undefined {
-    const trimmedPassword = password?.trim()
     const userId = this.accessors.getClient().getUserId()
-    if (!trimmedPassword || !userId) return undefined
+    if (!password || !userId) return undefined
     return {
       type: 'm.login.password',
       user: userId,
-      password: trimmedPassword,
+      password,
       ...(session ? { session } : {})
     }
   }
@@ -325,6 +312,24 @@ export class CryptoSecurityAdapter {
     const crypto = this.accessors.getCrypto()
     if (!crypto) {
       throw new Error('CryptoApi 不可用')
+    }
+
+    // 状态门禁：公钥已存在但本机无私钥（keys-lost / restore-available）时，
+    // 非显式重置禁止 bootstrapCrossSigning 覆盖既有公钥，必须先恢复或显式重置。
+    if (!authParams?.setupNewCrossSigning) {
+      let state: ReturnType<typeof classifyCrossSigningState> = 'unknown'
+      try {
+        state = classifyCrossSigningState(await this.readCrossSigningStatusForAutoSetup())
+      } catch (err) {
+        logger.warn('Read cross-signing status failed before setup:', err)
+      }
+      if (state === 'keys-lost' || state === 'restore-available') {
+        throw new Error(
+          state === 'restore-available'
+            ? '交叉签名公钥已存在，请先从安全密钥或安全备份恢复私钥，禁止直接覆盖'
+            : '交叉签名私钥已丢失，需显式确认重置后才能重新创建'
+        )
+      }
     }
 
     try {

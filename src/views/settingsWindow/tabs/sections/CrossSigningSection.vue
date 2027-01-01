@@ -8,9 +8,11 @@
           {{
             keysLost
               ? t('setting.encryption.cross_signing_keys_lost_desc')
-              : established
-                ? t('setting.encryption.setup_complete')
-                : t('setting.encryption.setup_incomplete')
+              : restoreAvailable
+                ? t('setting.encryption.cross_signing_restore_available_desc')
+                : established
+                  ? t('setting.encryption.setup_complete')
+                  : t('setting.encryption.setup_incomplete')
           }}
         </span>
       </div>
@@ -18,14 +20,19 @@
         {{
           keysLost
             ? t('setting.encryption.cross_signing_reset_action')
-            : established
-              ? t('setting.encryption.manage')
-              : t('setting.encryption.setup_action')
+            : restoreAvailable
+              ? t('setting.encryption.cross_signing_restore_action')
+              : established
+                ? t('setting.encryption.manage')
+                : t('setting.encryption.setup_action')
         }}
       </n-button>
     </div>
     <p v-if="keysLost" class="cross-signing-hint" data-test="cross-signing-keys-lost-hint">
       {{ t('setting.encryption.cross_signing_reset_impact_hint') }}
+    </p>
+    <p v-else-if="restoreAvailable" class="cross-signing-hint" data-test="cross-signing-restore-available-hint">
+      {{ t('setting.encryption.cross_signing_restore_available_desc') }}
     </p>
 
     <!-- R-2（2026-10-12）：「私钥是否已入 4S」与上面「交叉签名状态」是**两件事**。
@@ -95,6 +102,8 @@ const { trustCrossSignedDevices, setTrustCrossSignedDevices } = useCryptoUserPre
 const established = computed(() => encryptionStore.crossSigningSetup)
 /** 服务端保留旧公钥但本机/4S 无私钥（O-6）：需密码重置交叉签名，不能显示成「未设置」 */
 const keysLost = computed(() => encryptionStore.crossSigningKeysLost === true)
+/** 4S 有私钥但本机尚未恢复：引导恢复而不是当作未设置或直接重置 */
+const restoreAvailable = computed(() => encryptionStore.crossSigningRestoreAvailable === true)
 const keysInSecretStorage = computed(() => encryptionStore.crossSigningKeysInSecretStorage)
 const keysLocalOnly = computed(() => encryptionStore.crossSigningKeysLocalOnly)
 const storing = ref(false)

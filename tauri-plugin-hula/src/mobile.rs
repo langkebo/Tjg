@@ -97,6 +97,25 @@ impl<R: Runtime> Hula<R> {
     pub fn get_viewport_insets(&self) -> crate::Result<ViewportInsetsResponse> {
         Ok(ViewportInsetsResponse::default())
     }
+
+    /// 切换通话音频路由：Android 用 `AudioManager`（MODE_IN_COMMUNICATION +
+    /// isSpeakerphoneOn），iOS 用 `AVAudioSession`（voiceChat + overrideOutputAudioPort）。
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub fn set_call_audio_route(&self, active: bool, speaker_on: bool) -> crate::Result<()> {
+        let _: EmptyResponse = self.0.run_mobile_plugin(
+            "setCallAudioRoute",
+            CallAudioRouteRequest {
+                active,
+                speaker_on,
+            },
+        )?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn set_call_audio_route(&self, _active: bool, _speaker_on: bool) -> crate::Result<()> {
+        Ok(())
+    }
 }
 
 /// Android Keystore 后端（D2）：keyring 没有 Android 实现，SecureStore 通过这里落到

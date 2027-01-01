@@ -795,6 +795,8 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
     use crate::command::markdown_command::get_readme_html;
     use crate::command::markdown_command::parse_markdown;
     #[cfg(mobile)]
+    use crate::command::set_call_audio_route;
+    #[cfg(mobile)]
     use crate::command::set_complete;
     #[cfg(mobile)]
     use crate::command::take_notification_tap;
@@ -901,6 +903,8 @@ fn get_invoke_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         hide_splash_screen,
         #[cfg(mobile)]
         get_viewport_insets,
+        #[cfg(mobile)]
+        set_call_audio_route,
         #[cfg(mobile)]
         take_notification_tap,
         #[cfg(target_os = "android")]

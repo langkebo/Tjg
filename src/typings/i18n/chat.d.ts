@@ -134,6 +134,13 @@ export type Messages = {
     "crypto_init_failed": "加密模块初始化失败，当前无法收发加密消息",
     "crypto_webview_unsupported": "当前系统 WebView 版本过低，无法启用端到端加密，请到应用商店升级 Android System WebView 后重启应用"
   },
+  "key_recovery_guide": {
+    "title": "部分加密消息无法解密",
+    "desc": "新设备尚未拥有历史消息的解密密钥。若你在其他设备开启过密钥备份，输入恢复密钥即可恢复这些消息。",
+    "action_restore": "恢复密钥备份",
+    "action_settings": "加密设置",
+    "dismiss": "关闭密钥恢复引导"
+  },
   "private_mode": {
     "burning": "私密模式：阅后即焚",
     "enabled": "私密模式已开启"
@@ -266,6 +273,11 @@ export type KeyPaths =
   | "chat.encryption_banner.keys_local_only"
   | "chat.encryption_banner.crypto_init_failed"
   | "chat.encryption_banner.crypto_webview_unsupported"
+  | "chat.key_recovery_guide.title"
+  | "chat.key_recovery_guide.desc"
+  | "chat.key_recovery_guide.action_restore"
+  | "chat.key_recovery_guide.action_settings"
+  | "chat.key_recovery_guide.dismiss"
   | "chat.private_mode.burning"
   | "chat.private_mode.enabled"
   | "chat.window.no_room_id"

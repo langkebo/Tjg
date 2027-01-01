@@ -123,6 +123,16 @@ class MatrixE2EEManager {
       await cryptoSDKAdapter.setupCrossSigning({ password, setupNewCrossSigning: true })
       this.crossSigningAutoBootstrapResult = 'created'
       logger.info('账号交叉签名已自动初始化')
+      try {
+        const stored = await cryptoSDKAdapter.storeCrossSigningKeysInSecretStorage()
+        if (stored === 'stored' || stored === 'already-stored') {
+          logger.info(`交叉签名私钥已写入 4S（${stored}）`)
+        } else {
+          logger.warn(`交叉签名私钥未写入 4S（${stored}），需引导用户完成安全密钥设置`)
+        }
+      } catch (storeErr) {
+        logger.warn(`交叉签名创建后写入 4S 失败（不阻塞登录）: ${formatMatrixError(storeErr)}`)
+      }
     } catch (err) {
       this.crossSigningAutoBootstrapResult = 'failed'
       logger.warn(`交叉签名自动初始化失败（不阻塞登录）: ${formatMatrixError(err)}`)

@@ -13,6 +13,10 @@ export interface VoIPCall {
   on(event: string, callback: (...args: unknown[]) => void): void
   off(event: string, callback: (...args: unknown[]) => void): void
   hangup(reason?: string): void
+  /** SDK 原生拒接（MSC2746 `m.call.reject`），仅 Ringing 状态可调用。 */
+  reject?(): void
+  /** SDK 通话状态（CallState 字符串值，如 `ringing` / `invite_sent`）。 */
+  state?: string
   answer(audio?: boolean, video?: boolean): Promise<void>
   placeCall(audio: boolean, video: boolean): Promise<void>
   setLocalVideoMuted(muted: boolean): Promise<boolean>
@@ -40,6 +44,8 @@ export interface CallInfo {
   inviteEventId?: string | undefined
   localStream?: MediaStream
   remoteStream?: MediaStream
+  /** 通话 error 事件携带的原始异常，供宿主页面按 err.name 展示权限/设备引导 */
+  lastError?: unknown
   participants: CallParticipant[]
 }
 

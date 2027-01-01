@@ -5,6 +5,12 @@ import { CryptoSecurityAdapter } from '../CryptoSecurityAdapter'
 import type { CryptoAdapterAccessors } from '../cryptoAdapterTypes'
 import { makeUiaAuthErrorResponse, makeUiaSuccessResponse } from './fixtures/uia'
 
+const safeGetMock = vi.hoisted(() => vi.fn())
+
+vi.mock('../../MatrixRequestHelper', () => ({
+  safeGet: safeGetMock
+}))
+
 vi.mock('@/utils/Logger', () => ({
   createLogger: () => ({
     error: vi.fn(),
@@ -209,10 +215,18 @@ describe('CryptoSecurityAdapter', () => {
     }): CryptoApi {
       return {
         isSecretStorageReady: vi.fn().mockResolvedValue(opts.ready),
+        getSecretStorageStatus: vi.fn().mockResolvedValue({ ready: opts.ready, defaultKeyId: 'key-1' }),
         getCrossSigningStatus: vi.fn().mockResolvedValue({ privateKeysInSecretStorage: opts.alreadyStored ?? false }),
         bootstrapSecretStorage: opts.bootstrap ?? vi.fn().mockResolvedValue(undefined)
       } as unknown as CryptoApi
     }
+
+    beforeEach(() => {
+      safeGetMock.mockReset()
+      safeGetMock.mockResolvedValue({
+        encrypted: { 'key-1': { iv: 'iv', ciphertext: 'ct', mac: 'mac' } }
+      })
+    })
 
     it('4S 未就绪 ⇒ needs-setup，且**绝不**调用 bootstrapSecretStorage（否则会新建用户从未见过的 4S 密钥）', async () => {
       const bootstrapSecretStorage = vi.fn().mockResolvedValue(undefined)
@@ -223,13 +237,18 @@ describe('CryptoSecurityAdapter', () => {
       expect(bootstrapSecretStorage).not.toHaveBeenCalled()
     })
 
-    it('4S 就绪且私钥尚未存入 ⇒ stored，且以空参数调用（不得传 setupNewSecretStorage / createSecretStorageKey）', async () => {
+    it('4S 就绪且私钥尚未存入 ⇒ stored，不新建 4S/备份，且关闭 account data 回显等待', async () => {
       const bootstrapSecretStorage = vi.fn().mockResolvedValue(undefined)
       const crypto = cryptoWith({ ready: true, alreadyStored: false, bootstrap: bootstrapSecretStorage })
       const adapter = new CryptoSecurityAdapter(createMockAccessors({ crypto }))
 
       await expect(adapter.storeCrossSigningKeysInSecretStorage()).resolves.toBe('stored')
-      expect(bootstrapSecretStorage).toHaveBeenCalledWith({})
+      expect(bootstrapSecretStorage).toHaveBeenCalledWith({
+        setupNewSecretStorage: false,
+        setupNewKeyBackup: false,
+        waitForAccountDataEcho: false
+      })
+      expect(safeGetMock).toHaveBeenCalledWith('/user/%40alice%3Amatrix.org/account_data/m.cross_signing.master')
     })
 
     it('4S 就绪且已存过 ⇒ already-stored（幂等，不谎报「刚存入」）', async () => {
@@ -239,12 +258,21 @@ describe('CryptoSecurityAdapter', () => {
       await expect(adapter.storeCrossSigningKeysInSecretStorage()).resolves.toBe('already-stored')
     })
 
-    it('写入抛错 ⇒ failed（不得伪装成功）', async () => {
+    it('bootstrap 失败但服务端已确认三个条目落库 ⇒ 仍按回查结果返回 stored', async () => {
+      const bootstrapSecretStorage = vi.fn().mockRejectedValue(new Error('echo timeout'))
+      const crypto = cryptoWith({ ready: true, bootstrap: bootstrapSecretStorage })
+      const adapter = new CryptoSecurityAdapter(createMockAccessors({ crypto }))
+
+      await expect(adapter.storeCrossSigningKeysInSecretStorage()).resolves.toBe('stored')
+    })
+
+    it('写入抛错且服务端回查失败 ⇒ failed（不得伪装成功）', async () => {
+      safeGetMock.mockRejectedValue(new Error('network down'))
       const crypto = cryptoWith({ ready: true, bootstrap: vi.fn().mockRejectedValue(new Error('boom')) })
       const adapter = new CryptoSecurityAdapter(createMockAccessors({ crypto }))
 
       await expect(adapter.storeCrossSigningKeysInSecretStorage()).resolves.toBe('failed')
-    })
+    }, 15_000)
 
     it('crypto 不可用 ⇒ failed', async () => {
       const adapter = new CryptoSecurityAdapter(createMockAccessors({}))
@@ -328,7 +356,7 @@ describe('CryptoSecurityAdapter', () => {
       await expect(adapter.setupCrossSigning({ password: 'secret' })).rejects.toThrow('CryptoApi 不可用')
     })
 
-    it('builds password auth data and calls makeRequest', async () => {
+    it('builds password auth data and preserves whitespace in password', async () => {
       const makeRequest = vi.fn().mockResolvedValue({ success: true })
       const bootstrapCrossSigning = vi.fn()
       const invokeAuth = captureBootstrap(bootstrapCrossSigning)
@@ -343,7 +371,7 @@ describe('CryptoSecurityAdapter', () => {
       expect(makeRequest).toHaveBeenCalledWith({
         type: 'm.login.password',
         user: '@alice:matrix.org',
-        password: 'secret'
+        password: ' secret '
       })
     })
 
@@ -420,6 +448,59 @@ describe('CryptoSecurityAdapter', () => {
       await expect(invokeAuth(makeRequest)).rejects.toEqual({ data: { session: 'existing' } })
       expect(makeRequest).toHaveBeenCalledTimes(1)
     })
+
+    it('rejects restore-available state without explicit setupNewCrossSigning', async () => {
+      const bootstrapCrossSigning = vi.fn()
+      const crypto = {
+        bootstrapCrossSigning,
+        getCrossSigningStatus: vi.fn().mockResolvedValue({
+          publicKeysOnDevice: true,
+          privateKeysInSecretStorage: true,
+          privateKeysCachedLocally: { masterKey: false, selfSigningKey: false, userSigningKey: false }
+        })
+      } as unknown as CryptoApi
+      const adapter = new CryptoSecurityAdapter(
+        createMockAccessors({ crypto, matrixClient: { getUserId: () => '@alice:matrix.org' } })
+      )
+
+      await expect(adapter.setupCrossSigning({ password: 'secret' })).rejects.toThrow(/先从安全密钥或安全备份恢复私钥/)
+      expect(bootstrapCrossSigning).not.toHaveBeenCalled()
+    })
+
+    it('rejects keys-lost state without explicit setupNewCrossSigning', async () => {
+      const bootstrapCrossSigning = vi.fn()
+      const crypto = {
+        bootstrapCrossSigning,
+        getCrossSigningStatus: vi.fn().mockResolvedValue({
+          publicKeysOnDevice: true,
+          privateKeysInSecretStorage: false,
+          privateKeysCachedLocally: { masterKey: false, selfSigningKey: false, userSigningKey: false }
+        })
+      } as unknown as CryptoApi
+      const adapter = new CryptoSecurityAdapter(
+        createMockAccessors({ crypto, matrixClient: { getUserId: () => '@alice:matrix.org' } })
+      )
+
+      await expect(adapter.setupCrossSigning({ password: 'secret' })).rejects.toThrow(/显式确认重置/)
+      expect(bootstrapCrossSigning).not.toHaveBeenCalled()
+    })
+
+    it('allows keys-lost reset when setupNewCrossSigning is explicitly true', async () => {
+      const bootstrapCrossSigning = vi.fn()
+      const getCrossSigningStatus = vi.fn().mockResolvedValue({
+        publicKeysOnDevice: true,
+        privateKeysInSecretStorage: false,
+        privateKeysCachedLocally: { masterKey: false, selfSigningKey: false, userSigningKey: false }
+      })
+      const crypto = { bootstrapCrossSigning, getCrossSigningStatus } as unknown as CryptoApi
+      const adapter = new CryptoSecurityAdapter(
+        createMockAccessors({ crypto, matrixClient: { getUserId: () => '@alice:matrix.org' } })
+      )
+
+      await adapter.setupCrossSigning({ password: 'secret', setupNewCrossSigning: true })
+      expect(getCrossSigningStatus).not.toHaveBeenCalled()
+      expect(bootstrapCrossSigning).toHaveBeenCalledWith(expect.objectContaining({ setupNewCrossSigning: true }))
+    })
   })
 
   describe('resetEncryption', () => {
@@ -466,12 +547,12 @@ describe('CryptoSecurityAdapter', () => {
       expect(reset.getAuth()).toEqual({
         type: 'm.login.password',
         user: '@alice:matrix.org',
-        password: 'secret'
+        password: ' secret '
       })
       expect(makeRequest).toHaveBeenCalledWith({
         type: 'm.login.password',
         user: '@alice:matrix.org',
-        password: 'secret'
+        password: ' secret '
       })
     })
 

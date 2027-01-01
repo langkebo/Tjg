@@ -51,20 +51,48 @@
         </van-button>
       </div>
 
-      <!-- RESTORE: recovery key input -->
+      <!-- RESTORE: recovery key / passphrase input -->
       <div
         v-else-if="!isSetup && (step === 'intro' || step === 'restore')"
         class="flex flex-col gap-3"
         data-test="restore-input">
-        <van-field
-          v-model="recoveryKeyInput"
-          type="textarea"
-          rows="3"
-          :label="t('encryption.backup.enter_key')"
-          :placeholder="t('encryption.backup.key_placeholder')" />
-        <van-button block type="primary" :loading="loading" @click="handleRestore">
-          {{ t('encryption.backup.confirm_restore') }}
-        </van-button>
+        <van-tabs v-model:active="restoreTab" shrink>
+          <van-tab :title="t('encryption.backup_restore_dialog.tab_recovery_key')" name="recoveryKey">
+            <div class="flex flex-col gap-3 pt-3">
+              <van-field
+                v-model="recoveryKeyInput"
+                type="textarea"
+                rows="3"
+                :label="t('encryption.backup.enter_key')"
+                :placeholder="t('encryption.backup.key_placeholder')" />
+              <van-button
+                block
+                type="primary"
+                :loading="loading"
+                data-test="restore-recovery-key-submit"
+                @click="handleRestore">
+                {{ t('encryption.backup.confirm_restore') }}
+              </van-button>
+            </div>
+          </van-tab>
+          <van-tab :title="t('encryption.backup_restore_dialog.tab_passphrase')" name="passphrase">
+            <div class="flex flex-col gap-3 pt-3">
+              <van-field
+                v-model="passphraseRestoreInput"
+                type="password"
+                :label="t('encryption.backup_restore_dialog.passphrase_label')"
+                :placeholder="t('encryption.backup_restore_dialog.passphrase_placeholder')" />
+              <van-button
+                block
+                type="primary"
+                :loading="loading"
+                data-test="restore-passphrase-submit"
+                @click="handleRestoreWithPassphrase">
+                {{ t('encryption.backup.confirm_restore') }}
+              </van-button>
+            </div>
+          </van-tab>
+        </van-tabs>
       </div>
     </div>
   </van-dialog>
@@ -95,6 +123,8 @@ const visible = computed({
 
 const passphraseInput = ref('')
 const recoveryKeyInput = ref('')
+const restoreTab = ref<'recoveryKey' | 'passphrase'>('recoveryKey')
+const passphraseRestoreInput = ref('')
 
 const {
   step,
@@ -106,6 +136,7 @@ const {
   createBackup,
   confirmKeySaved,
   importFromRecoveryKey,
+  importFromPassphrase,
   reset
 } = useKeyBackupFlow({ mode: props.mode })
 
@@ -153,6 +184,19 @@ async function handleRestore() {
   }
   await importFromRecoveryKey(input)
   if (step.value === 'success') {
+    emit('complete')
+  }
+}
+
+async function handleRestoreWithPassphrase() {
+  const input = passphraseRestoreInput.value
+  if (!input) {
+    showToast(t('encryption.backup_restore_dialog.passphrase_required'))
+    return
+  }
+  await importFromPassphrase(input)
+  if (step.value === 'success') {
+    passphraseRestoreInput.value = ''
     emit('complete')
   }
 }

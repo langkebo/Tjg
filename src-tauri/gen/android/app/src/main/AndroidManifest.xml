@@ -4,6 +4,8 @@
     <!-- VoIP 通话：麦克风/音频路由/相机 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 来电响铃振动 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- 位置服务：发送位置、实时位置共享（WebView 地理定位授权由 Wry 的 RustWebChromeClient 请求） -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

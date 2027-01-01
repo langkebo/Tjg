@@ -23,5 +23,8 @@ export function resolveCallState(
     if (prevSdkState === 'connected' || currentState === 'reconnecting') return 'reconnecting'
     return 'connecting'
   }
+  // 去电发出邀请后 SDK 进入 invite_sent（等待对方应答），映射为 ringing 才能触发呼叫端回铃音；
+  // 部分路径 SDK 直接上报 ringing，同样归一到该状态。
+  if (sdkState === 'invite_sent' || sdkState === 'ringing') return 'ringing'
   return null
 }

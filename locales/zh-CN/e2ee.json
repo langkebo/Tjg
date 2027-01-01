@@ -18,6 +18,10 @@
     "title_keys_lost": "交叉签名私钥丢失，本机无法验证设备",
     "desc_keys_lost": "服务端仍有旧的交叉签名公钥，但本机与密钥存储中都没有私钥。请输入账号密码重置交叉签名；旧密钥会被轮换，既有信任需要重建。",
     "action_reset": "重置交叉签名",
+    "title_restore_available": "交叉签名私钥可恢复",
+    "desc_restore_available": "安全备份（4S）中已保存你的交叉签名私钥，但本机尚未恢复。请先恢复交叉签名私钥再验证设备，无需重置。",
+    "action_restore": "恢复交叉签名",
+    "collapsed_restore_available": "交叉签名私钥可恢复，点击展开详情",
     "collapsed": "本房间有 {count} 台未验证设备，点击展开详情"
   }
 }

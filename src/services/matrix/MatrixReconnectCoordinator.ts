@@ -7,7 +7,7 @@
  * - 复用同一 client 时重建 SlidingSync、重挂事件监听、重新初始化 crypto。
  */
 import type { MatrixClient } from '@/services/matrix/sdk'
-import { PendingEventOrdering } from '@/services/matrix/sdkRuntimeConstants'
+import { ClientEvent, PendingEventOrdering } from '@/services/matrix/sdkRuntimeConstants'
 import { computeBackoffDelay, sleep } from '@/utils/backoff'
 import { createLogger } from '@/utils/Logger'
 import type { MatrixConnectionManager } from './MatrixConnectionManager'
@@ -95,7 +95,16 @@ export class MatrixReconnectCoordinator {
 
     try {
       logger.info('[LIFECYCLE] Stopping current sync for reconnect')
+      // QA-007：SDK `stopClient()` 会停掉并清空 callEventHandler / groupCallEventHandler，
+      // 而同一 client 再次 `startClient()` 不会重建它们；先保存引用，重连完成后恢复并重新 start，
+      // 否则唤醒后发起/接听通话会因 `client.callEventHandler.calls` 为 undefined 直接失败。
+      const savedCallEventHandler = client.callEventHandler
+      const savedGroupCallEventHandler = client.groupCallEventHandler
       client.stopClient()
+      // QA-007：引用必须立即恢复，不能等到 startClient 完成（含退避/探测/初始同步窗口）；
+      // 否则窗口内 placeCall 读取 `client.callEventHandler.calls` 为 undefined 直接发起失败。
+      // 事件处理器此时仍未 start，不会把历史 timeline 重放成新来电。
+      this.reattachVoipHandlers(client, savedCallEventHandler, savedGroupCallEventHandler)
       // SDK 契约（fork ≥ `0824bb23a`，A3）：`stopClient()` 会停掉 crypto（olmMachine.close()，
       // IndexedDB 连接关闭）**并清空** `client.cryptoBackend` ⇒ 同一 client 可直接重新
       // `initRustCrypto`。下面的解绑是**兜底**（SDK 若回退成"只停不清"仍能救回 E2EE），
@@ -176,6 +185,7 @@ export class MatrixReconnectCoordinator {
 
       // await！原实现不 await 会导致异步错误被静默吞没
       await client.startClient(startOpts)
+      this.startVoipHandlers(client)
       // 重连成功，退避计数归零（下次唤醒从 1s 起）
       this.reconnectAttempt = 0
       logger.info('[LIFECYCLE] Sync restarted after system resume')
@@ -183,5 +193,48 @@ export class MatrixReconnectCoordinator {
       logger.error('[LIFECYCLE] Failed to reconnect Matrix sync:', error)
       connectionManager.updateConnectionState('ERROR')
     }
+  }
+
+  /**
+   * 恢复被 `stopClient()` 清空的 VoIP 通话事件处理器引用（QA-007）。
+   *
+   * SDK 的 CallEventHandler / GroupCallEventHandler 只在 client 构造时创建；`stop()` 只移除监听，
+   * 实例本身可复用，因此 stopClient 之后立即恢复引用，消除重连窗口内发起通话的失败路径。
+   */
+  private reattachVoipHandlers(
+    client: MatrixClient,
+    callEventHandler: MatrixClient['callEventHandler'],
+    groupCallEventHandler: MatrixClient['groupCallEventHandler']
+  ): void {
+    if (callEventHandler && !client.callEventHandler) {
+      client.callEventHandler = callEventHandler
+    }
+    if (groupCallEventHandler && !client.groupCallEventHandler) {
+      client.groupCallEventHandler = groupCallEventHandler
+    }
+  }
+
+  /**
+   * 重连后重新启动事件处理器监听（QA-007）：按 SDK 语义「初始同步完成再 start」，
+   * 避免把历史 timeline 重放当作新来电。
+   */
+  private startVoipHandlers(client: MatrixClient): void {
+    const startHandlers = () => {
+      client.callEventHandler?.start()
+      Promise.resolve(client.groupCallEventHandler?.start()).catch((err: unknown) =>
+        logger.warn('[LIFECYCLE] 恢复群组通话监听失败:', err)
+      )
+    }
+
+    if (client.isInitialSyncComplete()) {
+      startHandlers()
+      return
+    }
+    const onSync = () => {
+      if (!client.isInitialSyncComplete()) return
+      client.off(ClientEvent.Sync, onSync)
+      startHandlers()
+    }
+    client.on(ClientEvent.Sync, onSync)
   }
 }

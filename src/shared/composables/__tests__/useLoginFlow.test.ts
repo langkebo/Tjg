@@ -337,6 +337,20 @@ describe('useLoginFlow — 自定义服务器提交与持久化', () => {
     expect(localStorage.getItem('tjg-session-identity-server-url')).toBe('https://identity.custom.example.com')
   })
 
+  it('切换到 HTTPS homeserver 时清空旧 http identity，避免 Insecure idBaseUrl', async () => {
+    localStorage.setItem('tjg-session-identity-server-url', 'http://127.0.0.1:8008')
+    const flow = useLoginFlow()
+    flow.homeserverUrl.value = 'https://127.0.0.1:9443'
+    flow.identityServerUrl.value = 'http://127.0.0.1:8008'
+
+    const selected = await flow.commitSelectedHomeserver()
+
+    expect(selected).toBe('https://127.0.0.1:9443')
+    expect(flow.identityServerUrl.value).toBe('')
+    expect(localStorage.getItem('tjg-session-homeserver-url')).toBe('https://127.0.0.1:9443')
+    expect(localStorage.getItem('tjg-session-identity-server-url')).toBeNull()
+  })
+
   it('空地址提示校验失败且不覆盖已有服务器配置', async () => {
     localStorage.setItem('tjg-homeserver-url', 'https://keep.example.com')
     const flow = useLoginFlow()

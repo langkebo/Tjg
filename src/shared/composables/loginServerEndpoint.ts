@@ -55,7 +55,11 @@ export function useLoginServerEndpoint(options: LoginServerEndpointOptions) {
 
     if (/^https?:\/\//i.test(raw)) {
       const normalized = normalizeHttpUrl(raw)
-      const normalizedIdentity = saveMatrixIdentityServerUrl(identityServerUrl.value)
+      const currentIdentity = identityServerUrl.value.trim()
+      // 切换到 HTTPS homeserver 时，旧的明文 http identity 会被客户端以
+      // Insecure idBaseUrl 拒绝；清空后由 SDK 按当前 homeserver 推导 identity。
+      const resetInsecureIdentity = normalized.startsWith('https://') && currentIdentity.startsWith('http://')
+      const normalizedIdentity = saveMatrixIdentityServerUrl(resetInsecureIdentity ? '' : currentIdentity)
       homeserverUrl.value = normalized
       identityServerUrl.value = normalizedIdentity
       saveMatrixHomeserverUrl(normalized)

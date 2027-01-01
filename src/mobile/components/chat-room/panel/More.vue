@@ -75,8 +75,9 @@ const { showFeedback } = useActionFeedback()
 const globalStore = useGlobalStore()
 const settingStore = useSettingStore()
 
-// 语音/视频通话入口依赖服务端 voip 能力
+// 语音/视频通话入口依赖服务端 voip 能力；群聊（无 detailId）暂无一对一通话目标，不展示入口（QA-008）
 const canUseVoip = useServerCapability().canUseVoip
+const canShowVoipEntry = () => canUseVoip.value && Boolean(globalStore.currentSession?.detailId)
 
 const pickRtcCall = ref(false)
 
@@ -99,7 +100,7 @@ const options = ref([
     onClick: () => {
       pickRtcCall.value = true
     },
-    isShow: () => canUseVoip.value
+    isShow: canShowVoipEntry
   },
   {
     type: 'video',
@@ -108,7 +109,7 @@ const options = ref([
     onClick: () => {
       pickRtcCall.value = true
     },
-    isShow: () => canUseVoip.value
+    isShow: canShowVoipEntry
   },
   {
     type: 'link',
@@ -131,6 +132,7 @@ const startCall = (callType: CallTypeEnum) => {
   const currentSession = globalStore.currentSession
   if (!currentSession?.detailId) {
     pickRtcCall.value = false
+    showFeedback(t('hooks.window.group_call_not_supported'), 'warning')
     return
   }
   router.push({

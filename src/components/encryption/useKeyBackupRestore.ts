@@ -71,7 +71,7 @@ export function useKeyBackupRestore(options: KeyBackupRestoreOptions) {
     if (loading.value) return false
     if (activeTab.value === 'recoveryKey') return !!formData.recoveryKey.trim()
     if (activeTab.value === 'keyFile') return !!fileContent.value.trim()
-    if (activeTab.value === 'passphrase') return !!passphraseData.passphrase.trim()
+    if (activeTab.value === 'passphrase') return !!passphraseData.passphrase
     return false
   })
 
@@ -163,7 +163,7 @@ export function useKeyBackupRestore(options: KeyBackupRestoreOptions) {
       }
       await runRestore(() => encryption.restoreFromBackup(recoveryKey))
     } else if (activeTab.value === 'passphrase') {
-      const passphrase = passphraseData.passphrase.trim()
+      const passphrase = passphraseData.passphrase
       if (!passphrase) {
         showFeedback(t('encryption.backup_restore_dialog.passphrase_required'), 'warning')
         return

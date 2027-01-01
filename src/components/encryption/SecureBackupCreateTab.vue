@@ -57,7 +57,7 @@
 
       <div class="step-actions">
         <n-button @click="emit('update:createStep', 0)">{{ t('common.back') }}</n-button>
-        <n-button type="primary" :disabled="!keySaved || !currentPassword.trim()" @click="emit('create')">
+        <n-button type="primary" :disabled="!keySaved || !currentPassword" @click="emit('create')">
           {{ t('encryption.secure_backup.create_confirm') }}
         </n-button>
       </div>

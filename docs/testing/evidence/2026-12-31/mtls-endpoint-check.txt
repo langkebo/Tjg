@@ -1,0 +1,11 @@
+后端 /_matrix/client/v3/login 端点 mTLS 强制校验（宿主 curl，Host/SNI matrix.test -> 10.168.1.231:443）
+
+1) 不带客户端证书：
+HTTP 403
+{"errcode":"M_CLIENT_FORBIDDEN","error":"Client access forbidden: client certificate (mTLS) verification is required"}
+
+2) 带客户端证书（certs/client-mtls/client-tjg.pem|key）但不带允许的 Origin：
+HTTP 403
+{"errcode":"M_CLIENT_FORBIDDEN","error":"Client access forbidden: origin is not in client_access.allowed_client_origins"}
+
+说明：登录端点确实强制 mTLS + allowed origin；/_matrix/client/versions 属于免 mTLS 探测端点，导入前返回 200 属预期。

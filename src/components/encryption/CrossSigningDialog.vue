@@ -4,7 +4,7 @@
     preset="card"
     :title="t('encryption.cross_signing.title')"
     :bordered="false"
-    :closable="true"
+    :closable="!needsRecoverySetup"
     :mask-closable="false"
     class="cross-signing-dialog w-[500px] max-w-[90vw]">
     <n-spin :show="loading">
@@ -77,7 +77,9 @@
       <div class="actions-section">
         <h4 class="section-title">{{ t('encryption.cross_signing.actions') }}</h4>
 
-        <div class="action-item" v-if="!isSetup">
+        <CrossSigningRestoreAction v-if="restoreAvailable" @restored="loadCrossSigningInfo" />
+
+        <div class="action-item" v-if="!isSetup && !restoreAvailable">
           <div class="action-info">
             <Icon :icon="keysLost ? 'mdi:shield-refresh' : 'mdi:shield-plus'" :width="24" />
             <div class="action-text">
@@ -115,7 +117,7 @@
           </n-button>
         </div>
 
-        <div class="action-item" v-if="isSetup">
+        <div class="action-item" v-if="isSetup && !restoreAvailable">
           <div class="action-info">
             <Icon icon="mdi:refresh" :width="24" />
             <div class="action-text">
@@ -151,10 +153,20 @@
     </n-spin>
 
     <template #footer>
-      <n-flex justify="end">
-        <n-button @click="handleClose">{{ t('common.close') }}</n-button>
+      <n-flex justify="end" :size="8">
+        <n-button
+          v-if="needsRecoverySetup"
+          type="primary"
+          :loading="storingKeys"
+          data-test="cross-signing-finish-recovery-setup"
+          @click="handleFinishRecoverySetup">
+          {{ t('encryption.cross_signing.finish_recovery_setup') }}
+        </n-button>
+        <n-button v-else @click="handleClose">{{ t('common.close') }}</n-button>
       </n-flex>
     </template>
+
+    <SecurityKeySetupDialog v-model:show="showSecurityKeySetup" @success="handleSecurityKeyCreated" />
   </n-modal>
 </template>
 
@@ -171,6 +183,8 @@ import {
   isCrossSigningKeysLost
 } from '@/services/matrix/crypto/crossSigningState'
 import { createLogger } from '@/utils/Logger'
+import CrossSigningRestoreAction from './CrossSigningRestoreAction.vue'
+import SecurityKeySetupDialog from './SecurityKeySetupDialog.vue'
 
 const logger = createLogger('CrossSigning')
 
@@ -183,6 +197,9 @@ const visible = defineModel<boolean>('show', { default: false })
 const loading = ref(false)
 const settingUp = ref(false)
 const resetting = ref(false)
+const storingKeys = ref(false)
+const needsRecoverySetup = ref(false)
+const showSecurityKeySetup = ref(false)
 /** UIA 密码：上传交叉签名公钥需要认证，缺失时适配层会抛「需要认证参数」 */
 const setupPassword = ref('')
 /** 重置加密同样受 UIA 保护，必须输入密码 */
@@ -195,15 +212,19 @@ const userSigningKey = ref<string | null>(null)
 
 /** 服务端有公钥但本机与 4S 无私钥：按「重置交叉签名」引导，而不是当作首次设置 */
 const keysLost = computed(() => isCrossSigningKeysLost(crossSigningState.value))
+/** 4S 中有私钥但本机尚未恢复：必须先恢复，不能当作未设置或直接重置 */
+const restoreAvailable = computed(() => crossSigningState.value === 'restore-available')
 const statusIcon = computed(() => {
   if (keysLost.value) return 'mdi:shield-alert'
   return isSetup.value ? 'mdi:shield-check' : 'mdi:shield-outline'
 })
 const statusTitle = computed(() => {
+  if (restoreAvailable.value) return t('encryption.cross_signing.restore_available')
   if (keysLost.value) return t('encryption.cross_signing.keys_lost')
   return isSetup.value ? t('encryption.cross_signing.setup') : t('encryption.cross_signing.not_setup')
 })
 const statusDesc = computed(() => {
+  if (restoreAvailable.value) return t('encryption.cross_signing.restore_available_desc')
   if (keysLost.value) return t('encryption.cross_signing.keys_lost_desc')
   return isSetup.value ? t('encryption.cross_signing.setup_desc') : t('encryption.cross_signing.not_setup_desc')
 })
@@ -254,6 +275,7 @@ const handleSetup = async () => {
       keysLost.value ? t('encryption.cross_signing.keys_lost_success') : t('encryption.cross_signing.setup_success'),
       'success'
     )
+    await storeKeysAfterSetup()
     await loadCrossSigningInfo()
   } catch (err) {
     logger.error('Failed to set up cross-signing:', err)
@@ -275,6 +297,9 @@ const handleReset = async () => {
     await encryption.resetCrossSigning({ password: resetPassword.value })
     resetPassword.value = ''
     showFeedback(t('encryption.cross_signing.reset_success'), 'success')
+    // 重置会清空 4S：必须继续完成密钥恢复设置，不能直接跳过
+    needsRecoverySetup.value = true
+    showSecurityKeySetup.value = true
     await loadCrossSigningInfo()
   } catch (err) {
     logger.error('Failed to reset cross-signing:', err)
@@ -283,6 +308,48 @@ const handleReset = async () => {
     resetting.value = false
   }
 }
+async function storeKeysAfterSetup(): Promise<void> {
+  storingKeys.value = true
+  try {
+    const result = await encryption.storeCrossSigningKeysInSecretStorage()
+    const stored = result === 'stored' || result === 'already-stored'
+    needsRecoverySetup.value = !stored
+    if (!stored) {
+      showSecurityKeySetup.value = true
+      showFeedback(t('encryption.cross_signing.recovery_setup_required'), 'warning')
+    }
+  } catch (err) {
+    logger.error('Failed to store cross-signing keys in secret storage:', err)
+    needsRecoverySetup.value = true
+    showSecurityKeySetup.value = true
+    showFeedback(t('encryption.cross_signing.recovery_setup_required'), 'warning')
+  } finally {
+    storingKeys.value = false
+  }
+}
+
+async function handleFinishRecoverySetup(): Promise<void> {
+  if (!needsRecoverySetup.value) return
+  showSecurityKeySetup.value = true
+}
+
+async function handleSecurityKeyCreated(): Promise<void> {
+  storingKeys.value = true
+  try {
+    const result = await encryption.storeCrossSigningKeysInSecretStorage()
+    const stored = result === 'stored' || result === 'already-stored'
+    needsRecoverySetup.value = !stored
+    if (stored) {
+      showSecurityKeySetup.value = false
+      await loadCrossSigningInfo()
+    } else {
+      showFeedback(t('encryption.cross_signing.recovery_setup_required'), 'warning')
+    }
+  } finally {
+    storingKeys.value = false
+  }
+}
+
 const handleCopyKeys = async () => {
   const keysText = [
     `Master Key: ${masterKey.value || '-'}`,
@@ -300,6 +367,7 @@ const handleCopyKeys = async () => {
 }
 
 const handleClose = () => {
+  if (needsRecoverySetup.value) return
   visible.value = false
 }
 

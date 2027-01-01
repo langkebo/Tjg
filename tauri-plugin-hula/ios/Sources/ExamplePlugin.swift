@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import DeviceCheck
 import Security
 import Tauri
@@ -15,8 +16,14 @@ class ClientAttestationArgs: Decodable {
   let nonce: String?
 }
 
+class CallAudioRouteArgs: Decodable {
+  let active: Bool
+  let speakerOn: Bool
+}
+
 class ExamplePlugin: Plugin {
   private static let deviceIdentityKeyTag = Data("com.tjg.pc.client-device-identity.v1".utf8)
+  private static var callAudioActive = false
 
   @objc public func ping(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PingArgs.self)
@@ -114,6 +121,39 @@ class ExamplePlugin: Plugin {
         return
       }
       invoke.resolve(["attestation": data.base64EncodedString()])
+    }
+  }
+
+  /// 切换 iOS 通话音频路由。
+  ///
+  /// WebView 无法切换听筒/扬声器：通话激活时把共享 AVAudioSession 定为
+  /// `playAndRecord/voiceChat`（不带 defaultToSpeaker，默认输出为听筒），
+  /// 用户开启扬声器时再 `overrideOutputAudioPort(.speaker)`；退出通话恢复默认。
+  @objc public func setCallAudioRoute(_ invoke: Invoke) throws {
+    do {
+      let args = try invoke.parseArgs(CallAudioRouteArgs.self)
+      NSLog("[TjgAudio] request active=%@ speakerOn=%@", args.active ? "true" : "false", args.speakerOn ? "true" : "false")
+      let session = AVAudioSession.sharedInstance()
+      if args.active {
+        if !ExamplePlugin.callAudioActive {
+          try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+          try session.setActive(true)
+          ExamplePlugin.callAudioActive = true
+        }
+        try session.overrideOutputAudioPort(args.speakerOn ? .speaker : .none)
+      } else {
+        try? session.overrideOutputAudioPort(.none)
+        if ExamplePlugin.callAudioActive {
+          try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+          ExamplePlugin.callAudioActive = false
+        }
+      }
+      let outputs = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+      NSLog("[TjgAudio] route active=%@ speakerOn=%@ outputs=%@", args.active ? "true" : "false", args.speakerOn ? "true" : "false", outputs)
+      invoke.resolve(["ok": true])
+    } catch {
+      NSLog("[TjgAudio] failed: %@", error.localizedDescription)
+      invoke.reject("setCallAudioRoute failed: \(error.localizedDescription)")
     }
   }
 

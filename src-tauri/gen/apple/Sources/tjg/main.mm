@@ -1,7 +1,43 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
 
 #include "bindings/bindings.h"
 #import "TjgBridge.h"
+
+// ── iOS WKWebView 自动播放补丁 ──────────────────────────────────────
+// 提示音（消息/来电铃声）由 JS 在收到事件时播放，没有用户手势；
+// WKWebView 默认 mediaTypesRequiringUserActionForPlayback = 全部媒体类型，
+// 会直接拒绝 play()。这里在 WKWebView 初始化时把该策略清空（等价于 Android
+// MainActivity 设置 mediaPlaybackRequiresUserGesture = false）。
+static IMP gTjgOrigInitWithFrameConfig = NULL;
+
+static id TjgInitWithFrameConfiguration(id self, SEL _cmd, CGRect frame, WKWebViewConfiguration *configuration) {
+    if (!gTjgOrigInitWithFrameConfig) {
+        return nil;
+    }
+    typedef id (*TjgInitFn)(id, SEL, CGRect, WKWebViewConfiguration *);
+    WKWebView *webView = (WKWebView *)((TjgInitFn)gTjgOrigInitWithFrameConfig)(self, _cmd, frame, configuration);
+    if (@available(iOS 10.0, *)) {
+        webView.configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+        webView.configuration.allowsInlineMediaPlayback = YES;
+    }
+    NSLog(@"[TjgMedia] WKWebView autoplay enabled");
+    return webView;
+}
+
+static void tjg_allow_media_autoplay(void) {
+    Class webViewClass = NSClassFromString(@"WKWebView");
+    if (!webViewClass) {
+        return;
+    }
+    Method method = class_getInstanceMethod(webViewClass, @selector(initWithFrame:configuration:));
+    if (!method) {
+        return;
+    }
+    gTjgOrigInitWithFrameConfig = method_setImplementation(method, (IMP)TjgInitWithFrameConfiguration);
+}
 
 int main(int argc, char *argv[]) {
     (void)argc;
@@ -23,6 +59,7 @@ int main(int argc, char *argv[]) {
         //   tjg_install_apns_hooks 会在 5s 内重试等到 AppDelegate class 就绪。
         tjg_disable_keyboard_accessory();
         tjg_install_apns_hooks();
+        tjg_allow_media_autoplay();
 
         ffi::start_app();
     }

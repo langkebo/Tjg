@@ -2,12 +2,11 @@
  * 密钥备份删除的 UIA（用户交互式认证）流程。
  *
  * 部分服务端删除备份版本要求 UIA（m.login.password）。桌面与移动删除入口共用本 composable：
- * 1. 先用会话级 UIA 密码（若可用）或无 auth 直接删除；
- * 2. 服务端返回 UIA 挑战时打开密码输入弹窗，收集密码并带上 session 重试；
+ * 1. 先无 auth 直接删除（不再长期驻留会话级明文密码）；
+ * 2. 服务端返回 UIA 挑战时打开密码输入弹窗，按需收集密码并带上 session 重试；
  * 3. 密码错误仍按 UIA 挑战处理，保持弹窗可重试。
  */
 import { ref } from 'vue'
-import { buildSessionUiaAuthData, getSessionUiaPassword } from '@/services/matrix/crypto/crossSigningLoginCredential'
 import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
 import { getMatrixClient } from '@/services/matrix/matrixClientAccessor'
 import type { MatrixAuthData } from '@/types/matrix-extensions'
@@ -62,15 +61,11 @@ export function useBackupDeleteWithUia(options: { onDeleted?: () => void | Promi
     }
   }
 
-  /** 发起删除：自动带会话 UIA 凭据，遇到 UIA 挑战时打开密码弹窗 */
+  /** 发起删除：先无 auth 尝试，遇到 UIA 挑战时打开密码弹窗按需收集 */
   const requestDelete = async (version: string): Promise<BackupDeleteWithUiaResult> => {
     pendingVersion.value = version
-    // 仅在存在会话密码时才触达 client accessor，避免无凭据场景的额外依赖
-    const sessionAuth = getSessionUiaPassword()
-      ? buildSessionUiaAuthData(getMatrixClient()?.getUserId?.() ?? null)
-      : undefined
     try {
-      await invokeDelete(version, sessionAuth)
+      await invokeDelete(version)
       await options.onDeleted?.()
       return { deleted: true, needsUia: false }
     } catch (error) {

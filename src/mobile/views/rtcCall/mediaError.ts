@@ -19,8 +19,19 @@ export function classifyMediaError(err: unknown): MediaErrorKind {
       return 'device_not_found'
     case 'NotReadableError':
       return 'device_busy'
-    default:
+    default: {
+      // SDK 有时只抛出普通 Error（丢失 name），退化为按消息特征分类，确保权限拒绝仍给出权限引导
+      const message =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message?: unknown }).message ?? '')
+          : ''
+      if (/notallowed|permission\s*(denied|dismissed)|permission denied by user/i.test(message)) {
+        return 'permission_denied'
+      }
+      if (/notfound|no device|device not found/i.test(message)) return 'device_not_found'
+      if (/notreadable|device.*(busy|in use)|could not start|track start/i.test(message)) return 'device_busy'
       return 'unknown'
+    }
   }
 }
 

@@ -1,0 +1,10 @@
+probe: instrumented
+tap 更多 { x: 365.5909118652344, y: 764.0909423828125 }
+tap 语音 { x: 337.95454025268555, y: 581.8182182312012 }
+tap 语音通话 { x: 196.5454559326172, y: 709.0909423828125 }
+path: /mobile/rtcCall
+text: testuser1-T15J4|正在呼叫...
+ringLog: [{"t":4700,"ev":"new","src":"/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":false,"volume":1},{"t":4701,"ev":"play","src":"http://tauri.localhost/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":true,"volume":0.8}]
+media: [{"tag":"AUDIO","cls":"remote-audio","src":"","loop":false,"paused":true,"cur":0,"hasStream":false}]
+ringLog2: [{"t":4700,"ev":"new","src":"/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":false,"volume":1},{"t":4701,"ev":"play","src":"http://tauri.localhost/sound/tukuppt_ec483046fcf34117e632c19be64d0672.mp3","loop":true,"volume":0.8}]
+tap 取消去电 null

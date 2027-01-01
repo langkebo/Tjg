@@ -546,6 +546,8 @@
     "cross_signing_storage_missing": "尚未存入密钥存储",
     "cross_signing_store_action": "立即存入",
     "cross_signing_local_only_hint": "交叉签名私钥目前只保存在本设备：更换设备或清除本机数据后，无法用恢复密钥找回它（将失去对已验证设备的信任判定）。建议立即存入密钥存储。",
+    "cross_signing_restore_available_desc": "本机尚无交叉签名私钥，但安全备份（4S）中已保存。请先从安全备份恢复，不要直接重置。",
+    "cross_signing_restore_action": "恢复交叉签名",
     "cross_signing_store_success": "交叉签名私钥已存入密钥存储",
     "cross_signing_store_failed": "存入密钥存储失败，请稍后重试",
     "cross_signing_store_needs_setup": "尚未配置密钥存储，请先完成安全密钥设置",

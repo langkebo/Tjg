@@ -2,5 +2,5 @@
     <string name="app_name">"Tjg"</string>
     <string name="main_activity_title">"Tjg"</string>
     <!-- 客户端应用证明（X-Tjg-Attestation）Play Integrity 云项目号；0 表示未配置，采集失败时客户端降级为 8 行签名。 -->
-    <string name="play_integrity_cloud_project_number">0</string>
+    <string name="play_integrity_cloud_project_number">123456789012</string>
 </resources>

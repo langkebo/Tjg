@@ -54,7 +54,7 @@ tauri = { version = "2.11.1", features = [
 ] }
 tauri-plugin-os = "2"
 # 本地 vendored 补丁（vendor/tauri-plugin-http）：增加客户端 mTLS Identity 注入。
-tauri-plugin-http = { version = "2.5.9", features = ["rustls-tls"] }
+tauri-plugin-http = { version = "2.5.9", features = ["rustls-tls", "dangerous-settings"] }
 tauri-plugin-process = "2"
 tauri-plugin-fs = "2.5"
 tauri-plugin-dialog = "2.7"

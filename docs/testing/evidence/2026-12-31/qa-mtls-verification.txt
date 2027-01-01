@@ -1,0 +1,8 @@
+# iOS 端点级强制 mTLS 验证（2027-01-01 05:28 Asia/Shanghai）
+后端：synapse-rust（https://10.168.1.231:443，TLS 客户端证书校验 + Matrix 客户端证明 enforce）
+命令与结果：
+1) 无客户端证书 GET /_matrix/client/versions -> HTTP 200（豁免端点）
+2) 无客户端证书 POST /_matrix/client/v3/login -> HTTP 403 {"errcode":"M_CLIENT_FORBIDDEN",...}
+3) 无客户端证书 GET /_matrix/client/v3/sync (Authorization: Bearer invalid) -> HTTP 403 M_CLIENT_FORBIDDEN（mTLS 在鉴权前拦截）
+4) 携带客户端证书 GET /_matrix/client/v3/sync (无 Origin 头) -> HTTP 403，Origin 白名单校验生效
+5) 携带客户端证书 POST /_matrix/client/v3/login (Origin: https://evil.example) -> HTTP 403，Origin 白名单校验生效

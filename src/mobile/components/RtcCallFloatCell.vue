@@ -13,13 +13,23 @@
           </div>
 
           <div class="flex items-center gap-18px">
-            <div v-clickable class="rtc-action-button reject" @click="handleReject">
+            <div
+              v-clickable
+              role="button"
+              :aria-label="t('voip.incoming.decline')"
+              class="rtc-action-button reject"
+              @click="handleReject">
               <svg class="size-20px color-[--tjg-text-inverse]" aria-hidden="true">
                 <use href="#PhoneHangup"></use>
               </svg>
             </div>
 
-            <div v-clickable class="rtc-action-button accept" @click="handleAccept">
+            <div
+              v-clickable
+              role="button"
+              :aria-label="t('voip.incoming.answer')"
+              class="rtc-action-button accept"
+              @click="handleAccept">
               <svg class="size-20px color-[--tjg-text-inverse]" aria-hidden="true">
                 <use href="#phone-telephone-entity"></use>
               </svg>
@@ -35,6 +45,7 @@
 import { useI18n } from 'vue-i18n'
 import { useMitt } from '@/composables/common/useMitt'
 import { CallTypeEnum, MittEnum } from '@/enums'
+import { useCallRingtone } from '@/mobile/composables/useCallRingtone'
 import type { CallInfo } from '@/services/matrix/media/MatrixVoIPService'
 import { matrixVoIPService } from '@/services/matrix/media/MatrixVoIPService'
 import { useGroupStore } from '@/stores/domains/chat/group'
@@ -67,6 +78,9 @@ const topOffset = computed(() => {
 })
 
 const isVisible = computed(() => currentCall.value !== null)
+
+// 浮层展示期间循环响铃/振动；接听、拒接、对方挂断或超时后自动停止
+useCallRingtone(() => isVisible.value)
 
 const avatarUrl = computed(() => AvatarUtils.getAvatarUrl(currentCall.value?.avatar ?? ''))
 

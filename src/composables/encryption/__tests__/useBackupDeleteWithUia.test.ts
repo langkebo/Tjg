@@ -1,12 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBackupDeleteWithUia } from '@/composables/encryption/useBackupDeleteWithUia'
-import { clearSessionUiaPassword, setSessionUiaPassword } from '@/services/matrix/crypto/crossSigningLoginCredential'
 
-const { deleteKeyBackupVersionMock, getMatrixClientMock } = vi.hoisted(() => ({
-  deleteKeyBackupVersionMock: vi.fn(),
-  getMatrixClientMock: vi.fn(() => ({
-    getUserId: () => '@alice:example.com'
-  }))
+const { deleteKeyBackupVersionMock } = vi.hoisted(() => ({
+  deleteKeyBackupVersionMock: vi.fn()
 }))
 
 vi.mock('@/services/matrix/crypto/MatrixKeyBackupService', () => ({
@@ -16,7 +12,9 @@ vi.mock('@/services/matrix/crypto/MatrixKeyBackupService', () => ({
 }))
 
 vi.mock('@/services/matrix/matrixClientAccessor', () => ({
-  getMatrixClient: getMatrixClientMock
+  getMatrixClient: vi.fn(() => ({
+    getUserId: () => '@alice:example.com'
+  }))
 }))
 
 function createUiaError(session?: string): Error {
@@ -29,10 +27,9 @@ function createUiaError(session?: string): Error {
 describe('useBackupDeleteWithUia', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    clearSessionUiaPassword()
   })
 
-  it('无会话密码时以无 auth 直接删除并触发 onDeleted', async () => {
+  it('首次删除不带 auth，成功时触发 onDeleted', async () => {
     deleteKeyBackupVersionMock.mockResolvedValue(undefined)
     const onDeleted = vi.fn()
     const flow = useBackupDeleteWithUia({ onDeleted })
@@ -43,22 +40,6 @@ describe('useBackupDeleteWithUia', () => {
     expect(deleteKeyBackupVersionMock).toHaveBeenCalledWith('v1')
     expect(onDeleted).toHaveBeenCalledTimes(1)
     expect(flow.uiaDialogVisible.value).toBe(false)
-  })
-
-  it('存在会话密码时自动携带会话 UIA 凭据删除', async () => {
-    setSessionUiaPassword('session-secret')
-    deleteKeyBackupVersionMock.mockResolvedValue(undefined)
-    const flow = useBackupDeleteWithUia()
-
-    const result = await flow.requestDelete('v2')
-
-    expect(result.deleted).toBe(true)
-    expect(deleteKeyBackupVersionMock).toHaveBeenCalledWith('v2', {
-      type: 'm.login.password',
-      identifier: { type: 'm.id.user', user: '@alice:example.com' },
-      user: '@alice:example.com',
-      password: 'session-secret'
-    })
   })
 
   it('遇到 UIA 挑战时打开弹窗并用输入密码带 session 重试', async () => {

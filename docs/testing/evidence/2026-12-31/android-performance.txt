@@ -1,0 +1,60 @@
+Android 真机 2312DRAABC / Android 15 / debug 包 com.tjg.app 性能采集
+
+[1] 冷启动（am start -W，force-stop 后）
+TotalTime=1153ms, WaitTime=1170ms
+启动后 PSS=215,920KB, RSS=411,273KB
+登录并浏览会话/联系人/房间后 PSS=289,399KB, RSS=492,557KB
+
+[2] 3 轮滑动+Tab切换（dumpsys gfxinfo reset 后）
+Total frames rendered: 22
+Janky frames: 15 (68.18%)
+50th percentile: 44ms
+90th percentile: 109ms
+95th percentile: 117ms
+99th percentile: 150ms
+PSS: 316,440KB -> 348,260KB (+31,820KB, 约 4.5s)
+
+[3] 114s 短时稳定性（每轮 5 Tab 切换 + 列表上下滑动，采样 dumpsys meminfo / gfxinfo）
+t=0s   PSS=394,937KB RSS=603,813KB
+t=7s   PSS=406,033KB RSS=615,221KB
+t=26s  PSS=399,321KB RSS=608,373KB
+t=45s  PSS=400,459KB RSS=609,513KB
+t=64s  PSS=402,555KB RSS=611,617KB
+t=83s  PSS=403,531KB RSS=612,589KB
+t=102s PSS=403,303KB RSS=612,357KB
+结束停留路由: /mobile/message
+Total frames rendered: 400
+Janky frames: 295 (73.75%)
+50th percentile: 48ms
+90th percentile: 73ms
+95th percentile: 81ms
+99th percentile: 129ms
+
+[4] 540s（9 分钟）稳定性（18 cycles，5 Tab 切换 + 列表上下滑动，采样 dumpsys meminfo / gfxinfo）
+t=0s   PSS=371,899KB RSS=580,817KB
+t=30s  PSS=372,775KB RSS=581,697KB
+t=60s  PSS=371,855KB RSS=580,777KB
+t=90s  PSS=372,901KB RSS=581,825KB
+t=120s PSS=372,787KB RSS=581,713KB
+t=150s PSS=376,323KB RSS=585,249KB
+t=180s PSS=370,729KB RSS=579,657KB
+t=210s PSS=372,961KB RSS=581,889KB
+t=240s PSS=372,631KB RSS=581,557KB
+t=270s PSS=375,539KB RSS=584,465KB
+t=300s PSS=373,199KB RSS=582,125KB
+t=330s PSS=376,369KB RSS=585,293KB
+t=360s PSS=377,211KB RSS=586,137KB
+t=390s PSS=378,219KB RSS=587,149KB
+t=420s PSS=373,779KB RSS=582,709KB
+t=450s PSS=372,479KB RSS=581,409KB
+t=480s PSS=371,559KB RSS=580,489KB
+t=510s PSS=372,307KB RSS=581,237KB
+t=540s PSS=374,019KB RSS=582,953KB
+PSS 波动范围 370,729-378,219KB（峰值 t=390s 378,219KB，随后回落至 t=480s 371,559KB）；首尾 +2,120KB (+0.6%)，无单向增长，无崩溃/闪退
+结束停留路由: /mobile/message
+Total frames rendered: 1168
+Janky frames: 885 (75.77%)
+50th percentile: 53ms
+90th percentile: 77ms
+95th percentile: 93ms
+99th percentile: 150ms

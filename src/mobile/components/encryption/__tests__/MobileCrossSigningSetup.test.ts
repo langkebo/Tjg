@@ -136,11 +136,19 @@ describe('MobileCrossSigningSetup', () => {
     expect(errorBlock.text()).toContain('mobile_cross_signing.wrong_password')
   })
 
+  it('创建成功后自动把私钥写入 4S', async () => {
+    const wrapper = createWrapper()
+
+    await wrapper.find('[data-test="password"]').setValue('correct-password')
+    await clickButton(wrapper)
+
+    expect(setupCrossSigningMock).toHaveBeenCalledTimes(1)
+    expect(storeCrossSigningKeysMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('mobile_cross_signing.needs_security_key')
+  })
+
   it('私钥未入 4S 时提示继续设置安全密钥', async () => {
-    getCrossSigningStatusMock.mockResolvedValue({
-      privateKeysInSecretStorage: false,
-      publicKeysOnDevice: true
-    })
+    storeCrossSigningKeysMock.mockResolvedValue('failed')
     const wrapper = createWrapper()
 
     await wrapper.find('[data-test="password"]').setValue('correct-password')
@@ -151,15 +159,10 @@ describe('MobileCrossSigningSetup', () => {
   })
 
   /**
-   * 4S 已存在时必须**直接存**，而不是跳去安全密钥页 ——
-   * 跳过去只是重复 bootstrap，私钥仍然进不了 4S，按钮等于没解决问题。
+   * 自动写入失败后，4S 已存在时点「完成恢复设置」直接重试存入，提示消失。
    */
   it('4S 已存在时点「完成恢复设置」直接存入，提示消失', async () => {
-    getCrossSigningStatusMock.mockResolvedValue({
-      privateKeysInSecretStorage: false,
-      publicKeysOnDevice: true
-    })
-    storeCrossSigningKeysMock.mockResolvedValue('stored')
+    storeCrossSigningKeysMock.mockResolvedValueOnce('failed').mockResolvedValueOnce('stored')
     const wrapper = createWrapper()
 
     await wrapper.find('[data-test="password"]').setValue('correct-password')
@@ -168,21 +171,16 @@ describe('MobileCrossSigningSetup', () => {
 
     await clickButton(wrapper, 0)
 
-    expect(storeCrossSigningKeysMock).toHaveBeenCalledTimes(1)
+    expect(storeCrossSigningKeysMock).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('mobile_cross_signing.needs_security_key')
   })
 
   it('4S 尚未配置时引导去设置安全密钥', async () => {
-    getCrossSigningStatusMock.mockResolvedValue({
-      privateKeysInSecretStorage: false,
-      publicKeysOnDevice: true
-    })
     storeCrossSigningKeysMock.mockResolvedValue('needs-setup')
     const wrapper = createWrapper()
 
     await wrapper.find('[data-test="password"]').setValue('correct-password')
     await clickButton(wrapper)
-    await clickButton(wrapper, 0)
 
     expect(wrapper.emitted('needs-security-key')).toHaveLength(1)
   })

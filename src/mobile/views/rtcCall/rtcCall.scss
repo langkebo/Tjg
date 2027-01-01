@@ -77,3 +77,12 @@
     }
   }
 }
+
+// 远端音频元素：必须保持在渲染树中并允许播放（不能用 display:none，部分 WebView 会拒绝播放）
+.remote-audio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
