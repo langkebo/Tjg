@@ -14,6 +14,10 @@ const mockConfirmKeySaved = vi.fn()
 const mockImportFromRecoveryKey = vi.fn()
 const mockImportFromPassphrase = vi.fn()
 const mockReset = vi.fn()
+const mockConfirmUia = vi.fn()
+const mockCancelUia = vi.fn()
+const mockUiaDialogVisible = ref(false)
+const mockUiaPassword = ref('')
 
 vi.mock('@/composables/encryption/useKeyBackupFlow', () => ({
   KeyBackupStep: { SUCCESS: 'success', ERROR: 'error' },
@@ -25,10 +29,14 @@ vi.mock('@/composables/encryption/useKeyBackupFlow', () => ({
     errorMessage: mockErrorMessage,
     passphrase: mockPassphrase,
     isFinished: ref(false),
+    uiaDialogVisible: mockUiaDialogVisible,
+    uiaPassword: mockUiaPassword,
     createBackup: mockCreateBackup,
     confirmKeySaved: mockConfirmKeySaved,
     importFromRecoveryKey: mockImportFromRecoveryKey,
     importFromPassphrase: mockImportFromPassphrase,
+    confirmUia: mockConfirmUia,
+    cancelUia: mockCancelUia,
     reset: mockReset
   })
 }))
@@ -39,6 +47,12 @@ vi.mock('@/services/matrix/crypto/MatrixKeyBackupService', () => ({
 
 function createStubs() {
   return {
+    MobileUiaPasswordDialog: {
+      name: 'MobileUiaPasswordDialog',
+      template: '<div data-test="uia-password-dialog" />',
+      props: ['show', 'password'],
+      emits: ['update:show', 'update:password', 'submit', 'cancel']
+    },
     'van-dialog': {
       name: 'VanDialog',
       template: '<div class="van-dialog-stub"><slot /></div>',

@@ -96,6 +96,11 @@
       </div>
     </div>
   </van-dialog>
+  <MobileUiaPasswordDialog
+    v-model:show="uiaDialogVisible"
+    v-model:password="uiaPassword"
+    @submit="handleUiaSubmit"
+    @cancel="cancelUia" />
 </template>
 
 <script setup lang="ts">
@@ -103,6 +108,7 @@ import { showToast } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyBackupFlow } from '@/composables/encryption/useKeyBackupFlow'
+import MobileUiaPasswordDialog from './MobileUiaPasswordDialog.vue'
 
 const { t } = useI18n()
 
@@ -133,10 +139,14 @@ const {
   recoveryKey,
   passphrase,
   isFinished,
+  uiaDialogVisible,
+  uiaPassword,
   createBackup,
   confirmKeySaved,
   importFromRecoveryKey,
   importFromPassphrase,
+  confirmUia,
+  cancelUia,
   reset
 } = useKeyBackupFlow({ mode: props.mode })
 
@@ -167,6 +177,11 @@ watch(visible, (newVal) => {
 async function handleGenerate() {
   passphrase.value = passphraseInput.value
   await createBackup()
+}
+
+async function handleUiaSubmit() {
+  if (!uiaPassword.value) return void showToast(t('setting.sessions.password_empty'))
+  if (!(await confirmUia())) showToast(t('setting.sessions.password_incorrect'))
 }
 
 async function handleConfirmKeySaved() {

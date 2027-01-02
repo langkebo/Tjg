@@ -6,6 +6,8 @@ import MobileSecureBackupDialog from '../MobileSecureBackupDialog.vue'
 const mockCreateSecureBackup = vi.hoisted(() => vi.fn().mockResolvedValue(true))
 const mockRestoreFromSecureBackup = vi.hoisted(() => vi.fn().mockResolvedValue(true))
 const mockReset = vi.hoisted(() => vi.fn())
+const mockConfirmUia = vi.hoisted(() => vi.fn())
+const mockCancelUia = vi.hoisted(() => vi.fn())
 const mockRefs = vi.hoisted(() => ({}) as Record<string, Ref<any>>)
 
 vi.mock('@/composables/encryption/useSecureBackupFlow', async () => {
@@ -15,6 +17,8 @@ vi.mock('@/composables/encryption/useSecureBackupFlow', async () => {
   mockRefs.errorMessage = ref<string | null>(null)
   mockRefs.passphrase = ref('')
   mockRefs.recoveryKey = ref('')
+  mockRefs.uiaDialogVisible = ref(false)
+  mockRefs.uiaPassword = ref('')
   const isActive = computed(() => false)
   return {
     useSecureBackupFlow: () => ({
@@ -23,9 +27,13 @@ vi.mock('@/composables/encryption/useSecureBackupFlow', async () => {
       errorMessage: mockRefs.errorMessage,
       recoveryKey: mockRefs.recoveryKey,
       passphrase: mockRefs.passphrase,
+      uiaDialogVisible: mockRefs.uiaDialogVisible,
+      uiaPassword: mockRefs.uiaPassword,
       isActive,
       createSecureBackup: mockCreateSecureBackup,
       restoreFromSecureBackup: mockRestoreFromSecureBackup,
+      confirmUia: mockConfirmUia,
+      cancelUia: mockCancelUia,
       reset: mockReset
     })
   }
@@ -45,6 +53,12 @@ function createWrapper() {
     props: { modelValue: true },
     global: {
       stubs: {
+        MobileUiaPasswordDialog: {
+          name: 'MobileUiaPasswordDialog',
+          template: '<div data-test="uia-password-dialog" />',
+          props: ['show', 'password'],
+          emits: ['update:show', 'update:password', 'submit', 'cancel']
+        },
         'van-dialog': dialogStub,
         'van-field': { template: '<div class="van-field"><slot /></div>' },
         'van-button': { template: '<button><slot /></button>' },

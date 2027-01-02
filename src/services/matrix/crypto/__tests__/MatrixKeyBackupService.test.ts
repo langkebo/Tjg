@@ -59,7 +59,22 @@ describe('MatrixKeyBackupService', () => {
       const result = await matrixKeyBackupService.checkKeyBackup()
 
       expect(result).toEqual(mockBackupInfo)
-      expect(mockKeyBackupManager.getLatestBackupVersion).toHaveBeenCalled()
+      // 必须 forceRefresh=true：SDK `__latest__` 缓存不会随版本轮换失效，否则读到旧版本
+      expect(mockKeyBackupManager.getLatestBackupVersion).toHaveBeenCalledWith(true)
+    })
+
+    it('getBackupVersions 返回强制刷新后的最新版本', async () => {
+      const mockBackupInfo: BackupInfo = {
+        version: 'v2',
+        algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2',
+        auth_data: { public_key: 'new_key' }
+      }
+      mockKeyBackupManager.getLatestBackupVersion = vi.fn().mockResolvedValue(mockBackupInfo)
+
+      const versions = await matrixKeyBackupService.getBackupVersions()
+
+      expect(mockKeyBackupManager.getLatestBackupVersion).toHaveBeenCalledWith(true)
+      expect(versions.map((v) => v.version)).toEqual(['v2'])
     })
 
     it('应该在没有备份时返回 null', async () => {

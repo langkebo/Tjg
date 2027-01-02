@@ -293,7 +293,7 @@ export type ImportResult = KeyBackupImportResult
 export type VerifyResult = KeyBackupVerifyResult
 
 export interface KeyBackupManager {
-  checkKeyBackup(): Promise<BackupInfo | null>
+  checkKeyBackup(forceRefresh?: boolean): Promise<BackupInfo | null>
   /**
    * 确保存在可用的备份版本，返回版本号（SDK 真身成员：KeyBackupManager.ensureBackupVersion）。
    *

@@ -165,7 +165,7 @@
           {{ t('encryption.bootstrap.skip') }}
         </n-button>
         <n-button v-if="canProceed" type="primary" @click="handleNext">
-          {{ getNextButtonLabel }}
+          {{ t(bootstrapNextButtonLabelKey(currentStep, stepResult)) }}
         </n-button>
       </div>
     </template>
@@ -194,6 +194,8 @@ import {
   setupCrossSigningAndStore,
   toSafeUiErrorMessage
 } from '@/composables/encryption/crossSigningBackupGuards'
+import { bootstrapNextButtonLabelKey, canProceedBootstrapStep } from '@/composables/encryption/e2eeBootstrapSteps'
+import { runWithUiaPassword } from '@/composables/encryption/uiaAuth'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixE2EEBootstrapService } from '@/services/matrix/crypto/MatrixE2EEBootstrapService'
@@ -227,24 +229,7 @@ const stepError = ref('')
 const currentPassword = ref('')
 const generatedRecoveryKey = ref<GeneratedSecretStorageKey | null>(null)
 
-const canProceed = computed(() => {
-  if (currentStep.value === 0) return true
-  if (stepResult.value === 'success') return true
-  if (currentStep.value === 1 && stepResult.value === 'idle' && currentPassword.value) return true
-  if (currentStep.value === 2 && stepResult.value === 'idle') return true
-  if (currentStep.value === 3 && stepResult.value === 'idle') return true
-  return false
-})
-
-const getNextButtonLabel = computed(() => {
-  if (currentStep.value === 0) return t('encryption.bootstrap.start')
-  if (stepResult.value === 'success' && currentStep.value === 4) return t('encryption.bootstrap.complete')
-  if (stepResult.value === 'success') return t('encryption.bootstrap.next')
-  if (currentStep.value === 1) return t('encryption.bootstrap.setup_cross_signing')
-  if (currentStep.value === 2) return t('encryption.bootstrap.setup_key_backup')
-  if (currentStep.value === 3) return t('encryption.bootstrap.setup_secure_backup')
-  return t('encryption.bootstrap.next')
-})
+const canProceed = computed(() => canProceedBootstrapStep(currentStep.value, stepResult.value, !!currentPassword.value))
 
 function resetState() {
   currentStep.value = 0
@@ -347,10 +332,13 @@ async function runKeyBackupSetup() {
     if (recoveryKeyResult) {
       generatedRecoveryKey.value = recoveryKeyResult
     }
-    await cryptoSDKAdapter.setupKeyBackupWithOptions({
-      password: currentPassword.value,
-      generatedKey: generatedRecoveryKey.value
-    })
+    await runWithUiaPassword(currentPassword.value, (authData) =>
+      cryptoSDKAdapter.setupKeyBackupWithOptions({
+        password: currentPassword.value,
+        generatedKey: generatedRecoveryKey.value,
+        ...(authData ? { authData } : {})
+      })
+    )
     await ensureCrossSigningStored(t('encryption.cross_signing.recovery_setup_required'))
     stepResult.value = 'success'
     showFeedback(t('encryption.bootstrap.key_backup_success'), 'success')
@@ -369,7 +357,9 @@ async function runSecureBackupSetup() {
   stepResult.value = 'idle'
   stepError.value = ''
   try {
-    await matrixCryptoService.createSecureBackup(currentPassword.value)
+    await runWithUiaPassword(currentPassword.value, (authData) =>
+      matrixCryptoService.createSecureBackup(currentPassword.value, authData)
+    )
     stepResult.value = 'success'
     showFeedback(t('encryption.bootstrap.secure_backup_success'), 'success')
   } catch (err: unknown) {

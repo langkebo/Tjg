@@ -47,25 +47,43 @@ class MatrixDehydratedDeviceService {
   }
 
   /**
-   * 创建脱水设备
+   * 创建脱水设备（委托 SDK `CryptoApi.startDehydration`）。
+   *
+   * 脱水设备的密钥/设备数据由 rust-crypto 生成并上传，调用方不应也无法自行伪造
+   * `device_data`（旧实现直调 manager `createDevice({ device_data: {} })` 必然触发
+   * 校验失败）。`startDehydration` 返回 void，因此通过创建前后的设备列表差异定位新设备。
    */
-  async createDevice(params: CreateDehydratedDeviceParams): Promise<DehydratedDevice | null> {
+  async createDevice(params: CreateDehydratedDeviceParams = {}): Promise<DehydratedDevice | null> {
     const { initialDeviceDisplayName, deviceData } = params
     const client = this.getClient()
     if (!client) return null
+    const crypto = client.getCrypto?.()
+    if (!crypto || typeof crypto.startDehydration !== 'function') {
+      logger.error('创建失败: 当前 SDK 不支持 startDehydration')
+      return null
+    }
+    if (deviceData) {
+      logger.warn('createDevice 忽略显式 deviceData：脱水设备数据由 SDK startDehydration 生成')
+    }
 
     try {
-      const response = await client.getDehydratedDeviceManager().createDevice({
-        device_data: deviceData ?? ({} as DehydratedDeviceData),
-        ...(initialDeviceDisplayName !== undefined ? { initial_device_display_name: initialDeviceDisplayName } : {})
-      })
-
+      const beforeIds = new Set((await this.getDevices()).map((device) => device.deviceId))
+      await crypto.startDehydration({ rehydrate: false })
+      const afterDevices = await this.getDevices()
+      const createdCandidates = afterDevices.filter((device) => !beforeIds.has(device.deviceId))
+      const candidates = createdCandidates.length > 0 ? createdCandidates : afterDevices
+      const created = candidates.reduce<DehydratedDevice | null>(
+        (latest, device) => (!latest || device.createdAt >= latest.createdAt ? device : latest),
+        null
+      )
+      if (!created) {
+        logger.warn('startDehydration 完成但未查询到脱水设备')
+        return null
+      }
       return {
-        deviceId: response.device_id,
-        userId: client.getUserId() || '',
-        initialDeviceDisplayName,
-        deviceData: deviceData,
-        createdAt: Date.now()
+        ...created,
+        userId: created.userId || client.getUserId() || '',
+        initialDeviceDisplayName: initialDeviceDisplayName ?? created.initialDeviceDisplayName
       }
     } catch (error) {
       logger.error('创建失败:', error)

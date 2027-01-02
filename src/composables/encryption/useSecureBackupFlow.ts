@@ -4,7 +4,9 @@ import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import matrixCryptoService from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
+import type { MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
+import { buildPasswordAuthData, extractUiaChallenge } from './uiaAuth'
 
 const logger = createLogger('useSecureBackupFlow')
 
@@ -39,6 +41,10 @@ export function useSecureBackupFlow() {
   const restoreInput = ref<string>('')
   const cryptoStatus = ref<CryptoStatus>({})
   const errorMessage = ref<string | null>(null)
+  const uiaDialogVisible = ref(false)
+  const uiaPassword = ref('')
+  const uiaSubmitting = ref(false)
+  const uiaSession = ref<string | undefined>(undefined)
 
   const status = computed<SecureBackupStatus>(() => {
     if (cryptoStatus.value.crossSigningReady && cryptoStatus.value.keyBackupEnabled) {
@@ -66,6 +72,13 @@ export function useSecureBackupFlow() {
     }
   }
 
+  const invokeCreateSecureBackup = async (authData?: MatrixAuthData): Promise<SecureBackupInfoLike | null> => {
+    return (await matrixCryptoService?.createSecureBackup?.(
+      passphrase.value || '',
+      authData
+    )) as SecureBackupInfoLike | null
+  }
+
   const createSecureBackup = async (): Promise<boolean> => {
     if (loading.value) return false
     loading.value = true
@@ -73,15 +86,22 @@ export function useSecureBackupFlow() {
     errorMessage.value = null
     try {
       // CryptoService.createSecureBackup 一步完成:生成恢复密钥 + 启用备份
-      const result = (await matrixCryptoService?.createSecureBackup?.(
-        passphrase.value || ''
-      )) as SecureBackupInfoLike | null
+      const result = await invokeCreateSecureBackup()
       recoveryKey.value = result?.recoveryKey ?? ''
       phase.value = 'success'
       showFeedback(t('mobile_security.secure_backup.create_success'), 'success')
       await refreshStatus()
       return true
     } catch (err) {
+      const challenge = extractUiaChallenge(err)
+      if (challenge) {
+        // 存在旧备份版本时服务端要求 UIA：回到可输入态，由 UIA 弹窗收集账号密码后重试
+        uiaSession.value = challenge.session
+        uiaPassword.value = ''
+        uiaDialogVisible.value = true
+        phase.value = 'status'
+        return false
+      }
       logger.error('createSecureBackup failed', err)
       errorMessage.value = t('mobile_security.secure_backup.create_failed')
       phase.value = 'error'
@@ -90,6 +110,40 @@ export function useSecureBackupFlow() {
     } finally {
       loading.value = false
     }
+  }
+
+  /** 提交 UIA 密码并带 authData 重试创建安全备份；成功返回 true 并关闭弹窗。 */
+  const confirmUia = async (): Promise<boolean> => {
+    if (!uiaPassword.value || uiaSubmitting.value) return false
+    uiaSubmitting.value = true
+    try {
+      const result = await invokeCreateSecureBackup(buildPasswordAuthData(uiaPassword.value, uiaSession.value))
+      uiaDialogVisible.value = false
+      uiaPassword.value = ''
+      uiaSession.value = undefined
+      recoveryKey.value = result?.recoveryKey ?? ''
+      phase.value = 'success'
+      showFeedback(t('mobile_security.secure_backup.create_success'), 'success')
+      await refreshStatus()
+      return true
+    } catch (err) {
+      const challenge = extractUiaChallenge(err)
+      if (challenge?.session) {
+        uiaSession.value = challenge.session
+      }
+      if (!challenge) {
+        logger.error('createSecureBackup UIA retry failed', err)
+      }
+      return false
+    } finally {
+      uiaSubmitting.value = false
+    }
+  }
+
+  const cancelUia = (): void => {
+    uiaDialogVisible.value = false
+    uiaPassword.value = ''
+    uiaSession.value = undefined
   }
 
   const restoreFromSecureBackup = async (recoveryKeyInput?: string): Promise<boolean> => {
@@ -148,6 +202,9 @@ export function useSecureBackupFlow() {
     passphrase.value = ''
     restoreInput.value = ''
     errorMessage.value = null
+    uiaDialogVisible.value = false
+    uiaPassword.value = ''
+    uiaSession.value = undefined
   }
 
   return {
@@ -159,6 +216,9 @@ export function useSecureBackupFlow() {
     restoreInput,
     cryptoStatus,
     errorMessage,
+    uiaDialogVisible,
+    uiaPassword,
+    uiaSubmitting,
     // getters
     status,
     isActive,
@@ -167,6 +227,8 @@ export function useSecureBackupFlow() {
     createSecureBackup,
     restoreFromSecureBackup,
     deleteSecureBackup,
+    confirmUia,
+    cancelUia,
     reset
   }
 }

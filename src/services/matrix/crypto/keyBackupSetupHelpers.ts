@@ -26,6 +26,11 @@ export async function readBackupVersion(crypto: CryptoApi, log: (msg: string) =>
   }
 }
 
+/** 判断是否为需要用户交互认证（UIA）的错误；此类错误必须原样上抛，供 UI 收集密码后重试。 */
+function isUiaError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'UIAError')
+}
+
 /**
  * 调用 resetKeyBackup 并用短超时 + 服务端回查兜底，避免等待 sync 回显时无限挂起。
  */
@@ -43,6 +48,10 @@ export async function resetKeyBackupWithEchoGuard(
       'resetKeyBackup 超时 (20s)'
     )
   } catch (err) {
+    // 存在旧备份版本时服务端要求 UIA：不能包装成普通 Error，否则会丢失 data.session 与 UIAError 身份
+    if (isUiaError(err)) {
+      throw err
+    }
     const versionAfter = await readBackupVersion(crypto, log)
     if (versionAfter && versionAfter !== versionBefore) {
       log(`${stage} 超时或回显丢失但服务端已出现备份版本 ${versionAfter}，视为成功`)
@@ -238,6 +247,9 @@ export async function ensureBackupKeyStoredInSecretStorage(
       'bootstrapSecretStorage(保存备份密钥) 超时 (20s)'
     )
   } catch (err) {
+    if (isUiaError(err)) {
+      throw err
+    }
     if (await isBackupKeyStored()) {
       log('阶段 D: 备份解密密钥已写入 SSSS (m.megolm_backup.v1)')
       return

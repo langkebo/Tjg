@@ -86,6 +86,11 @@
       </div>
     </div>
   </van-dialog>
+  <MobileUiaPasswordDialog
+    v-model:show="uiaDialogVisible"
+    v-model:password="uiaPassword"
+    @submit="handleUiaSubmit"
+    @cancel="cancelUia" />
 </template>
 
 <script setup lang="ts">
@@ -93,6 +98,7 @@ import { showToast } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSecureBackupFlow } from '@/composables/encryption/useSecureBackupFlow'
+import MobileUiaPasswordDialog from './MobileUiaPasswordDialog.vue'
 
 const { t } = useI18n()
 
@@ -114,8 +120,20 @@ const localStep = ref<'menu' | 'create-input' | 'restore-input'>('menu')
 const passphraseInput = ref('')
 const recoveryKeyInput = ref('')
 
-const { phase, loading, errorMessage, recoveryKey, passphrase, createSecureBackup, restoreFromSecureBackup, reset } =
-  useSecureBackupFlow()
+const {
+  phase,
+  loading,
+  errorMessage,
+  recoveryKey,
+  passphrase,
+  uiaDialogVisible,
+  uiaPassword,
+  createSecureBackup,
+  restoreFromSecureBackup,
+  confirmUia,
+  cancelUia,
+  reset
+} = useSecureBackupFlow()
 
 const successMessage = computed(() => {
   if (localStepBeforeAction.value === 'create-input') {
@@ -147,6 +165,15 @@ async function handleCreate() {
   const ok = await createSecureBackup()
   if (ok) {
     emit('complete')
+  }
+}
+
+async function handleUiaSubmit() {
+  if (!uiaPassword.value) return void showToast(t('setting.sessions.password_empty'))
+  if (await confirmUia()) {
+    emit('complete')
+  } else {
+    showToast(t('setting.sessions.password_incorrect'))
   }
 }
 

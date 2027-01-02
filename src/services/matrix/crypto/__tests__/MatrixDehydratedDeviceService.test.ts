@@ -18,34 +18,75 @@ const mockManager = {
   deleteDevice: vi.fn()
 }
 
+const mockCrypto = {
+  startDehydration: vi.fn()
+}
+
 describe('MatrixDehydratedDeviceService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(matrixClientService, 'getClient').mockReturnValue({
       getUserId: vi.fn(() => '@test:example.com'),
+      getCrypto: vi.fn(() => mockCrypto),
       getDehydratedDeviceManager: vi.fn(() => mockManager)
     } as never)
   })
 
   describe('createDevice', () => {
-    it('should create dehydrated device', async () => {
-      mockManager.createDevice.mockResolvedValueOnce(makeDehydratedDeviceIdResponse())
+    it('should create dehydrated device via SDK startDehydration', async () => {
+      mockManager.getDevices.mockResolvedValueOnce(makeDehydratedDevicesResponse([])).mockResolvedValueOnce(
+        makeDehydratedDevicesResponse([
+          makeDehydratedDeviceInfo({
+            device_id: 'DEVID123',
+            initial_device_display_name: 'Old Name',
+            device_data: { algorithm: 'org.matrix.msc3814.v2', account: 'acc' },
+            created_at: 1700000000000
+          })
+        ])
+      )
+      mockCrypto.startDehydration.mockResolvedValueOnce(undefined)
 
       const result = await matrixDehydratedDeviceService.createDevice({
         initialDeviceDisplayName: 'Test Device'
       })
 
+      expect(mockCrypto.startDehydration).toHaveBeenCalledWith({ rehydrate: false })
+      expect(mockManager.createDevice).not.toHaveBeenCalled()
       expect(result?.deviceId).toBe('DEVID123')
+      expect(result?.initialDeviceDisplayName).toBe('Test Device')
+      expect(result?.deviceData?.algorithm).toBe('org.matrix.msc3814.v2')
     })
 
-    it('should return null on error', async () => {
-      mockManager.createDevice.mockRejectedValueOnce(new Error('Network error'))
+    it('should pick the newly appeared device when old devices exist', async () => {
+      mockManager.getDevices
+        .mockResolvedValueOnce(
+          makeDehydratedDevicesResponse([makeDehydratedDeviceInfo({ device_id: 'OLD1', created_at: 1700000000000 })])
+        )
+        .mockResolvedValueOnce(
+          makeDehydratedDevicesResponse([
+            makeDehydratedDeviceInfo({ device_id: 'OLD1', created_at: 1700000000000 }),
+            makeDehydratedDeviceInfo({ device_id: 'NEW2', created_at: 1700000005000 })
+          ])
+        )
+      mockCrypto.startDehydration.mockResolvedValueOnce(undefined)
+
+      const result = await matrixDehydratedDeviceService.createDevice()
+
+      expect(result?.deviceId).toBe('NEW2')
+    })
+
+    it('should return null when SDK startDehydration fails', async () => {
+      mockManager.getDevices.mockResolvedValueOnce(makeDehydratedDevicesResponse([]))
+      mockCrypto.startDehydration.mockRejectedValueOnce(
+        new Error('Device dehydration requires cross-signing and secret storage to be set up')
+      )
 
       const result = await matrixDehydratedDeviceService.createDevice({
         initialDeviceDisplayName: 'Test Device'
       })
 
       expect(result).toBeNull()
+      expect(mockManager.createDevice).not.toHaveBeenCalled()
     })
   })
 

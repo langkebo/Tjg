@@ -34,6 +34,41 @@ describe('MatrixCryptoService', () => {
     ...methodOverrides
   })
 
+  describe('createSecureBackup', () => {
+    it('将 UIA authData 透传给 setupKeyBackupWithOptions', async () => {
+      const spy = vi.spyOn(cryptoSDKAdapter, 'setupKeyBackupWithOptions').mockResolvedValue('RECOVERY_KEY')
+      const authData = {
+        type: 'm.login.password',
+        user: '@u:test',
+        identifier: { type: 'm.id.user', user: '@u:test' },
+        password: 'pass',
+        session: 'sess-1'
+      }
+
+      const result = await matrixCryptoService.createSecureBackup('backup-pass', authData)
+
+      expect(result).toEqual({ recoveryKey: 'RECOVERY_KEY' })
+      expect(spy).toHaveBeenCalledWith({ password: 'backup-pass', authData })
+      spy.mockRestore()
+    })
+
+    it('空口令时仍把 authData 传给 setupKeyBackupWithOptions', async () => {
+      const spy = vi.spyOn(cryptoSDKAdapter, 'setupKeyBackupWithOptions').mockResolvedValue('RECOVERY_KEY')
+      const authData = {
+        type: 'm.login.password',
+        user: '@u:test',
+        identifier: { type: 'm.id.user', user: '@u:test' },
+        password: 'pass',
+        session: 'sess-2'
+      }
+
+      await matrixCryptoService.createSecureBackup('', authData)
+
+      expect(spy).toHaveBeenCalledWith({ authData })
+      spy.mockRestore()
+    })
+  })
+
   describe('initializeCrypto', () => {
     it('should initialize when crypto is enabled', async () => {
       vi.mocked(matrixClientService.getClient).mockReturnValue({

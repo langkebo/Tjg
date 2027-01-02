@@ -45,12 +45,18 @@ class MatrixKeyBackupService extends BaseMatrixService {
     return client.getKeyBackupManager?.() ?? null
   }
 
-  /** 获取服务端最新备份版本信息；尚无备份（404）时返回 null，其他错误抛出。 */
+  /**
+   * 获取服务端最新备份版本信息；尚无备份（404）时返回 null，其他错误抛出。
+   *
+   * 必须 forceRefresh：SDK KeyBackupManager 会缓存 `__latest__`（TTL 5 分钟），
+   * 且 deleteBackupVersion/createBackupVersion 不会失效该缓存；备份版本轮换后
+   * 不强制刷新会读到已删除的旧版本，与 getActiveSessionBackupVersion() 不一致。
+   */
   async checkKeyBackup(): Promise<BackupInfo | null> {
     try {
       const keyBackupManager = this.getKeyBackupManager()
       if (!keyBackupManager) throw new Error('[KeyBackup] KeyBackupManager 不可用')
-      const info = await keyBackupManager.getLatestBackupVersion()
+      const info = await keyBackupManager.getLatestBackupVersion(true)
       return {
         version: info.version,
         algorithm: info.algorithm,
@@ -150,12 +156,12 @@ class MatrixKeyBackupService extends BaseMatrixService {
     }
   }
 
-  /** 获取指定备份版本的详细信息。 */
+  /** 获取指定备份版本的详细信息（跳过 SDK 版本缓存，避免读到已删除版本）。 */
   async getBackupVersion(version: string): Promise<BackupVersion> {
     try {
       const keyBackupManager = this.getKeyBackupManager()
       if (!keyBackupManager) throw new Error('[KeyBackup] KeyBackupManager 不可用')
-      const info = await keyBackupManager.getBackupVersion(version)
+      const info = await keyBackupManager.getBackupVersion(version, true)
       return {
         version: info.version,
         algorithm: info.algorithm,

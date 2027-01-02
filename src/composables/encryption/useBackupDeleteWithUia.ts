@@ -8,33 +8,8 @@
  */
 import { ref } from 'vue'
 import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
-import { getMatrixClient } from '@/services/matrix/matrixClientAccessor'
 import type { MatrixAuthData } from '@/types/matrix-extensions'
-
-interface UiaChallenge {
-  session?: string
-}
-
-/** 判断是否为 UIA 挑战错误（SDK UIAError），返回其中的 session */
-function extractUiaChallenge(error: unknown): UiaChallenge | null {
-  if (!error || typeof error !== 'object') return null
-  const candidate = error as { name?: string; data?: { session?: string } }
-  if (candidate.name !== 'UIAError') return null
-  const session = candidate.data?.session
-  return session ? { session } : {}
-}
-
-/** 用用户输入的密码构造 UIA authData（附带当前用户与 session） */
-function buildPasswordAuthData(password: string, session?: string): MatrixAuthData {
-  const userId = getMatrixClient()?.getUserId?.() ?? null
-  const auth: MatrixAuthData = { type: 'm.login.password', password }
-  if (session) auth.session = session
-  if (userId) {
-    auth.user = userId
-    auth.identifier = { type: 'm.id.user', user: userId }
-  }
-  return auth
-}
+import { buildPasswordAuthData, extractUiaChallenge } from './uiaAuth'
 
 export interface BackupDeleteWithUiaResult {
   /** 删除成功 */

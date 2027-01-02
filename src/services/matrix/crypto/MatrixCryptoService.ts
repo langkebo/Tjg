@@ -1,5 +1,5 @@
 import type { IContent } from '@/services/matrix/sdk'
-import type { GeneratedSecretStorageKey, VerificationRequest } from '@/types/matrix-extensions'
+import type { GeneratedSecretStorageKey, MatrixAuthData, VerificationRequest } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
 import { BaseMatrixService } from '../BaseMatrixService'
 import { cryptoSDKAdapter } from './CryptoSDKAdapter'
@@ -213,12 +213,13 @@ class MatrixCryptoService extends BaseMatrixService {
    * 创建安全备份并返回恢复密钥。
    * 口令经 PBKDF2 在**客户端**派生，只上传公钥与密文，口令/私钥永不上送服务端。
    */
-  async createSecureBackup(passphrase: string): Promise<{ recoveryKey: string } | null> {
+  async createSecureBackup(passphrase: string, authData?: MatrixAuthData): Promise<{ recoveryKey: string } | null> {
     try {
       // ISSUE-6.3: 客户端派生，passphrase 经 PBKDF2 派生 recovery key，
       // 仅上传公钥 + 密文，口令/私钥永不上送服务端。
+      // 存在旧备份版本时服务端要求 UIA，调用方可传 authData（含密码与 session）完成重置。
       const recoveryKey = await cryptoSDKAdapter.setupKeyBackupWithOptions(
-        passphrase ? { password: passphrase } : undefined
+        passphrase ? { password: passphrase, ...(authData ? { authData } : {}) } : authData ? { authData } : undefined
       )
       logger.info('[MatrixCrypto] 创建安全备份成功(客户端派生)')
       return { recoveryKey }

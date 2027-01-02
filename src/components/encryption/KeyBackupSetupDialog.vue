@@ -104,10 +104,12 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { useEncryption } from '@/composables/encryption'
+import { runWithUiaPassword, uiaPasswordErrorKey } from '@/composables/encryption/uiaAuth'
 import matrixCryptoService from '@/services/matrix/crypto/MatrixCryptoService'
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import type { GeneratedSecretStorageKey } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
+import { copyTextToClipboard, downloadTextFile } from '@/utils/recoveryKeyExport'
 
 const logger = createLogger('KeyBackupSetup')
 const { t } = useI18n()
@@ -201,23 +203,16 @@ async function startSetup() {
   }
 }
 
-function copyKey() {
-  navigator.clipboard
-    .writeText(recoveryKey.value)
-    .then(() => showFeedback(t('encryption.backup_setup_dialog.copy_success'), 'success'))
-    .catch(() => showFeedback(t('encryption.backup_setup_dialog.copy_manual'), 'error'))
+async function copyKey() {
+  const copied = await copyTextToClipboard(recoveryKey.value)
+  showFeedback(
+    t(copied ? 'encryption.backup_setup_dialog.copy_success' : 'encryption.backup_setup_dialog.copy_manual'),
+    copied ? 'success' : 'error'
+  )
 }
 
 function downloadKey() {
-  const blob = new Blob([recoveryKey.value], { type: 'text/plain' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `tjg-recovery-key-${Date.now()}.txt`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  downloadTextFile(`tjg-recovery-key-${Date.now()}.txt`, recoveryKey.value)
   showFeedback(t('encryption.backup_setup_dialog.download_success'), 'success')
 }
 
@@ -234,14 +229,17 @@ async function confirmSetup() {
 
   loading.value = true
   try {
-    await encryption.setupKeyBackup({
-      password: currentPassword.value,
-      generatedKey: generatedRecoveryKey.value
-    })
+    await runWithUiaPassword(currentPassword.value, (authData) =>
+      encryption.setupKeyBackup({
+        password: currentPassword.value,
+        generatedKey: generatedRecoveryKey.value,
+        ...(authData ? { authData } : {})
+      })
+    )
     step.value = 'verify'
   } catch (error) {
     logger.error('Failed to initialize secure backup:', error)
-    showFeedback(t('encryption.backup_setup_dialog.create_failed'), 'error')
+    showFeedback(t(uiaPasswordErrorKey(error, 'encryption.backup_setup_dialog.create_failed')), 'error')
   } finally {
     loading.value = false
   }

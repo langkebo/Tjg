@@ -11,6 +11,7 @@ import type {
 import { clearSecretStorageKeys, hasSecretStorageKey } from '../../secretStorageKeyVault'
 import { CryptoKeyBackupAdapter } from '../CryptoKeyBackupAdapter'
 import type { CryptoAdapterAccessors } from '../cryptoAdapterTypes'
+import { resetKeyBackupWithEchoGuard } from '../keyBackupSetupHelpers'
 import { makeSdkKeyBackupInfo } from './fixtures/keyBackup'
 
 vi.mock('@/utils/Logger', () => ({
@@ -178,6 +179,21 @@ describe('CryptoKeyBackupAdapter', () => {
       expect(result.success).toBe(false)
       expect(result.recoveryKey).toBeUndefined()
       expect(result.error).toContain('server rejected backup version')
+    })
+  })
+
+  describe('resetKeyBackupWithEchoGuard UIA', () => {
+    it('原样上抛 UIAError 并保留 data.session，供上层弹密码框后带 authData 重试', async () => {
+      const uiaError = Object.assign(new Error('User-Interactive Authentication required'), {
+        name: 'UIAError',
+        data: { flows: [{ stages: ['m.login.password'] }], session: 'uia-session-1' }
+      })
+      const crypto = {
+        getKeyBackupInfo: vi.fn().mockResolvedValue({ version: 'old-version' }),
+        resetKeyBackup: vi.fn().mockRejectedValue(uiaError)
+      } as unknown as CryptoApi
+
+      await expect(resetKeyBackupWithEchoGuard(crypto, undefined, () => {}, '阶段 C')).rejects.toBe(uiaError)
     })
   })
 

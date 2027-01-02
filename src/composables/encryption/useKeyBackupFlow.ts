@@ -2,12 +2,13 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useActionFeedback } from '@/composables/common/useActionFeedback'
 import { toSafeUiErrorMessage } from '@/composables/encryption/uiErrorMessage'
-import { useBackupDeleteWithUia } from '@/composables/encryption/useBackupDeleteWithUia'
 import { cryptoSDKAdapter } from '@/services/matrix/crypto/CryptoSDKAdapter'
 import matrixCryptoService from '@/services/matrix/crypto/MatrixCryptoService'
 import type { BackupVersionInfo, ImportResult } from '@/services/matrix/crypto/MatrixKeyBackupService'
 import { matrixKeyBackupService } from '@/services/matrix/crypto/MatrixKeyBackupService'
+import type { MatrixAuthData } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
+import { buildPasswordAuthData, extractUiaChallenge } from './uiaAuth'
 
 const logger = createLogger('useKeyBackupFlow')
 
@@ -46,6 +47,13 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
   const backupVersions = ref<BackupVersionInfo[]>([])
   const lastImportResult = ref<ImportResult | null>(null)
   const errorMessage = ref<string | null>(null)
+  // 创建/删除备份版本共用同一组 UIA 密码弹窗状态
+  const uiaDialogVisible = ref(false)
+  const uiaPassword = ref('')
+  const uiaSubmitting = ref(false)
+  const uiaAction = ref<'create' | 'delete' | null>(null)
+  const uiaSession = ref<string | undefined>(undefined)
+  const pendingDeleteVersion = ref<string | null>(null)
 
   const hasBackup = computed(() => !!backupInfo.value?.version)
   const isFinished = computed(() => step.value === 'success' || step.value === 'error')
@@ -60,6 +68,10 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     }
   }
 
+  const invokeCreateBackup = async (authData?: MatrixAuthData) => {
+    return matrixCryptoService?.createSecureBackup?.(passphrase.value || '', authData)
+  }
+
   const createBackup = async (): Promise<boolean> => {
     if (loading.value) return false
     loading.value = true
@@ -67,13 +79,22 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     errorMessage.value = null
     try {
       // createSecureBackup 返回客户端派生的恢复密钥，必须展示给用户用于换设备恢复
-      const result = await matrixCryptoService?.createSecureBackup?.(passphrase.value || '')
+      const result = await invokeCreateBackup()
       recoveryKey.value = result?.recoveryKey ?? ''
       // 创建成功后获取最新 version
       await refreshStatus()
       step.value = 'showKey'
       return true
     } catch (err) {
+      const challenge = extractUiaChallenge(err)
+      if (challenge) {
+        // 存在旧备份版本时服务端要求 UIA，保留当前步骤并由密码弹窗收集认证后重试
+        uiaAction.value = 'create'
+        uiaSession.value = challenge.session
+        uiaPassword.value = ''
+        uiaDialogVisible.value = true
+        return false
+      }
       logger.error('createBackup failed', err)
       errorMessage.value = t('encryption.backup.failed')
       step.value = 'error'
@@ -180,28 +201,82 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
   }
 
   // 删除备份版本可能触发 UIA：成功后刷新状态并提示，需要认证时由 UI 渲染密码弹窗
-  const { uiaDialogVisible, uiaPassword, uiaSubmitting, requestDelete, confirmUia, cancelUia } = useBackupDeleteWithUia(
-    {
-      onDeleted: async () => {
-        showFeedback(t('encryption.backup.versions.delete_success'), 'success')
-        await refreshStatus()
-      }
-    }
-  )
-
   const deleteBackupVersion = async (version: string): Promise<boolean> => {
     if (loading.value) return false
     loading.value = true
     try {
-      const result = await requestDelete(version)
-      if (result.deleted) return true
-      if (result.needsUia) return false
-      logger.error('deleteBackupVersion failed', result.error)
-      showFeedback(t('encryption.backup.versions.delete_failed'), 'error')
-      return false
+      try {
+        await matrixKeyBackupService.deleteKeyBackupVersion(version)
+        showFeedback(t('encryption.backup.versions.delete_success'), 'success')
+        await refreshStatus()
+        return true
+      } catch (error) {
+        const challenge = extractUiaChallenge(error)
+        if (challenge) {
+          pendingDeleteVersion.value = version
+          uiaAction.value = 'delete'
+          uiaSession.value = challenge.session
+          uiaPassword.value = ''
+          uiaDialogVisible.value = true
+          return false
+        }
+        logger.error('deleteBackupVersion failed', error)
+        showFeedback(t('encryption.backup.versions.delete_failed'), 'error')
+        return false
+      }
     } finally {
       loading.value = false
     }
+  }
+
+  /** 提交 UIA 密码并按挂起动作（创建/删除）重试；成功返回 true 并关闭弹窗。 */
+  const confirmUia = async (): Promise<boolean> => {
+    if (!uiaPassword.value || uiaSubmitting.value) return false
+    uiaSubmitting.value = true
+    try {
+      const authData = buildPasswordAuthData(uiaPassword.value, uiaSession.value)
+      if (uiaAction.value === 'create') {
+        const result = await invokeCreateBackup(authData)
+        recoveryKey.value = result?.recoveryKey ?? ''
+        uiaDialogVisible.value = false
+        uiaPassword.value = ''
+        uiaSession.value = undefined
+        uiaAction.value = null
+        await refreshStatus()
+        step.value = 'showKey'
+        return true
+      }
+      const version = pendingDeleteVersion.value
+      if (!version) return false
+      await matrixKeyBackupService.deleteKeyBackupVersion(version, authData)
+      uiaDialogVisible.value = false
+      uiaPassword.value = ''
+      uiaSession.value = undefined
+      uiaAction.value = null
+      pendingDeleteVersion.value = null
+      showFeedback(t('encryption.backup.versions.delete_success'), 'success')
+      await refreshStatus()
+      return true
+    } catch (error) {
+      const challenge = extractUiaChallenge(error)
+      if (challenge?.session) {
+        uiaSession.value = challenge.session
+      }
+      if (!challenge) {
+        logger.error('confirmUia failed', error)
+      }
+      return false
+    } finally {
+      uiaSubmitting.value = false
+    }
+  }
+
+  const cancelUia = (): void => {
+    uiaDialogVisible.value = false
+    uiaPassword.value = ''
+    uiaSession.value = undefined
+    uiaAction.value = null
+    pendingDeleteVersion.value = null
   }
 
   const reset = (): void => {
@@ -210,6 +285,11 @@ export function useKeyBackupFlow(options: UseKeyBackupFlowOptions = {}) {
     passphrase.value = ''
     verifyInput.value = ''
     errorMessage.value = null
+    uiaDialogVisible.value = false
+    uiaPassword.value = ''
+    uiaSession.value = undefined
+    uiaAction.value = null
+    pendingDeleteVersion.value = null
   }
 
   return {

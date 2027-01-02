@@ -6,6 +6,7 @@ import { matrixCryptoService } from '@/services/matrix/crypto/MatrixCryptoServic
 import { matrixClientService } from '@/services/matrix/MatrixClientService'
 import type { GeneratedSecretStorageKey } from '@/types/matrix-extensions'
 import { createLogger } from '@/utils/Logger'
+import { buildPasswordAuthData, extractUiaChallenge } from './uiaAuth'
 
 const logger = createLogger('SecureBackupDialog')
 
@@ -137,17 +138,33 @@ export function useSecureBackupDialog(options: UseSecureBackupDialogOptions) {
         recoveryKey.value = generatedKey.encodedPrivateKey
       }
 
-      await encryption.setupKeyBackup({
-        password: currentPassword.value,
-        generatedKey: generatedRecoveryKey.value
-      })
+      try {
+        await encryption.setupKeyBackup({
+          password: currentPassword.value,
+          generatedKey: generatedRecoveryKey.value
+        })
+      } catch (err) {
+        // 存在旧备份版本时服务端要求 UIA：用表单里已输入的账号密码带 session 重试一次
+        const challenge = extractUiaChallenge(err)
+        if (!challenge) throw err
+        await encryption.setupKeyBackup({
+          password: currentPassword.value,
+          generatedKey: generatedRecoveryKey.value,
+          authData: buildPasswordAuthData(currentPassword.value, challenge.session)
+        })
+      }
 
       await loadBackupStatus()
       createStep.value = 2
       showFeedback(t('encryption.secure_backup.create_success'), 'success')
     } catch (err) {
       logger.error('Failed to create secure backup:', err)
-      showFeedback(t('encryption.secure_backup.create_failed'), 'error')
+      showFeedback(
+        extractUiaChallenge(err)
+          ? t('setting.sessions.password_incorrect')
+          : t('encryption.secure_backup.create_failed'),
+        'error'
+      )
     } finally {
       loading.value = false
     }

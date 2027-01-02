@@ -331,7 +331,8 @@ class CryptoSDKAdapter implements CryptoAdapterAccessors {
     try {
       const backupManager = this.getKeyBackupManager()
       if (backupManager) {
-        const backupInfo = await backupManager.checkKeyBackup()
+        // forceRefresh：SDK `__latest__` 缓存不会随备份版本轮换失效，状态判断必须读服务端最新值
+        const backupInfo = await backupManager.checkKeyBackup(true)
         keyBackupEnabled = backupInfo !== null
       }
     } catch (err) {
